@@ -357,6 +357,14 @@ test("files are attached, downloaded and deleted", async () => {
 });
 
 test("a mention reaches the inbox and email, and opening the task clears it", async () => {
+  // Email about notifications is off until someone asks for it.
+  await admin.goto(`/w/${slug}/inbox`);
+  const choice = admin.getByLabel("Also email me about new assignments and mentions");
+  await expect(choice).not.toBeChecked();
+  await choice.check();
+  await reload(admin);
+  await expect(choice).toBeChecked();
+
   await member.goto(`${board}?task=WEB-2`);
   const panel = member.getByRole("dialog");
   const field = panel.getByLabel("Add a comment");

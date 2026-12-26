@@ -18,7 +18,7 @@ async function delivery(): Promise<Delivery & { db: WorkerDb }> {
 }
 
 function report({ emails, files }: { emails: Tally; files: Tally }): void {
-  if (emails.failed) console.error(`${emails.failed} notification email(s) not sent; will retry. Check SMTP_URL.`);
+  if (emails.failed) console.error(`${emails.failed} notification email(s) not sent; will retry. Check the email settings.`);
   if (files.failed) console.error(`${files.failed} stored file(s) not deleted; will retry. Check the S3 settings.`);
 }
 

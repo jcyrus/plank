@@ -34,7 +34,8 @@ Approving this plan approves these choices, which the interview did not settle:
 5. **Imports bring over text, not files.** Web links on a task are kept. Uploaded files and images are
    left out, because their Plane addresses need a Plane login. (Changed from keeping
    attachment URLs as links.)
-6. **Email uses SMTP**, so self-hosters can use any provider. Our instance can use Resend's SMTP endpoint.
+6. **Email uses Resend's API or any SMTP server**, so self-hosters can use any provider. (Changed from SMTP only.)
+7. **Notifications are not emailed by default.** Each person can turn that on for themselves in the inbox.
 
 ### Out of scope
 
@@ -189,7 +190,7 @@ Both parsers were checked against real exports on a private machine. The samples
   under row-level security. Matching 10,000 tasks directly took about 9 ms.)
 
 ### Notifications
-- Notification email goes out at once. Failed email is retried for 7 days unless the notification is read first.
+- For people who turned it on, notification email goes out at once. Failed email is retried for 7 days unless the notification is read first.
 - In-app inbox for assignments and mentions, visible only to the recipient.
 - Mentions store user IDs, and only workspace members can be mentioned.
 - No notification for your own actions.
@@ -247,7 +248,7 @@ Vercel schedules it for our instance; self-hosters call it from cron.
 ## 7. Operations
 
 - **Configuration:** validated at startup and documented in `.env.example`. Google sign-in and file storage
-  are optional and hidden when unset. SMTP is required.
+  are optional and hidden when unset. A way to send email is required.
 - **Migrations:** run as an explicit release step with the owner credential, before the new version goes live.
 - **Previews:** use a separate Neon branch with seed data, never production data.
 - **Backups:** Neon point-in-time restore for our instance; `pg_dump` and restore steps for self-hosters.

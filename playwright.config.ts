@@ -23,6 +23,8 @@ export default defineConfig({
       AUTH_DATABASE_URL: database("plank_auth"),
       WORKER_DATABASE_URL: database("plank_worker"),
       MIGRATION_DATABASE_URL: database("plank_owner"),
+      // Empty, so that a real key in .env.local is never used.
+      RESEND_API_KEY: "",
       SMTP_URL: "smtp://localhost:1026",
       MAIL_FROM: "Plank <plank@localhost.test>",
       CRON_SECRET: "end-to-end-cron-secret",

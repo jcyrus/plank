@@ -12,7 +12,8 @@ const schema = z
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     AUTH_DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     WORKER_DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
-    SMTP_URL: z.url({ protocol: /^smtps?$/ }),
+    RESEND_API_KEY: optional,
+    SMTP_URL: optional.refine((value) => !value || /^smtps?:\/\/./.test(value), "must be an smtp(s) URL"),
     MAIL_FROM: z.string().min(3),
     GOOGLE_CLIENT_ID: optional,
     GOOGLE_CLIENT_SECRET: optional,
@@ -26,6 +27,7 @@ const schema = z
     // A single S3 upload cannot exceed 5 GB.
     MAX_UPLOAD_MB: z.string().optional().transform((value) => Number(value || "50")).pipe(z.number().int().min(1).max(5000)),
   })
+  .refine((env) => !env.RESEND_API_KEY !== !env.SMTP_URL, { message: "Set either RESEND_API_KEY or SMTP_URL" })
   .refine((env) => !env.GOOGLE_CLIENT_ID === !env.GOOGLE_CLIENT_SECRET, {
     message: "Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither",
   })

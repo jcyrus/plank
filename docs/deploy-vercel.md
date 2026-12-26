@@ -8,7 +8,7 @@ your own address and `you@example.com` with your own email throughout. Run comma
 | Vercel | The app and its daily maintenance | Pro, $20 a month. The free Hobby plan is only for personal or non-commercial use. |
 | Neon | PostgreSQL 17 | Free keeps 6 hours of history for undoing mistakes. Launch keeps up to 7 days and is billed by use, so choose it before real client work. |
 | Cloudflare R2 | Attached files | Free up to 10 GB |
-| Resend | Sign-in codes, invitations and notifications | Free up to 100 emails a day and 3,000 a month |
+| Resend | Sign-in codes and invitations, plus notifications for people who turn them on | Free up to 100 emails a day and 3,000 a month |
 | Google Cloud | "Continue with Google" (optional) | Free |
 
 Prices and limits were checked on 2026-12-26.
@@ -90,10 +90,10 @@ to start with them. Step 7 creates them correctly.
 1. Add a sending domain, such as `mail.example.com`, and create the DNS records Resend shows. Wait until it says
    verified.
 2. Create an API key with sending access only, limited to that domain.
-3. Fill in `app.env`:
+3. Fill in `app.env`, and remove the `SMTP_URL` line. Plank takes one or the other.
 
    ```sh
-   SMTP_URL=smtps://resend:API_KEY@smtp.resend.com:465
+   RESEND_API_KEY=re_...
    MAIL_FROM="Plank <plank@mail.example.com>"
    ```
 

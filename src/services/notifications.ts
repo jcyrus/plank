@@ -61,6 +61,22 @@ export async function markRead(ctx: WorkspaceContext, { taskId }: z.infer<typeof
     .where(and(mine(ctx), isNull(notifications.readAt), taskId ? eq(notifications.taskId, taskId) : undefined));
 }
 
+/** Whether this person also wants new notifications by email. It covers all their workspaces. */
+export async function wantsEmail({ db, userId }: WorkspaceContext): Promise<boolean> {
+  const [row] = await db.select({ since: users.emailSince }).from(users).where(eq(users.id, userId));
+  return Boolean(row?.since);
+}
+
+export const wantEmailInput = z.object({ on: z.boolean() });
+
+/** Turning it on emails only what comes later, not what already waits in the inbox. */
+export async function wantEmail({ db, userId }: WorkspaceContext, { on }: z.infer<typeof wantEmailInput>): Promise<void> {
+  await db
+    .update(users)
+    .set({ emailSince: on ? sql`coalesce(${users.emailSince}, now())` : null })
+    .where(eq(users.id, userId));
+}
+
 /** Whether the text has "@name" as a whole, so "@Annabel" does not count as "@Ann". */
 const names = (text: string, name: string): boolean =>
   text.split(`@${name}`).slice(1).some((rest) => !/^[\p{L}\p{N}]/u.test(rest));

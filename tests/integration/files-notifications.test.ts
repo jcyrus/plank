@@ -14,7 +14,7 @@ import {
   startUpload,
 } from "@/services/attachments";
 import { createBoard, deleteBoard, findBoard, listCards, listColumns } from "@/services/boards";
-import { countUnread, listNotifications, markRead } from "@/services/notifications";
+import { countUnread, listNotifications, markRead, wantEmail, wantsEmail } from "@/services/notifications";
 import { searchTasks } from "@/services/search";
 import {
   addComment,
@@ -350,7 +350,38 @@ describe("notifications", () => {
     }
   });
 
+  const everyoneWantsEmail = () => owner.query("update users set email_since = now()");
+
+  it("emails no one until they ask, and then only about what is new", async () => {
+    const sent: string[] = [];
+    const send = () => deliver({ db: worker, sendEmail: async ({ email }) => void sent.push(email), deleteFile: null }, 5000);
+    const choose = (who: Who, on: boolean) => run(who, (ctx) => wantEmail(ctx, { on }));
+    await comment("member", "@Ada @Vic", [ids.admin, ids.viewer]);
+    await send();
+    expect(await run("admin", wantsEmail)).toBe(false);
+    await choose("admin", true);
+    expect([await run("admin", wantsEmail), await run("viewer", wantsEmail)]).toEqual([true, false]);
+    await send();
+    expect(sent).toEqual([]);
+    await comment("member", "@Ada @Vic again", [ids.admin, ids.viewer]);
+    // Asking twice does not skip what is waiting.
+    await choose("admin", true);
+    await send();
+    expect(sent).toEqual(["ada@example.test"]);
+    await comment("member", "@Ada once more", [ids.admin]);
+    await choose("admin", false);
+    await send();
+    expect(sent).toHaveLength(1);
+    expect(await inbox("admin")).toHaveLength(3);
+  });
+
+  it("lets no one choose for someone else", async () => {
+    const { rowCount } = await raw("admin", ws.alpha, (c) => c.query("update users set email_since = now() where id <> $1", [ids.admin]));
+    expect(rowCount).toBe(0);
+  });
+
   it("emails each one once, retries failures, and skips what was already read", async () => {
+    await everyoneWantsEmail();
     await assign("member", ids.admin);
     await comment("member", "@Vic", [ids.viewer]);
     const sent: NotificationEmail[] = [];
@@ -374,6 +405,7 @@ describe("notifications", () => {
   });
 
   it("keeps retrying email for a week, at least daily", async () => {
+    await everyoneWantsEmail();
     await assign("member", ids.admin);
     for (let i = 0; i < 12; i++) {
       expect(await worker.claimEmails(10)).toHaveLength(1);
@@ -388,6 +420,7 @@ describe("notifications", () => {
   });
 
   it("never gives the same item to two workers", async () => {
+    await everyoneWantsEmail();
     for (let i = 0; i < 20; i++) await comment("member", `@Ada ${i}`, [ids.admin]);
     const claimed = (await Promise.all(Array.from({ length: 5 }, () => worker.claimEmails(5)))).flat().map(({ id }) => id);
     expect(claimed).toHaveLength(new Set(claimed).size);

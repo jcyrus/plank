@@ -34,7 +34,7 @@ do not belong to.
 
 ## Deploy
 
-You need PostgreSQL 17 and an SMTP provider. [.env.example](.env.example) documents every variable.
+You need PostgreSQL 17 and a way to send email: a [Resend](https://resend.com) API key or any SMTP server. [.env.example](.env.example) documents every variable.
 
 - `DATABASE_URL` must use the role `plank_app`, `AUTH_DATABASE_URL` the role `plank_auth` and
   `WORKER_DATABASE_URL` the role `plank_worker`. Choose a long password for each, using URL-safe characters.
@@ -42,6 +42,8 @@ You need PostgreSQL 17 and an SMTP provider. [.env.example](.env.example) docume
 - `MIGRATION_DATABASE_URL` is the database owner. Give it only to the migration and bootstrap commands,
   never to the running app. Migrations set the role passwords in SQL, so keep `log_statement` at its default
   of `none` if you run your own server.
+- Email carries sign-in codes and invitations. Notifications stay in the inbox, unless a person turns on email
+  for theirs there.
 - For Google sign-in, authorise the redirect URI `{APP_URL}/api/auth/callback/google`.
 
 Run `pnpm db:migrate` before each new version goes live.

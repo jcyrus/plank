@@ -3,20 +3,25 @@ import Link from "next/link";
 import { LocalTime } from "@/components/board/task-bits";
 import { cn } from "@/lib/utils";
 import { loadWorkspace } from "@/lib/workspace-page";
-import { listNotifications } from "@/services/notifications";
+import { listNotifications, wantsEmail } from "@/services/notifications";
+import { EmailChoice } from "./email-choice";
 import { MarkAllRead } from "./mark-all-read";
 
 export const metadata: Metadata = { title: "Inbox" };
 
 export default async function InboxPage({ params }: PageProps<"/w/[slug]/inbox">) {
   const { slug } = await params;
-  const items = await loadWorkspace(slug, listNotifications);
+  const { items, emails } = await loadWorkspace(slug, async (ctx) => ({
+    items: await listNotifications(ctx),
+    emails: await wantsEmail(ctx),
+  }));
   return (
     <div className="grid max-w-2xl gap-6">
       <div className="flex min-h-8 items-center justify-between">
         <h1>Inbox</h1>
         {items.some(({ read }) => !read) && <MarkAllRead slug={slug} />}
       </div>
+      <EmailChoice slug={slug} on={emails} />
       {items.length ? (
         <ul className="divide-y border-y">
           {items.map((item) => {

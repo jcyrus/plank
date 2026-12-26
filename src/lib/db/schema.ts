@@ -44,6 +44,8 @@ export const users = pgTable(
     email: text("email").notNull().unique(),
     emailVerified: boolean("email_verified").notNull().default(false),
     image: text("image"),
+    /** Notifications created from then on are also emailed. Null, the default, means none are. */
+    emailSince: at("email_since"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
