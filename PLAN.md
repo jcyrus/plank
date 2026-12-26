@@ -1,6 +1,6 @@
 # Plank: implementation plan
 
-**Status:** approved by Cyrus on 2026-12-26. All three slices are done and
+**Status:** approved on 2026-12-26. All three slices are done and
 approved. Next is deployment, described in [docs/deploy-vercel.md](docs/deploy-vercel.md).
 **Date:** 2026-12-26
 
@@ -173,8 +173,7 @@ Rendered Markdown is sanitized and raw HTML is disabled.
 
 **Outcome:** an existing Jira or Plane project can move into Plank.
 
-**Check first:** build both parsers against real, redacted exports, committed as fixtures. **Cyrus to supply
-one Jira CSV and one Plane JSON export before importer work starts.** The rest of the slice does not need them.
+Both parsers were checked against real exports on a private machine. The samples in this repository are made up.
 
 ### Attachments
 - Private R2 bucket through the S3 API, so self-hosters can use compatible storage.
@@ -243,7 +242,7 @@ Vercel schedules it for our instance; self-hosters call it from cron.
 3. A **fresh subagent** reviews the slice diff against this plan and the security/RLS boundaries.
 4. Real findings are fixed and the checks rerun.
 5. The result is presented with test output, review findings and any deviations. Work stops there until
-   Cyrus approves the next slice.
+   the maintainer approves the next slice.
 
 ## 7. Operations
 
@@ -254,15 +253,3 @@ Vercel schedules it for our instance; self-hosters call it from cron.
 - **Backups:** Neon point-in-time restore for our instance; `pg_dump` and restore steps for self-hosters.
   A restore is rehearsed before the first client is onboarded.
 - **Logs:** exclude task content, email addresses, login codes and signed URLs.
-
-## 8. Needed from Cyrus
-
-| When | What |
-|---|---|
-| Now | Approval of this plan, including the defaults in section 1 |
-| Before deploying Slice 1 | Vercel subdomain, Neon project, SMTP credentials, Google OAuth client |
-| Before Slice 3 storage goes live | Private R2 bucket and scoped credentials |
-| Before importer work | Redacted Jira CSV and Plane JSON exports |
-
-Creating the public GitHub repo, provisioning services and deploying each need separate approval.
-Local development of Slices 1 and 2 needs none of these accounts.
