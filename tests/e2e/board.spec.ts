@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
-import { email, OPERATOR, run, shot, signIn } from "./helpers";
+import { email, OPERATOR, run, shortcut, shot, signIn } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -108,7 +108,7 @@ test("an admin sets up a board, its columns and labels", async () => {
 
 test("a member adds and moves tasks by mouse and keyboard", async () => {
   await member.goto(board);
-  await member.locator("body").press("c");
+  await shortcut(member, "c", member.getByLabel("Task title"));
   for (const title of ["Fix header", "Write copy", "Pick fonts"]) {
     await member.getByLabel("Task title").fill(title);
     await member.getByLabel("Task title").press("Enter");
@@ -286,7 +286,7 @@ test("a conflicting description edit keeps both versions", async () => {
 test("a link to a missing task says so and leaves the board working", async () => {
   await member.goto(`${board}?task=WEB-999`);
   await expect(member.getByText("That task does not exist, or it has been deleted.")).toBeVisible();
-  await member.locator("body").press("c");
+  await shortcut(member, "c", member.getByLabel("Task title"));
   await expect(member.getByLabel("Task title")).toBeVisible();
   await member.getByRole("button", { name: "Dismiss" }).click();
   await expect(member).toHaveURL(new RegExp(`${board}$`));
@@ -396,8 +396,8 @@ test("a mention reaches the inbox and email, and opening the task clears it", as
 
 test("search opens from the keyboard and finds tasks and boards", async () => {
   await member.goto(`/w/${slug}/members`);
-  await member.keyboard.press("ControlOrMeta+k");
   const search = member.getByRole("combobox", { name: "Search tasks and boards" });
+  await shortcut(member, "ControlOrMeta+k", search);
   await search.fill("copy");
   await expect(member.getByRole("option", { name: /Write copy/ })).toBeVisible();
   await shot(member, "search");
@@ -409,7 +409,7 @@ test("search opens from the keyboard and finds tasks and boards", async () => {
   const comment = member.getByRole("dialog").getByLabel("Add a comment");
   await comment.fill("Half a thought");
   member.once("dialog", (dialog) => void dialog.dismiss());
-  await member.keyboard.press("ControlOrMeta+k");
+  await shortcut(member, "ControlOrMeta+k", search);
   await search.fill("fonts");
   await search.press("Enter");
   await search.press("Escape");
@@ -419,7 +419,7 @@ test("search opens from the keyboard and finds tasks and boards", async () => {
   await comment.fill("");
 
   await member.goto(`/w/${slug}/members`);
-  await member.keyboard.press("ControlOrMeta+k");
+  await shortcut(member, "ControlOrMeta+k", search);
   await search.fill("zzz");
   await expect(member.getByText('Nothing matches "zzz".')).toBeVisible();
   await search.fill("website");

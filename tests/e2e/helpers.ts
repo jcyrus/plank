@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 const MAIL = "http://localhost:8026/api/v1";
 export const run = Date.now();
@@ -21,6 +21,14 @@ export async function email(to: string, subject: RegExp): Promise<string> {
   return text;
 }
 export const shot = (page: Page, name: string) => page.screenshot({ path: `test-results/${name}.png`, fullPage: true });
+
+/** Presses a shortcut until it works: a page that has just loaded may not be listening yet. */
+export async function shortcut(page: Page, key: string, opens: Locator): Promise<void> {
+  await expect(async () => {
+    if (!(await opens.isVisible())) await page.keyboard.press(key);
+    await expect(opens).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
+}
 
 /** Signs in with an emailed code, adding a name on first visit. */
 export async function signIn(page: Page, address: string, name: string): Promise<void> {
