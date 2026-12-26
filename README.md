@@ -3,7 +3,7 @@
 Private Kanban boards for client work. One instance, one isolated workspace per client, no per-seat fees.
 
 Plank is in development. Workspaces, members, roles, boards, tasks, comments, file attachments,
-search and notifications work today. Jira and Plane imports come next. [PLAN.md](PLAN.md) has the full scope.
+search, notifications and Plane imports work today. Jira imports come next. [PLAN.md](PLAN.md) has the full scope.
 
 ## Run it locally
 
@@ -110,6 +110,20 @@ pg_restore --clean --if-exists --no-owner --dbname="$MIGRATION_DATABASE_URL" pla
 ```
 
 The dump does not contain attached files. Back up the bucket separately.
+
+## Moving from Plane
+
+An admin opens **New board**, then **Import a project**, and chooses a JSON file. The preview matches Plane's
+people to workspace members and its states to columns. An import can be undone.
+
+Plane's own JSON export leaves out descriptions. To keep them, make the file with this command instead. It reads
+from Plane and changes nothing there. Create the API key in your Plane profile settings.
+
+```sh
+PLANE_API_KEY=... pnpm plank:export-plane --project https://plane.example.com/team/projects/<id> --out ~/plane.json
+```
+
+The file holds everything in the project, so delete it once imported. Uploaded files and images are not copied.
 
 ## How isolation works
 

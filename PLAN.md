@@ -1,7 +1,7 @@
 # Plank: implementation plan
 
-**Status:** approved by Cyrus on 2026-12-26. Slices 1 and 2 are done. Slice 3 is built except the importers, which wait
-for the sample exports.
+**Status:** approved by Cyrus on 2026-12-26. Slices 1 and 2 are done. Slice 3 is built except the Jira importer, which
+waits for a sample export.
 **Date:** 2026-12-26
 
 Plank is a lean, open-source Kanban app that replaces Plane and Jira for agency clients: private
@@ -195,6 +195,10 @@ one Jira CSV and one Plane JSON export before importer work starts.** The rest o
 - Email is sent after the change commits. Failures never block the change and are retried.
 
 ### Importers
+Plane is built, checked against a real project. Two things were learned from it:
+- Plane's own JSON export has no descriptions, so `pnpm plank:export-plane` reads them through Plane's API.
+- Many tasks have several assignees. Plank assigns the first one matched and names the others in the description.
+
 Both formats convert to one validated `ImportBundle`, then share the same preview and write path.
 
 1. An admin selects a file. It is parsed in the browser, avoiding the host's request-size limit.
@@ -208,8 +212,9 @@ Both formats convert to one validated `ImportBundle`, then share the same previe
 |---|---|
 | Status or state | Column |
 | Title, description, priority, due date, labels | Matching fields, with descriptions converted to Markdown |
-| Assignee | Matched by email where present, otherwise mapped in the preview or left unassigned |
-| Comments, if in the export | Comments with the original author and date |
+| Assignee | Suggested by email or full name, then confirmed or changed in the preview |
+| Comments, if in the export | Comments with the original author name and date, marked as imported and not editable |
+| Task key | Number kept when the board has the same key |
 | Epic, type, module | Optional labels |
 | Sprint, cycle, estimate, parent, custom fields | Dropped and reported in the preview |
 
