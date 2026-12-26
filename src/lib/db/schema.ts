@@ -280,8 +280,6 @@ export const tasks = pgTable(
     /** Lets a stale description edit be refused instead of overwriting someone's work. */
     descriptionVersion: integer("description_version").notNull().default(1),
     priority: taskPriority("priority").notNull().default("none"),
-    /** References memberships, and clears when the member is removed. See 0004_board_access. */
-    assigneeId: uuid("assignee_id"),
     dueDate: date("due_date"),
     position: orderKey("position").notNull(),
     archivedAt: at("archived_at"),
@@ -319,7 +317,6 @@ export const tasks = pgTable(
       .on(t.workspaceId, t.columnId, t.position)
       .where(sql`${t.archivedAt} is null`),
     index("tasks_column_idx").on(t.workspaceId, t.boardId, t.columnId),
-    index("tasks_assignee_idx").on(t.workspaceId, t.assigneeId),
     check("tasks_title_length", sql`char_length(${t.title}) between 1 and 500`),
     check("tasks_description_length", sql`char_length(${t.description}) <= 100000`),
   ],
@@ -360,6 +357,30 @@ export const taskLabels = pgTable(
       foreignColumns: [labels.workspaceId, labels.id],
     }).onDelete("cascade"),
     index("task_labels_label_idx").on(t.workspaceId, t.labelId),
+  ],
+).enableRLS();
+
+/** Members only: the second key clears a person's assignments when they leave the workspace. */
+export const taskAssignees = pgTable(
+  "task_assignees",
+  {
+    workspaceId: workspaceId(),
+    taskId: uuid("task_id").notNull(),
+    userId: uuid("user_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.taskId, t.userId] }),
+    foreignKey({
+      name: "task_assignees_task_fk",
+      columns: [t.workspaceId, t.taskId],
+      foreignColumns: [tasks.workspaceId, tasks.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "task_assignees_member_fk",
+      columns: [t.workspaceId, t.userId],
+      foreignColumns: [memberships.workspaceId, memberships.userId],
+    }).onDelete("cascade"),
+    index("task_assignees_user_idx").on(t.workspaceId, t.userId),
   ],
 ).enableRLS();
 

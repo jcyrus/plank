@@ -150,7 +150,7 @@ function Preview({
   const mapping = Object.fromEntries(bundle.people.map(({ id }) => [id, personFor(id)]));
   const unmatched = bundle.people.filter(({ id }) => !mapping[id]);
   const assignments = bundle.tasks.map((task) => assign(task, mapping));
-  const shared = assignments.filter(({ assigneeId, others }) => assigneeId && others.length).length;
+  const noted = assignments.filter((assignment) => assignment.unmatched.length).length;
   const nameOf = new Map(bundle.people.map((person) => [person.id, person.name]));
 
   const columnFor = (status: string): string => {
@@ -187,11 +187,11 @@ function Preview({
   }, [running]);
 
   function describe(index: number): string {
-    const { assigneeId, others } = assignments[index]!;
+    const { assigneeIds, unmatched: names } = assignments[index]!;
     const { description } = bundle.tasks[index]!;
-    if (!others.length) return description;
-    const names = others.map((id) => nameOf.get(id)?.replace(/[\\`*_[\]<>#~|]/g, "\\$&")).join(", ");
-    return [description, `*${assigneeId ? "Also assigned" : "Originally assigned"}: ${names}*`].filter(Boolean).join("\n\n");
+    if (!names.length) return description;
+    const list = names.map((id) => nameOf.get(id)?.replace(/[\\`*_[\]<>#~|]/g, "\\$&")).join(", ");
+    return [description, `*${assigneeIds.length ? "Also assigned" : "Originally assigned"}: ${list}*`].filter(Boolean).join("\n\n");
   }
 
   /** Splits what is left by count and size, because one request can hold only so much. */
@@ -206,7 +206,7 @@ function Preview({
         description: describe(index),
         columnId: at.columns[task.status]!,
         priority: task.priority,
-        assigneeId: assignments[index]!.assigneeId,
+        assigneeIds: assignments[index]!.assigneeIds,
         dueDate: task.dueDate,
         archived: task.archived,
         createdAt: task.createdAt,
@@ -386,11 +386,8 @@ function Preview({
                   . They appear here once they join.
                 </p>
               )}
-              {shared > 0 && (
-                <p>
-                  {count(shared, "task")} had several assignees. Plank assigns the first one matched here and names the others in the
-                  description.
-                </p>
+              {noted > 0 && (
+                <p>{count(noted, "task")} will name them in the description instead.</p>
               )}
             </div>
           </section>

@@ -54,7 +54,8 @@ export function isOverdue(card: Pick<TaskCard, "dueDate" | "columnId">, doneColu
 
 export function matches(card: TaskCard, filters: Filters, doneColumnId: string | undefined, now: Date): boolean {
   const { assignees, labels, priorities, due } = filters;
-  if (assignees.length && !assignees.includes(card.assigneeId ?? UNASSIGNED)) return false;
+  const assigned = card.assigneeIds.length ? card.assigneeIds : [UNASSIGNED];
+  if (assignees.length && !assigned.some((id) => assignees.includes(id))) return false;
   if (labels.length && !labels.some((id) => card.labelIds.includes(id))) return false;
   if (priorities.length && !priorities.includes(card.priority)) return false;
   if (due === "none") return card.dueDate === null;

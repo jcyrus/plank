@@ -110,7 +110,7 @@ export async function moveTaskAction(slug: string, input: z.input<typeof tasks.m
 }
 
 export async function editTaskAction(slug: string, input: z.input<typeof tasks.editTaskInput>): Promise<ActionState> {
-  return workspaceAction(slug, tasks.editTaskInput, input, tasks.editTask, tasks.taskError, true);
+  return workspaceAction(slug, tasks.editTaskInput, input, tasks.editTask, tasks.taskError);
 }
 
 export async function editDescriptionAction(
@@ -125,6 +125,10 @@ export async function editDescriptionAction(
     undefined,
     true,
   );
+}
+
+export async function assignAction(slug: string, input: z.input<typeof tasks.assignInput>): Promise<ActionState> {
+  return workspaceAction(slug, tasks.assignInput, input, tasks.assign, tasks.taskError, true);
 }
 
 export async function setLabelsAction(slug: string, input: z.input<typeof tasks.setLabelsInput>): Promise<ActionState> {

@@ -78,6 +78,13 @@
       "when": 1798299536382,
       "tag": "0010_import_number_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798299845754,
+      "tag": "0011_task_assignees",
+      "breakpoints": true
     }
   ]
 }

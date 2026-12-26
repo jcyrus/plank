@@ -4,7 +4,7 @@ import { createTaskAction } from "@/app/w/[slug]/b/actions";
 import type { BoardColumn, TaskCard } from "@/services/boards";
 import { useBoard } from "./board-context";
 import { Composer } from "./composer";
-import { Avatar, DueDate, LabelChip, PriorityIcon } from "./task-bits";
+import { Assignees, DueDate, LabelChip, PriorityIcon } from "./task-bits";
 
 interface Props {
   columns: BoardColumn[];
@@ -26,7 +26,6 @@ export function ListView({ columns, cards, composingIn, onCompose }: Props) {
             </h2>
             <ul className="divide-y">
               {rows.map((card) => {
-                const assignee = people.find(({ id }) => id === card.assigneeId);
                 return (
                   <li key={card.id}>
                     <button
@@ -50,7 +49,9 @@ export function ListView({ columns, cards, composingIn, onCompose }: Props) {
                       <span className="flex w-4 text-muted-foreground">
                         <PriorityIcon priority={card.priority} />
                       </span>
-                      <span className="w-5">{assignee && <Avatar person={assignee} />}</span>
+                      <span className="flex w-14 shrink-0 justify-end">
+                        <Assignees ids={card.assigneeIds} people={people} />
+                      </span>
                     </button>
                   </li>
                 );

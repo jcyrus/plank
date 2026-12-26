@@ -6,11 +6,10 @@ import { MessageSquareIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { TaskCard } from "@/services/boards";
 import { useBoard } from "./board-context";
-import { Avatar, DueDate, LabelChip, PriorityIcon } from "./task-bits";
+import { Assignees, DueDate, LabelChip, PriorityIcon } from "./task-bits";
 
 export function CardFace({ card, lifted }: { card: TaskCard; lifted?: boolean }) {
   const { boardKey, people, labels, doneColumnId } = useBoard();
-  const assignee = people.find(({ id }) => id === card.assigneeId);
   const attached = labels.filter(({ id }) => card.labelIds.includes(id));
   return (
     <span
@@ -40,11 +39,9 @@ export function CardFace({ card, lifted }: { card: TaskCard; lifted?: boolean })
             <span className="sr-only">{card.comments === 1 ? "comment" : "comments"}</span>
           </span>
         )}
-        {assignee && (
-          <span className="ml-auto">
-            <Avatar person={assignee} />
-          </span>
-        )}
+        <span className="ml-auto">
+          <Assignees ids={card.assigneeIds} people={people} />
+        </span>
       </span>
     </span>
   );

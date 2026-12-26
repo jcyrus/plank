@@ -140,8 +140,8 @@ describe("matching people", () => {
       suggestPeople([person("1", "Someone Else", "PAT@example.test"), person("2", " pat  partner "), person("3", "Sam Lee"), person("4", "Pat")], members),
     ).toEqual({ "1": "a", "2": "a", "3": null, "4": null });
   });
-  it("gives the task to the first person matched", () => {
-    expect(assign({ assignees: ["x", "y", "z"] }, { x: null, y: "a", z: "b" })).toEqual({ assigneeId: "a", others: ["x", "z"] });
-    expect(assign({ assignees: ["x"] }, { x: null })).toEqual({ assigneeId: null, others: ["x"] });
+  it("gives the task to everyone matched, once each", () => {
+    expect(assign({ assignees: ["x", "y", "z", "w"] }, { x: null, y: "a", z: "b", w: "a" })).toEqual({ assigneeIds: ["a", "b"], unmatched: ["x"] });
+    expect(assign({ assignees: ["x"] }, { x: null })).toEqual({ assigneeIds: [], unmatched: ["x"] });
   });
 });

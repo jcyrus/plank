@@ -2,7 +2,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { z } from "zod";
 import type { Tx, WorkspaceContext } from "@/lib/db/tenant";
-import { boards, columns, labels, memberships, taskLabels, tasks, users } from "@/lib/db/schema";
+import { boards, columns, labels, memberships, taskAssignees, taskLabels, tasks, users } from "@/lib/db/schema";
 import { type Accent, ACCENTS, type Priority } from "@/lib/roles";
 import { constraintOf, UserError } from "./errors";
 import { labelsKey, positionFor, takeTurns } from "./ordering";
@@ -60,7 +60,7 @@ export interface TaskCard {
   title: string;
   columnId: string;
   priority: Priority;
-  assigneeId: string | null;
+  assigneeIds: string[];
   dueDate: string | null;
   labelIds: string[];
   comments: number;
@@ -116,11 +116,13 @@ export function listCards({ db, workspace }: WorkspaceContext, boardId: string, 
       title: tasks.title,
       columnId: tasks.columnId,
       priority: tasks.priority,
-      assigneeId: tasks.assigneeId,
       dueDate: tasks.dueDate,
       labelIds: sql<string[]>`array(
         select ${taskLabels.labelId} from ${taskLabels}
         where ${taskLabels.workspaceId} = ${tasks.workspaceId} and ${taskLabels.taskId} = ${tasks.id})`,
+      assigneeIds: sql<string[]>`array(
+        select ${taskAssignees.userId} from ${taskAssignees}
+        where ${taskAssignees.workspaceId} = ${tasks.workspaceId} and ${taskAssignees.taskId} = ${tasks.id})`,
       comments: sql<number>`(
         select count(*)::int from comments c where c.workspace_id = ${tasks.workspaceId} and c.task_id = ${tasks.id})`,
     })

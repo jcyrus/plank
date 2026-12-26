@@ -42,7 +42,7 @@ export const MAX_TASKS = 10_000;
 
 const LIMITS = {
   title: 500,
-  /** Leaves room for the note naming other assignees. */
+  /** Leaves room for the note naming unmatched assignees. */
   description: 95_000,
   comment: 20_000,
   comments: 5000,
@@ -91,13 +91,14 @@ export function fit(bundle: ImportBundle): ImportBundle {
   return { ...bundle, tasks, dropped: [...bundle.dropped, ...changed] };
 }
 
-/** Picks who gets each task. Plank has one assignee, so the first person matched to a member wins. */
+/** Splits a task's people into the members they were matched to and those matched to no one. */
 export function assign(
   { assignees }: Pick<SourceTask, "assignees">,
   mapping: Record<string, string | null>,
-): { assigneeId: string | null; others: string[] } {
-  const chosen = assignees.find((id) => mapping[id]);
-  return { assigneeId: chosen ? mapping[chosen]! : null, others: assignees.filter((id) => id !== chosen) };
+): { assigneeIds: string[]; unmatched: string[] } {
+  // Two source accounts can belong to one member.
+  const assigneeIds = [...new Set(assignees.flatMap((id) => mapping[id] ?? []))];
+  return { assigneeIds, unmatched: assignees.filter((id) => !mapping[id]) };
 }
 
 /** Matches people by email, then by full name when exactly one member has it. */

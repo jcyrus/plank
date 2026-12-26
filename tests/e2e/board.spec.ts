@@ -198,7 +198,13 @@ test("task details save, and hostile Markdown is harmless", async () => {
   const panel = member.getByRole("dialog");
   await panel.getByLabel("Title").fill("Fix the header");
   await panel.getByLabel("Title").press("Enter");
-  await panel.getByLabel("Assignee").selectOption({ label: "Mia Member" });
+  await panel.getByRole("button", { name: "Assign", exact: true }).click();
+  await member.getByRole("menuitemcheckbox", { name: "Mia Member" }).click();
+  await member.getByRole("menuitemcheckbox", { name: "Olive Operator" }).click();
+  await member.getByRole("menuitemcheckbox", { name: "Vic Viewer" }).click();
+  await member.getByRole("menuitemcheckbox", { name: "Vic Viewer" }).click();
+  await member.keyboard.press("Escape");
+  await expect(panel).toBeVisible();
   await panel.getByLabel("Priority").selectOption({ label: "Urgent" });
   await panel.getByLabel("Due date", { exact: true }).fill("2020-02-03");
   await panel.getByRole("button", { name: "Add labels" }).click();
@@ -240,7 +246,10 @@ test("task details save, and hostile Markdown is harmless", async () => {
   await reload(member);
   await expect(panel.getByLabel("Title")).toHaveValue("Fix the header");
   await expect(panel.getByLabel("Due date", { exact: true })).toHaveValue("2020-02-03");
-  await expect(panel.getByLabel("Assignee").locator("option:checked")).toHaveText("Mia Member");
+  const assignees = panel.getByRole("definition").filter({ has: member.getByRole("button", { name: "Edit assignees" }) });
+  await expect(assignees).toContainText("Mia Member");
+  await expect(assignees).toContainText("Olive Operator");
+  await expect(assignees).not.toContainText("Vic Viewer");
   await member.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
   await expect(card(member, "Fix the header")).toBeFocused();
@@ -369,11 +378,16 @@ test("a mention reaches the inbox and email, and opening the task clears it", as
   expect(text).toContain("Mia Member mentioned you in Deck");
   expect(text).toContain(`${board}?task=WEB-2`);
   await admin.goto(`/w/${slug}/inbox`);
-  await expect(admin.getByRole("link", { name: "Inbox 1 unread" })).toBeVisible();
+  // The other one is from being assigned earlier.
+  await expect(admin.getByRole("link", { name: "Inbox 2 unread" })).toBeVisible();
   await shot(admin, "inbox");
+  await admin.getByRole("link", { name: /Unread: .*assigned WEB-1 to you/ }).click();
+  await expect(admin.getByRole("dialog")).toBeVisible();
+  await admin.goto(`/w/${slug}/inbox`);
+  await expect(admin.getByRole("link", { name: "Inbox 1 unread" })).toBeVisible();
   await admin.getByRole("link", { name: /Unread: .*mentioned you in WEB-2/ }).click();
   await expect(admin.getByRole("dialog").getByText("Please check @Olive Operator")).toBeVisible();
-  await expect(admin.getByText("1 unread")).toHaveCount(0);
+  await expect(admin.getByText(/\d unread/)).toHaveCount(0);
   await admin.goto(`/w/${slug}/inbox`);
   await expect(admin.getByRole("link", { name: /mentioned you in WEB-2/ })).toBeVisible();
   await expect(admin.getByText("Unread:")).toHaveCount(0);
@@ -470,11 +484,11 @@ test("an admin imports a Plane project, matches its people, and can undo it", as
   await expect(admin.getByLabel("Olive Operator in this workspace").locator("option:checked")).toContainText("Olive Operator");
   await expect(pat.locator("option:checked")).toHaveText("Leave unassigned");
   await expect(admin.getByText("1 person is not matched to anyone.")).toBeVisible();
-  await expect(admin.getByText("1 task had several assignees.")).toBeVisible();
+  await expect(admin.getByText("1 task will name them in the description instead.")).toBeVisible();
   await shot(admin, "import");
   const vic = await pat.locator("option", { hasText: "Vic Viewer" }).getAttribute("value");
   await pat.selectOption(vic);
-  await admin.getByLabel("Olive Operator in this workspace").selectOption({ label: "Leave unassigned" });
+  await admin.getByLabel("Mia Member in this workspace").selectOption({ label: "Leave unassigned" });
   await admin.getByLabel("Column for Client check").selectOption({ label: "Backlog" });
   await admin.getByRole("button", { name: "Import 3 tasks" }).click();
   await expect(admin.getByRole("heading", { name: "Imported 3 tasks" })).toBeVisible();
@@ -482,12 +496,13 @@ test("an admin imports a Plane project, matches its people, and can undo it", as
 
   await expect(admin).toHaveURL(new RegExp(`/w/${slug}/b/SHOP$`));
   await expect(cards(admin, "Backlog")).toContainText(["Write the copy", "Pick a font"]);
-  await expect(card(admin, "Write the copy")).toContainText("Assigned to Mia Member");
-  await expect(card(admin, "Set up checkout")).toContainText("Assigned to Vic Viewer");
+  await expect(card(admin, "Write the copy")).not.toContainText("Assigned to");
+  await expect(card(admin, "Set up checkout")).toContainText(/Assigned to Olive Operator.*Assigned to Vic Viewer/);
+  await shot(admin, "imported-board");
   await card(admin, "Set up checkout").click();
   const panel = admin.getByRole("dialog");
   await expect(panel.getByText("SHOP-1", { exact: true })).toBeVisible();
-  await expect(panel.getByText("Also assigned: Olive Operator")).toBeVisible();
+  await expect(panel.getByText(/assigned:/)).toHaveCount(0);
   await expect(panel.getByText("Looks ready")).toBeVisible();
   await expect(panel.getByText("Imported", { exact: true })).toBeVisible();
   await expect(panel.getByRole("button", { name: "Edit comment" })).toHaveCount(0);

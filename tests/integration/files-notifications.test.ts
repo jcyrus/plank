@@ -19,6 +19,7 @@ import { searchTasks } from "@/services/search";
 import {
   addComment,
   archiveTask,
+  assign as assignPerson,
   createTask,
   deleteComment,
   deleteTask,
@@ -267,7 +268,7 @@ describe("attachments", () => {
 });
 
 describe("notifications", () => {
-  const assign = (who: Who, assigneeId: string | null) => run(who, (ctx) => editTask(ctx, { taskId: task, assigneeId }));
+  const assign = (who: Who, userId: string, assigned = true) => run(who, (ctx) => assignPerson(ctx, { taskId: task, userId, assigned }));
   const inbox = (who: Who) => run(who, listNotifications);
   const comment = (who: Who, body: string, mentions: string[]) => run(who, (ctx) => addComment(ctx, { taskId: task, body, mentions }));
 
@@ -275,7 +276,8 @@ describe("notifications", () => {
     await assign("member", ids.member);
     expect(await inbox("member")).toEqual([]);
     await assign("member", ids.admin);
-    await assign("member", null);
+    await assign("member", ids.admin);
+    await assign("member", ids.admin, false);
     await assign("member", ids.admin);
     await run("member", (ctx) => editTask(ctx, { taskId: task, priority: "high" }));
     expect(await inbox("admin")).toMatchObject([{ kind: "assigned", actor: "Mia", boardKey: "WEB", taskNumber: 1, read: false }]);

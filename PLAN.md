@@ -30,7 +30,7 @@ Approving this plan approves these choices, which the interview did not settle:
 2. **Viewers are read-only and cannot comment.** Clients who need to comment are `member`s.
 3. **Only instance operators create workspaces.** Operators get no automatic access to workspaces they
    do not belong to.
-4. **One assignee per task.**
+4. **A task can have several assignees.** (Changed from one, because many tasks in Plane have several.)
 5. **Imports bring over text, not files.** Web links on a task are kept. Uploaded files and images are
    left out, because their Plane addresses need a Plane login. (Changed from keeping
    attachment URLs as links.)
@@ -92,11 +92,11 @@ never trusted alone: policies look up the user's membership.
 |---|---|
 | 1, global | `users`, `sessions`, `accounts`, `verifications`, `rate_limits`, `instance_operators` |
 | 1, tenant | `workspaces` (its `id` is the tenant key), `memberships`, `invitations` |
-| 2, tenant | `boards`, `columns`, `tasks`, `labels`, `task_labels`, `comments` |
+| 2, tenant | `boards`, `columns`, `tasks`, `labels`, `task_labels`, `task_assignees`, `comments` |
 | 3, tenant | `attachments`, `storage_deletions`, `notifications`, `imports` |
 
 - `users` has RLS too: `plank_app` sees only the current user and people in the active workspace.
-- `tasks` holds title, Markdown description, column, `position`, assignee, priority
+- `tasks` holds title, Markdown description, column, `position`, priority
   (`none`/`low`/`medium`/`high`/`urgent`), due date (`date`, no timezone), number and `archived_at`.
 - Tasks have readable keys such as `WEB-42`, from the board key and a per-board counter.
 - `position` is `text COLLATE "C"`. Fractional keys need byte ordering; a language collation can
@@ -153,7 +153,7 @@ never trusted alone: policies look up the user's membership.
    - Moves on one board take turns on a database lock, so simultaneous moves cannot pick the same spot.
      A unique index backs this up. (Changed from retrying during Slice 2: retries still failed under load.)
    - Failed moves roll back visibly with an error message.
-5. Task slide-over at a shareable URL: title, Markdown description, assignee, priority, due date, labels
+5. Task slide-over at a shareable URL: title, Markdown description, assignees, priority, due date, labels
    and comments.
 6. Conflict check on descriptions: a stale save is rejected and the user's text is kept.
 7. List/board toggle, sharing filters for assignee, label, priority and due date.
@@ -199,7 +199,8 @@ one Jira CSV and one Plane JSON export before importer work starts.** The rest o
 ### Importers
 Plane is built, checked against a real project. Two things were learned from it:
 - Plane's own JSON export has no descriptions, so `pnpm plank:export-plane` reads them through Plane's API.
-- Many tasks have several assignees. Plank assigns the first one matched and names the others in the description.
+- Many tasks have several assignees. Everyone matched to a member is assigned; anyone left unmatched is named in
+  the description.
 
 Both formats convert to one validated `ImportBundle`, then share the same preview and write path.
 
@@ -214,7 +215,7 @@ Both formats convert to one validated `ImportBundle`, then share the same previe
 |---|---|
 | Status or state | Column |
 | Title, description, priority, due date, labels | Matching fields, with descriptions converted to Markdown |
-| Assignee | Suggested by email or full name, then confirmed or changed in the preview |
+| Assignees | Suggested by email or full name, then confirmed or changed in the preview |
 | Comments, if in the export | Comments with the original author name and date, marked as imported and not editable |
 | Task key | Number kept when the board has the same key |
 | Epic, type, module | Optional labels |

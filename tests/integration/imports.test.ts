@@ -4,7 +4,7 @@ import type { z } from "zod";
 import { createTenantDb, type WorkspaceContext } from "@/lib/db/context";
 import { createBoard, deleteBoard, findBoard, listBoards, listCards, listColumns, listLabels } from "@/services/boards";
 import { importTasks, importTasksInput, listImports, startImport, startImportInput, undoImport } from "@/services/imports";
-import { addComment, createTask, deleteComment, editComment, editTask, loadTask } from "@/services/tasks";
+import { addComment, assign, createTask, deleteComment, editComment, loadTask } from "@/services/tasks";
 import { createPool } from "./database";
 
 const owner = createPool("owner");
@@ -50,7 +50,7 @@ const start = (who: Who, input: Partial<StartInput> = {}) =>
     ),
   );
 const task = (key: string, columnId: string, more: Partial<TaskInput> = {}): TaskInput => ({
-  key, columnId, title: `Task ${key}`, description: "", priority: "none", assigneeId: null, dueDate: null,
+  key, columnId, title: `Task ${key}`, description: "", priority: "none", assigneeIds: [], dueDate: null,
   archived: false, createdAt: "2025-01-02T03:04:05.000Z", labelIds: [], comments: [], ...more,
 });
 const send = (who: Who, importId: string, tasks: TaskInput[]) =>
@@ -79,7 +79,7 @@ describe("importing", () => {
     expect(started.labels.bug).toBe(started.labels.Bug);
     const added = await send("admin", started.id, [
       task("SHOP-7", started.columns.Todo!, {
-        title: "First\0", description: "Hello\0", priority: "high", assigneeId: ids.member, dueDate: "2026-02-03", labelIds: [started.labels.Bug!],
+        title: "First\0", description: "Hello\0", priority: "high", assigneeIds: [ids.member, ids.admin, ids.member], dueDate: "2026-02-03", labelIds: [started.labels.Bug!],
         comments: [{ author: "Pat Partner", body: "Old words", createdAt: "2025-02-03T00:00:00.000Z" }, { author: "", body: "Unsigned", createdAt: null }, { author: "x", body: " ", createdAt: null }],
       }),
       task("SHOP-2\0", started.columns.Todo!, { title: "" }),
@@ -93,7 +93,7 @@ describe("importing", () => {
     expect((await run("viewer", (ctx) => listCards(ctx, id))).map(({ number, title }) => [number, title])).toEqual([[7, "First"], [2, "Untitled"]]);
     expect(await run("viewer", (ctx) => listCards(ctx, id, true))).toHaveLength(1);
     expect(await run("viewer", (ctx) => loadTask(ctx, id, 7))).toMatchObject({
-      description: "Hello", priority: "high", assigneeId: ids.member, dueDate: "2026-02-03", labelIds: [started.labels.Bug],
+      description: "Hello", priority: "high", assigneeIds: expect.toSatisfy((all: string[]) => all.toSorted().join() === [ids.member, ids.admin].toSorted().join()) as string[], dueDate: "2026-02-03", labelIds: [started.labels.Bug],
       comments: [
         { authorId: null, author: "Pat Partner", body: "Old words", createdAt: new Date("2025-02-03") },
         { authorId: null, author: "Former member", body: "Unsigned" },
@@ -103,7 +103,7 @@ describe("importing", () => {
     // Nobody is told about old work, but later changes notify as usual.
     expect((await owner.query("select 1 from notifications")).rowCount).toBe(0);
     const seven = (await run("admin", (ctx) => loadTask(ctx, id, 7)))!;
-    await run("admin", (ctx) => editTask(ctx, { taskId: seven.id, assigneeId: ids.viewer }));
+    await run("admin", (ctx) => assign(ctx, { taskId: seven.id, userId: ids.viewer, assigned: true }));
     expect((await owner.query("select 1 from notifications")).rowCount).toBe(1);
     // New tasks carry on after the highest number.
     expect(await run("member", (ctx) => createTask(ctx, { columnId: started.columns.Todo!, title: "New" }))).toBe("SHOP-8");
@@ -148,12 +148,12 @@ describe("importing", () => {
     expect(rows).toEqual([{ number: 7 }]);
   });
 
-  it("leaves a task unassigned if the person has since left", async () => {
+  it("leaves out people who have since left", async () => {
     const started = await start("admin");
     await owner.query("delete from memberships where user_id = $1", [ids.member]);
-    await send("admin", started.id, [task("SHOP-1", started.columns.Todo!, { assigneeId: ids.member }), task("SHOP-2", started.columns.Todo!, { assigneeId: ids.other })]);
+    await send("admin", started.id, [task("SHOP-1", started.columns.Todo!, { assigneeIds: [ids.member, ids.viewer] }), task("SHOP-2", started.columns.Todo!, { assigneeIds: [ids.other] })]);
     const cards = await run("admin", async (ctx) => listCards(ctx, await boardId("SHOP")));
-    expect(cards.map(({ assigneeId }) => assigneeId)).toEqual([null, null]);
+    expect(cards.map(({ assigneeIds }) => assigneeIds)).toEqual([[ids.viewer], []]);
   });
 
   it("saves nothing when starting fails", async () => {

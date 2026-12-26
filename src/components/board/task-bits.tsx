@@ -53,6 +53,30 @@ export function Avatar({ person }: { person: Person }) {
   );
 }
 
+const SHOWN = 3;
+
+/** Overlapping initials for everyone on a task, shortened when there are many. */
+export function Assignees({ ids, people }: { ids: string[]; people: Person[] }) {
+  const assigned = people.filter(({ id }) => ids.includes(id));
+  const extra = assigned.slice(assigned.length > SHOWN ? SHOWN - 1 : SHOWN);
+  return (
+    <span className="flex shrink-0 -space-x-1 *:ring-2 *:ring-card">
+      {assigned.slice(0, assigned.length - extra.length).map((person) => (
+        <Avatar key={person.id} person={person} />
+      ))}
+      {extra.length > 0 && (
+        <span
+          title={extra.map(({ name }) => name).join(", ")}
+          className="grid h-5 min-w-5 place-items-center rounded-full bg-secondary px-1 text-[10px] font-semibold text-secondary-foreground"
+        >
+          <span aria-hidden>+{extra.length}</span>
+          <span className="sr-only">Assigned to {extra.map(({ name }) => name).join(", ")}</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export function DueDate({ card, doneColumnId }: { card: Pick<TaskCard, "dueDate" | "columnId">; doneColumnId?: string }) {

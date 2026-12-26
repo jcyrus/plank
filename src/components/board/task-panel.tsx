@@ -6,6 +6,7 @@ import { type ReactNode, useEffect, useOptimistic, useRef, useState } from "reac
 import {
   addCommentAction,
   archiveTaskAction,
+  assignAction,
   deleteCommentAction,
   deleteTaskAction,
   editCommentAction,
@@ -110,7 +111,7 @@ export function TaskPanel(props: Props) {
   function requestClose() {
     if (mayDiscard()) close();
   }
-  function edit(change: { title?: string; priority?: Priority; assigneeId?: string | null; dueDate?: string | null }, onSuccess?: () => void) {
+  function edit(change: { title?: string; priority?: Priority; dueDate?: string | null }, onSuccess?: () => void) {
     mutate(() => editTaskAction(slug, { taskId, ...change }), { optimistic: () => patch(change), onSuccess });
   }
 
@@ -171,24 +172,45 @@ export function TaskPanel(props: Props) {
                 columns.find(({ id }) => id === shown.columnId)?.name
               )}
             </dd>
-            <dt id="field-assignee">Assignee</dt>
-            <dd>
+            <dt id="field-assignees">Assignees</dt>
+            <dd className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1">
+              {people
+                .filter(({ id }) => shown.assigneeIds.includes(id))
+                .map(({ id, name }) => (
+                  <span key={id} className="max-w-48 truncate">
+                    {name}
+                  </span>
+                ))}
               {canEdit ? (
-                <NativeSelect
-                  size="sm"
-                  aria-labelledby="field-assignee"
-                  value={shown.assigneeId ?? ""}
-                  onChange={(event) => edit({ assigneeId: event.target.value || null })}
-                >
-                  <NativeSelectOption value="">Unassigned</NativeSelectOption>
-                  {people.map(({ id, name }) => (
-                    <NativeSelectOption key={id} value={id}>
-                      {name}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
+                <DropdownMenu>
+                  <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+                    {shown.assigneeIds.length ? "Edit assignees" : "Assign"} <ChevronDownIcon />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="max-h-72 w-60">
+                    {people.map(({ id, name }) => {
+                      const checked = shown.assigneeIds.includes(id);
+                      return (
+                        <DropdownMenuCheckboxItem
+                          key={id}
+                          closeOnClick={false}
+                          checked={checked}
+                          onCheckedChange={() => {
+                            const assigneeIds = checked
+                              ? shown.assigneeIds.filter((other) => other !== id)
+                              : [...shown.assigneeIds, id];
+                            mutate(() => assignAction(slug, { taskId, userId: id, assigned: !checked }), {
+                              optimistic: () => patch({ assigneeIds }),
+                            });
+                          }}
+                        >
+                          <span className="truncate">{name}</span>
+                        </DropdownMenuCheckboxItem>
+                      );
+                    })}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               ) : (
-                (people.find(({ id }) => id === shown.assigneeId)?.name ?? "Unassigned")
+                shown.assigneeIds.length === 0 && <span className="text-muted-foreground">None</span>
               )}
             </dd>
             <dt id="field-priority">Priority</dt>

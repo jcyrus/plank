@@ -2,7 +2,7 @@ import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { z } from "zod";
 import type { WorkspaceContext } from "@/lib/db/tenant";
-import { boards, columns, comments, imports, labels, memberships, taskLabels, tasks, users } from "@/lib/db/schema";
+import { boards, columns, comments, imports, labels, memberships, taskAssignees, taskLabels, tasks, users } from "@/lib/db/schema";
 import { ACCENTS, PRIORITIES } from "@/lib/roles";
 import { listColumns, listLabels, newBoardInput } from "./boards";
 import { UserError } from "./errors";
@@ -39,7 +39,7 @@ export const importTasksInput = z.object({
         description: short(100_000),
         columnId: z.uuid(),
         priority: z.enum(PRIORITIES),
-        assigneeId: z.uuid().nullable(),
+        assigneeIds: z.array(z.uuid()).max(1000),
         dueDate: z.iso.date().nullable(),
         archived: z.boolean(),
         createdAt: date,
@@ -244,8 +244,6 @@ export async function importTasks(ctx: WorkspaceContext, input: z.infer<typeof i
       title: task.title,
       description: task.description,
       priority: task.priority,
-      // Someone may have left the workspace since the preview.
-      assigneeId: task.assigneeId && members.has(task.assigneeId) ? task.assigneeId : null,
       dueDate: task.dueDate,
       position,
       archivedAt: task.archived ? new Date() : null,
@@ -259,6 +257,16 @@ export async function importTasks(ctx: WorkspaceContext, input: z.infer<typeof i
   rows.sort((a, b) => Number(b.number > 0) - Number(a.number > 0));
   const added = await db.insert(tasks).values(rows).returning({ id: tasks.id, key: tasks.sourceId });
   const idOf = new Map(added.map(({ id, key }) => [key, id]));
+
+  const assigned = incoming.flatMap(({ key, assigneeIds }) =>
+    // Someone may have left the workspace since the preview.
+    [...new Set(assigneeIds)].filter((id) => members.has(id)).map((userId) => ({ workspaceId, taskId: idOf.get(key)!, userId })),
+  );
+  if (assigned.length) {
+    // Read by the notification trigger: an import must not email everyone about every old task.
+    await db.execute(sql`select set_config('app.importing', 'on', true)`);
+    await db.insert(taskAssignees).values(assigned);
+  }
 
   const thread = incoming.flatMap(({ key, comments: all }) =>
     all.flatMap(({ author, body, createdAt }) =>

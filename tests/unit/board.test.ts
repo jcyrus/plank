@@ -10,7 +10,7 @@ const card = (change: Partial<TaskCard> = {}): TaskCard => ({
   number: 1,
   title: "Task",
   priority: "none",
-  assigneeId: null,
+  assigneeIds: [],
   dueDate: null,
   labelIds: [],
   comments: 0,
@@ -57,7 +57,7 @@ describe("filters", () => {
     expect(readFilters(new URLSearchParams("priority=huge&due=someday"))).toEqual(none);
   });
   it("match any value within a filter and every filter together", () => {
-    const task = card({ assigneeId: "u1", labelIds: ["l1"], priority: "high", dueDate: "2026-02-06" });
+    const task = card({ assigneeIds: ["u3", "u1"], labelIds: ["l1"], priority: "high", dueDate: "2026-02-06" });
     const check = (change: Partial<Filters>, on = task) => matches(on, { ...none, ...change }, "done", now);
     expect(check({ assignees: ["u2", "u1"], labels: ["l1", "l2"], priorities: ["high"], due: "week" })).toBe(true);
     expect(check({ assignees: ["u1"], labels: ["l2"] })).toBe(false);

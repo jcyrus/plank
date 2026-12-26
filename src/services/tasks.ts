@@ -2,7 +2,7 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { generateKeyBetween } from "fractional-indexing";
 import { z } from "zod";
 import type { WorkspaceContext } from "@/lib/db/tenant";
-import { boards, columns, comments, labels, taskLabels, tasks, users } from "@/lib/db/schema";
+import { boards, columns, comments, labels, taskAssignees, taskLabels, tasks, users } from "@/lib/db/schema";
 import { PRIORITIES, type Priority } from "@/lib/roles";
 import { columnBoard } from "./boards";
 import { constraintOf, UserError } from "./errors";
@@ -23,7 +23,6 @@ export const editTaskInput = z.object({
   taskId: z.uuid(),
   title: title.optional(),
   priority: z.enum(PRIORITIES).optional(),
-  assigneeId: z.uuid().nullable().optional(),
   dueDate: z.iso.date("Enter a valid date.").nullable().optional(),
 });
 export const editDescriptionInput = z.object({
@@ -33,6 +32,7 @@ export const editDescriptionInput = z.object({
   version: z.int().positive(),
   mentions: mentionsInput,
 });
+export const assignInput = z.object({ taskId: z.uuid(), userId: z.uuid(), assigned: z.boolean() });
 export const setLabelsInput = z.object({ taskId: z.uuid(), labelIds: z.array(z.uuid()).max(50) });
 export const taskInput = z.object({ taskId: z.uuid() });
 export const newCommentInput = z.object({ taskId: z.uuid(), body: commentBody, mentions: mentionsInput });
@@ -56,7 +56,7 @@ export interface TaskDetail {
   descriptionVersion: number;
   columnId: string;
   priority: Priority;
-  assigneeId: string | null;
+  assigneeIds: string[];
   dueDate: string | null;
   archived: boolean;
   labelIds: string[];
@@ -93,7 +93,6 @@ export async function loadTask(ctx: WorkspaceContext, boardId: string, number: n
       descriptionVersion: tasks.descriptionVersion,
       columnId: tasks.columnId,
       priority: tasks.priority,
-      assigneeId: tasks.assigneeId,
       dueDate: tasks.dueDate,
       archived: sql<boolean>`${tasks.archivedAt} is not null`,
     })
@@ -104,6 +103,10 @@ export async function loadTask(ctx: WorkspaceContext, boardId: string, number: n
     .select({ id: taskLabels.labelId })
     .from(taskLabels)
     .where(and(eq(taskLabels.workspaceId, workspace.id), eq(taskLabels.taskId, task.id)));
+  const assigned = await db
+    .select({ id: taskAssignees.userId })
+    .from(taskAssignees)
+    .where(and(eq(taskAssignees.workspaceId, workspace.id), eq(taskAssignees.taskId, task.id)));
   const thread = await db
     .select({
       id: comments.id,
@@ -118,7 +121,12 @@ export async function loadTask(ctx: WorkspaceContext, boardId: string, number: n
     .leftJoin(users, eq(users.id, comments.authorId))
     .where(and(eq(comments.workspaceId, workspace.id), eq(comments.taskId, task.id)))
     .orderBy(asc(comments.createdAt), asc(comments.id));
-  return { ...task, labelIds: attached.map(({ id }) => id), comments: thread };
+  return {
+    ...task,
+    assigneeIds: assigned.map(({ id }) => id),
+    labelIds: attached.map(({ id }) => id),
+    comments: thread,
+  };
 }
 
 // Archived tasks keep a position that no live task is checked against, so they are left out.
@@ -188,6 +196,23 @@ export async function editDescription(
   const [exists] = await ctx.db.select({ id: tasks.id }).from(tasks).where(thisTask(ctx, taskId));
   if (!exists) throw new UserError(GONE);
   return false;
+}
+
+/** Adds or removes one person, so two people changing assignees at once do not undo each other. */
+export async function assign(
+  ctx: WorkspaceContext,
+  { taskId, userId, assigned }: z.infer<typeof assignInput>,
+): Promise<void> {
+  requireEditor(ctx);
+  const row = { workspaceId: ctx.workspace.id, taskId, userId };
+  if (assigned) await ctx.db.insert(taskAssignees).values(row).onConflictDoNothing();
+  else {
+    await ctx.db
+      .delete(taskAssignees)
+      .where(
+        and(eq(taskAssignees.workspaceId, row.workspaceId), eq(taskAssignees.taskId, taskId), eq(taskAssignees.userId, userId)),
+      );
+  }
 }
 
 export async function setLabels(ctx: WorkspaceContext, input: z.infer<typeof setLabelsInput>): Promise<void> {
@@ -280,12 +305,13 @@ export async function deleteComment(ctx: WorkspaceContext, input: z.infer<typeof
 
 export function taskError(error: unknown): unknown {
   switch (constraintOf(error)) {
-    case "tasks_assignee_fk":
+    case "task_assignees_member_fk":
       return new UserError("That person is no longer in this workspace.");
     case "tasks_column_fk":
       return new UserError("That column is not on this board any more. Refresh and try again.");
     case "comments_task_fk":
     case "task_labels_task_fk":
+    case "task_assignees_task_fk":
       return new UserError(GONE);
     default:
       return error;
