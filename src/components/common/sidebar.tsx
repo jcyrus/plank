@@ -1,9 +1,10 @@
 "use client";
 
-import { CheckIcon, ChevronsUpDownIcon, PlusIcon, SettingsIcon, UsersIcon } from "lucide-react";
+import { CheckIcon, ChevronsUpDownIcon, KanbanIcon, PlusIcon, SettingsIcon, UsersIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
+import type { ReactNode } from "react";
 import { SignalFlag } from "@/components/common/signal-flag";
 import { signOut } from "@/components/common/sign-out-button";
 import {
@@ -31,12 +32,28 @@ interface Props {
   isAdmin: boolean;
   canCreate: boolean;
   user: { name: string; email: string };
+  boards: { key: string; name: string }[];
 }
 
 const trigger =
   "flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-accent";
 
-export function Sidebar({ current, workspaces, isAdmin, canCreate, user }: Props) {
+function NavLink({ href, active, children }: { href: string; active: boolean; children: ReactNode }) {
+  return (
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-muted-foreground -outline-offset-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+        active && "bg-accent font-medium text-foreground",
+      )}
+    >
+      {children}
+    </Link>
+  );
+}
+
+export function Sidebar({ current, workspaces, isAdmin, canCreate, user, boards }: Props) {
   const pathname = usePathname();
   const { theme, setTheme } = useTheme();
   const base = `/w/${current.slug}`;
@@ -75,24 +92,31 @@ export function Sidebar({ current, workspaces, isAdmin, canCreate, user }: Props
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <nav aria-label="Workspace" className="flex gap-0.5 md:mt-2 md:flex-col">
-        {links.map(({ href, label, icon: Icon }) => {
-          const active = pathname === href;
+      <nav aria-label="Boards" className="flex min-h-0 min-w-0 gap-0.5 overflow-auto md:mt-2 md:flex-col">
+        {boards.map(({ key, name }) => {
+          const href = `${base}/b/${key}`;
           return (
-            <Link
-              key={href}
-              href={href}
-              aria-current={active ? "page" : undefined}
-              className={cn(
-                "flex items-center gap-2 rounded-md px-2 py-1.5 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50",
-                active && "bg-accent font-medium text-foreground",
-              )}
-            >
-              <Icon className="size-4" />
-              <span className="max-sm:sr-only">{label}</span>
-            </Link>
+            <NavLink key={key} href={href} active={pathname === href || pathname.startsWith(`${href}/`)}>
+              <KanbanIcon className="size-4 shrink-0 max-md:hidden" />
+              <span className="truncate max-md:max-w-24">{name}</span>
+            </NavLink>
           );
         })}
+        {isAdmin && (
+          <NavLink href={`${base}/boards/new`} active={pathname === `${base}/boards/new`}>
+            <PlusIcon className="size-4 shrink-0" />
+            <span className="max-md:sr-only">New board</span>
+          </NavLink>
+        )}
+      </nav>
+
+      <nav aria-label="Workspace" className="flex gap-0.5 md:mt-2 md:flex-col md:border-t md:pt-2">
+        {links.map(({ href, label, icon: Icon }) => (
+          <NavLink key={href} href={href} active={pathname === href}>
+            <Icon className="size-4 shrink-0" />
+            <span className="max-md:sr-only">{label}</span>
+          </NavLink>
+        ))}
       </nav>
 
       <DropdownMenu>

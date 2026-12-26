@@ -1,0 +1,635 @@
+"use client";
+
+import { ChevronDownIcon } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { type ReactNode, useOptimistic, useRef, useState } from "react";
+import {
+  addCommentAction,
+  archiveTaskAction,
+  deleteCommentAction,
+  deleteTaskAction,
+  editCommentAction,
+  editDescriptionAction,
+  editTaskAction,
+  moveTaskAction,
+  restoreTaskAction,
+  setLabelsAction,
+} from "@/app/w/[slug]/b/actions";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Textarea } from "@/components/ui/textarea";
+import { useMutation } from "@/hooks/use-mutation";
+import { PRIORITIES, type Priority } from "@/lib/roles";
+import type { BoardColumn, Label, Person } from "@/services/boards";
+import type { Comment, TaskDetail } from "@/services/tasks";
+import { DueDate, ErrorBanner, LabelChip, LocalTime, PRIORITY_NAMES } from "./task-bits";
+
+export type RenderedComment = Comment & { rendered: ReactNode };
+
+interface Props {
+  slug: string;
+  boardKey: string;
+  task: Omit<TaskDetail, "comments">;
+  /** Markdown is rendered on the server and handed over ready to show. */
+  description: ReactNode;
+  comments: RenderedComment[];
+  columns: BoardColumn[];
+  labels: Label[];
+  people: Person[];
+  userId: string;
+  canEdit: boolean;
+  isAdmin: boolean;
+}
+
+export function TaskPanel(props: Props) {
+  const { slug, boardKey, task, description, comments, columns, labels, people, userId, canEdit, isAdmin } = props;
+  const router = useRouter();
+  const { mutate, pending, error, dismiss } = useMutation();
+  const [shown, patch] = useOptimistic(task, (current, change: Partial<typeof task>) => ({ ...current, ...change }));
+  // Editors register unsaved text here, so closing the panel can ask first.
+  const drafts = useRef(new Set<string>());
+  const setDraft = (name: string, dirty: boolean) => {
+    if (dirty) drafts.current.add(name);
+    else drafts.current.delete(name);
+  };
+  const taskId = task.id;
+
+  function close() {
+    const query = new URLSearchParams(window.location.search);
+    query.delete("task");
+    const rest = query.toString();
+    router.push(rest ? `${window.location.pathname}?${rest}` : window.location.pathname, { scroll: false });
+  }
+  function requestClose() {
+    if (!drafts.current.size || window.confirm("Discard your unsaved text?")) close();
+  }
+  function edit(change: { title?: string; priority?: Priority; assigneeId?: string | null; dueDate?: string | null }) {
+    mutate(() => editTaskAction(slug, { taskId, ...change }), { optimistic: () => patch(change) });
+  }
+
+  const attached = labels.filter(({ id }) => shown.labelIds.includes(id));
+  return (
+    <Sheet open onOpenChange={(open) => !open && requestClose()}>
+      <SheetContent className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
+        <div data-saving={pending || undefined} className="grid gap-5 p-5">
+          <div className="grid gap-1 pr-8">
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {boardKey}-{task.number}
+            </p>
+            <SheetTitle className="sr-only">{shown.title}</SheetTitle>
+            {canEdit ? (
+              <TitleEditor
+                key={task.title}
+                title={shown.title}
+                onSave={(title) => edit({ title })}
+                onDraft={(dirty) => setDraft("title", dirty)}
+              />
+            ) : (
+              <p className="text-lg font-semibold wrap-anywhere">{shown.title}</p>
+            )}
+          </div>
+          <ErrorBanner message={error} onDismiss={dismiss} />
+          {task.archived && (
+            <div className="flex items-center justify-between gap-3 rounded-md bg-muted px-3 py-2">
+              <p>This task is archived.</p>
+              {canEdit && (
+                <Button size="sm" variant="outline" onClick={() => mutate(() => restoreTaskAction(slug, { taskId }))}>
+                  Restore
+                </Button>
+              )}
+            </div>
+          )}
+
+          <dl className="grid grid-cols-[6rem_1fr] items-center gap-y-2 [&_dt]:text-muted-foreground">
+            <dt id="field-column">Column</dt>
+            <dd>
+              {canEdit && !task.archived ? (
+                <NativeSelect
+                  size="sm"
+                  aria-labelledby="field-column"
+                  value={shown.columnId}
+                  onChange={(event) => {
+                    const columnId = event.target.value;
+                    mutate(() => moveTaskAction(slug, { taskId, columnId, aboveId: null, belowId: null }), {
+                      optimistic: () => patch({ columnId }),
+                    });
+                  }}
+                >
+                  {columns.map(({ id, name }) => (
+                    <NativeSelectOption key={id} value={id}>
+                      {name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              ) : (
+                columns.find(({ id }) => id === shown.columnId)?.name
+              )}
+            </dd>
+            <dt id="field-assignee">Assignee</dt>
+            <dd>
+              {canEdit ? (
+                <NativeSelect
+                  size="sm"
+                  aria-labelledby="field-assignee"
+                  value={shown.assigneeId ?? ""}
+                  onChange={(event) => edit({ assigneeId: event.target.value || null })}
+                >
+                  <NativeSelectOption value="">Unassigned</NativeSelectOption>
+                  {people.map(({ id, name }) => (
+                    <NativeSelectOption key={id} value={id}>
+                      {name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              ) : (
+                (people.find(({ id }) => id === shown.assigneeId)?.name ?? "Unassigned")
+              )}
+            </dd>
+            <dt id="field-priority">Priority</dt>
+            <dd>
+              {canEdit ? (
+                <NativeSelect
+                  size="sm"
+                  aria-labelledby="field-priority"
+                  value={shown.priority}
+                  onChange={(event) => edit({ priority: event.target.value as Priority })}
+                >
+                  {PRIORITIES.map((priority) => (
+                    <NativeSelectOption key={priority} value={priority}>
+                      {PRIORITY_NAMES[priority]}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              ) : (
+                PRIORITY_NAMES[shown.priority]
+              )}
+            </dd>
+            <dt id="field-due">Due date</dt>
+            <dd>
+              {canEdit ? (
+                <DueDateEditor key={task.dueDate} value={shown.dueDate} onSave={(dueDate) => edit({ dueDate })} />
+              ) : (
+                (shown.dueDate && <DueDate card={shown} doneColumnId={columns.at(-1)?.id} />) || "None"
+              )}
+            </dd>
+            <dt id="field-labels">Labels</dt>
+            <dd className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1">
+              {attached.map((label) => (
+                <LabelChip key={label.id} label={label} />
+              ))}
+              {canEdit && labels.length > 0 ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+                    {attached.length ? "Edit labels" : "Add labels"} <ChevronDownIcon />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="max-h-72 w-52">
+                    {labels.map((label) => {
+                      const checked = shown.labelIds.includes(label.id);
+                      return (
+                        <DropdownMenuCheckboxItem
+                          key={label.id}
+                          closeOnClick={false}
+                          checked={checked}
+                          onCheckedChange={() => {
+                            const labelIds = checked
+                              ? shown.labelIds.filter((id) => id !== label.id)
+                              : [...shown.labelIds, label.id];
+                            mutate(() => setLabelsAction(slug, { taskId, labelIds }), {
+                              optimistic: () => patch({ labelIds }),
+                            });
+                          }}
+                        >
+                          <LabelChip label={label} />
+                        </DropdownMenuCheckboxItem>
+                      );
+                    })}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : (
+                attached.length === 0 && (
+                  <span className="text-muted-foreground">
+                    {isAdmin ? "Create labels in workspace settings" : "None"}
+                  </span>
+                )
+              )}
+            </dd>
+          </dl>
+
+          <Description
+            slug={slug}
+            task={task}
+            rendered={description}
+            canEdit={canEdit}
+            onDraft={(dirty) => setDraft("description", dirty)}
+          />
+
+          <section className="grid gap-4 border-t pt-4" aria-label="Comments">
+            <h2>Comments</h2>
+            {comments.length > 0 && (
+              <ul className="grid gap-4">
+                {comments.map((comment) => (
+                  <CommentItem
+                    key={comment.id}
+                    slug={slug}
+                    comment={comment}
+                    canEdit={canEdit && comment.authorId === userId}
+                    canDelete={isAdmin || (canEdit && comment.authorId === userId)}
+                    onDraft={(dirty) => setDraft(comment.id, dirty)}
+                  />
+                ))}
+              </ul>
+            )}
+            {canEdit ? (
+              <CommentEditor
+                label="Add a comment"
+                submit="Comment"
+                action={(body) => addCommentAction(slug, { taskId, body })}
+                onDraft={(dirty) => setDraft("comment", dirty)}
+              />
+            ) : (
+              comments.length === 0 && <p className="text-muted-foreground">No comments yet.</p>
+            )}
+          </section>
+
+          {canEdit && (
+            <div className="flex gap-2 border-t pt-4">
+              {!task.archived && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => mutate(() => archiveTaskAction(slug, { taskId }), { onSuccess: close })}
+                >
+                  Archive task
+                </Button>
+              )}
+              {isAdmin && (
+                <AlertDialog>
+                  <AlertDialogTrigger render={<Button variant="destructive" size="sm" />}>Delete task</AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>
+                        Delete {boardKey}-{task.number}?
+                      </AlertDialogTitle>
+                      <AlertDialogDescription>
+                        The task and its comments are deleted for good. Archive it instead to keep them.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <Button
+                        variant="destructive"
+                        onClick={() => mutate(() => deleteTaskAction(slug, { taskId }), { onSuccess: close })}
+                      >
+                        Delete task
+                      </Button>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              )}
+            </div>
+          )}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function TitleEditor({
+  title,
+  onSave,
+  onDraft,
+}: {
+  title: string;
+  onSave: (title: string) => void;
+  onDraft: (dirty: boolean) => void;
+}) {
+  const [value, setValue] = useState(title);
+  const save = () => {
+    const next = value.replace(/\s+/g, " ").trim();
+    if (!next) setValue(title);
+    else if (next !== title) onSave(next);
+    onDraft(false);
+  };
+  return (
+    <Textarea
+      aria-label="Title"
+      rows={1}
+      maxLength={500}
+      value={value}
+      onChange={(event) => {
+        setValue(event.target.value);
+        onDraft(event.target.value !== title);
+      }}
+      onBlur={save}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        event.currentTarget.blur();
+      }}
+      className="-ml-2 min-h-0 resize-none border-transparent bg-transparent px-2 py-1 text-lg leading-snug font-semibold hover:border-input md:text-lg dark:bg-transparent"
+    />
+  );
+}
+
+function DueDateEditor({ value, onSave }: { value: string | null; onSave: (value: string | null) => void }) {
+  const [draft, setDraft] = useState(value ?? "");
+  return (
+    <span className="flex items-center gap-1">
+      <Input
+        type="date"
+        aria-labelledby="field-due"
+        className="h-7 w-40"
+        min="2000-01-01"
+        max="2999-12-31"
+        value={draft}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          // Typing a year passes through values such as 0002; wait for a plausible one.
+          if (event.target.value && event.target.validity.valid) onSave(event.target.value);
+        }}
+        onBlur={() => {
+          if (!draft && value) onSave(null);
+        }}
+      />
+      {value && (
+        <Button variant="ghost" size="sm" aria-label="Clear due date" onClick={() => onSave(null)}>
+          Clear
+        </Button>
+      )}
+    </span>
+  );
+}
+
+function Description({
+  slug,
+  task,
+  rendered,
+  canEdit,
+  onDraft,
+}: {
+  slug: string;
+  task: Omit<TaskDetail, "comments">;
+  rendered: ReactNode;
+  canEdit: boolean;
+  onDraft: (dirty: boolean) => void;
+}) {
+  // The version editing began from. A background refresh must not move it, or a stale save would pass.
+  const [editing, setEditing] = useState<{ version: number } | null>(null);
+  const [draft, setDraft] = useState("");
+  const [conflict, setConflict] = useState(false);
+  const { mutate, pending, error } = useMutation();
+
+  function stop() {
+    setEditing(null);
+    setConflict(false);
+    onDraft(false);
+  }
+  function save(version: number) {
+    mutate(() => editDescriptionAction(slug, { taskId: task.id, description: draft, version }), {
+      onSuccess: (state) => (state.conflict ? setConflict(true) : stop()),
+    });
+  }
+
+  if (!editing) {
+    return (
+      <section className="grid gap-2" aria-label="Description">
+        <div className="flex items-center justify-between">
+          <h2>Description</h2>
+          {canEdit && (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="Edit description"
+              onClick={() => {
+                setDraft(task.description);
+                setEditing({ version: task.descriptionVersion });
+              }}
+            >
+              {task.description ? "Edit" : "Add"}
+            </Button>
+          )}
+        </div>
+        {task.description ? rendered : <p className="text-muted-foreground">No description.</p>}
+      </section>
+    );
+  }
+  return (
+    <section className="grid gap-2" aria-label="Description">
+      <h2>Description</h2>
+      {conflict && (
+        <div role="alert" className="grid gap-2 rounded-md border border-destructive/40 p-3">
+          <p className="text-destructive">
+            Someone else changed this description while you were editing, so yours is not saved. This is theirs:
+          </p>
+          <div className="max-h-60 overflow-y-auto rounded-md bg-muted p-3">
+            {task.description ? rendered : "They cleared it."}
+          </div>
+          <p>Copy anything you need into your text below, then save it over theirs, or cancel to keep theirs.</p>
+        </div>
+      )}
+      <Textarea
+        autoFocus
+        aria-label="Description"
+        rows={10}
+        value={draft}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          onDraft(event.target.value !== task.description);
+        }}
+      />
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
+      <div className="flex items-center gap-2">
+        <Button
+          size="sm"
+          disabled={pending}
+          onClick={() => save(conflict ? task.descriptionVersion : editing.version)}
+        >
+          {conflict ? "Replace theirs with mine" : "Save description"}
+        </Button>
+        <Button variant="ghost" size="sm" onClick={stop}>
+          Cancel
+        </Button>
+        <span className="ml-auto text-xs text-muted-foreground">Markdown supported</span>
+      </div>
+    </section>
+  );
+}
+
+function CommentEditor({
+  label,
+  submit,
+  initial = "",
+  action,
+  onDraft,
+  onDone,
+}: {
+  label: string;
+  submit: string;
+  initial?: string;
+  action: Parameters<typeof useCommentSave>[0];
+  onDraft: (dirty: boolean) => void;
+  onDone?: () => void;
+}) {
+  const [body, setBody] = useState(initial);
+  const { save, pending, error } = useCommentSave(action, () => {
+    setBody("");
+    onDraft(false);
+    onDone?.();
+  });
+  return (
+    <form
+      className="grid gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save(body);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          save(body);
+        }
+      }}
+    >
+      <Textarea
+        aria-label={label}
+        placeholder={label}
+        rows={3}
+        autoFocus={Boolean(onDone)}
+        value={body}
+        onChange={(event) => {
+          setBody(event.target.value);
+          onDraft(event.target.value.trim() !== initial.trim());
+        }}
+      />
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={pending || !body.trim()}>
+          {submit}
+        </Button>
+        {onDone && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              onDraft(false);
+              onDone();
+            }}
+          >
+            Cancel
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+function useCommentSave(action: (body: string) => ReturnType<typeof addCommentAction>, onSaved: () => void) {
+  const { mutate, pending, error } = useMutation();
+  return {
+    pending,
+    error,
+    save(body: string) {
+      if (body.trim() && !pending) mutate(() => action(body), { onSuccess: onSaved });
+    },
+  };
+}
+
+function CommentItem({
+  slug,
+  comment,
+  canEdit,
+  canDelete,
+  onDraft,
+}: {
+  slug: string;
+  comment: RenderedComment;
+  canEdit: boolean;
+  canDelete: boolean;
+  onDraft: (dirty: boolean) => void;
+}) {
+  const [mode, setMode] = useState<"read" | "edit" | "delete">("read");
+  const { mutate, pending, error } = useMutation();
+  return (
+    <li className="grid gap-1">
+      <div className="flex min-h-6 items-center gap-2 text-xs text-muted-foreground">
+        <span className="font-medium text-foreground">{comment.author}</span>
+        <LocalTime date={comment.createdAt} />
+        {comment.edited && <span>Edited</span>}
+        {mode === "read" && (
+          <span className="ml-auto flex">
+            {canEdit && (
+              <Button variant="ghost" size="xs" aria-label="Edit comment" onClick={() => setMode("edit")}>
+                Edit
+              </Button>
+            )}
+            {canDelete && (
+              <Button variant="ghost" size="xs" aria-label="Delete comment" onClick={() => setMode("delete")}>
+                Delete
+              </Button>
+            )}
+          </span>
+        )}
+      </div>
+      {mode === "edit" ? (
+        <CommentEditor
+          label="Edit comment"
+          submit="Save comment"
+          initial={comment.body}
+          action={(body) => editCommentAction(slug, { commentId: comment.id, body })}
+          onDraft={onDraft}
+          onDone={() => setMode("read")}
+        />
+      ) : (
+        comment.rendered
+      )}
+      {mode === "delete" && (
+        <div className="flex items-center gap-2">
+          <span>Delete this comment for good?</span>
+          <Button
+            variant="destructive"
+            size="xs"
+            disabled={pending}
+            onClick={() => mutate(() => deleteCommentAction(slug, { commentId: comment.id }))}
+          >
+            Delete
+          </Button>
+          <Button variant="ghost" size="xs" onClick={() => setMode("read")}>
+            Keep
+          </Button>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
+    </li>
+  );
+}

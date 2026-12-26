@@ -1,10 +1,9 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import type { z } from "zod";
-import { type ActionState, formAction } from "@/lib/action";
+import type { ActionState } from "@/lib/action";
 import { requireUser } from "@/lib/auth/session";
-import { withWorkspace, type WorkspaceContext } from "@/lib/db/tenant";
+import type { WorkspaceContext } from "@/lib/db/tenant";
 import { env } from "@/lib/env";
 import { sendMailLogged } from "@/lib/mail/send";
 import { invitationEmail } from "@/lib/mail/templates";
@@ -19,27 +18,15 @@ import {
   revokeInvitation,
   revokeInvitationInput,
 } from "@/services/members";
+import { workspaceAction } from "@/lib/workspace-action";
 import { updateWorkspace, workspaceSettingsInput } from "@/services/workspaces";
 
-/** Runs a form inside the workspace named by the URL. Membership is checked on every call. */
-async function workspaceForm<S extends z.ZodType>(
+const workspaceForm = <S extends z.ZodType>(
   slug: string,
   schema: S,
   form: FormData,
   run: (ctx: WorkspaceContext, input: z.output<S>) => Promise<ActionState>,
-): Promise<ActionState> {
-  const user = await requireUser();
-  return formAction(
-    schema,
-    form,
-    async (input) => {
-      const result = await withWorkspace(user.id, slug, (ctx) => run(ctx, input));
-      revalidatePath("/w/[slug]", "layout");
-      return result;
-    },
-    membershipError,
-  );
-}
+): Promise<ActionState> => workspaceAction(slug, schema, Object.fromEntries(form), run, membershipError);
 
 export async function updateWorkspaceAction(slug: string, _: ActionState, form: FormData): Promise<ActionState> {
   return workspaceForm(slug, workspaceSettingsInput, form, async (ctx, input) => {

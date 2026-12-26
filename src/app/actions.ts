@@ -31,7 +31,7 @@ export async function createWorkspaceAction(_state: ActionState, form: FormData)
     form,
     async (input) => {
       await withUser(user.id, (db) => createWorkspace(db, input));
-      redirect(`/w/${input.slug}/members`);
+      redirect(`/w/${input.slug}`);
     },
     workspaceCreationError,
   );

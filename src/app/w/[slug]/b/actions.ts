@@ -1,0 +1,153 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import type { z } from "zod";
+import type { ActionState } from "@/lib/action";
+import { workspaceAction } from "@/lib/workspace-action";
+import * as boards from "@/services/boards";
+import * as tasks from "@/services/tasks";
+
+/*
+ * Every argument here comes from the browser. workspaceAction validates it, checks membership and
+ * sets the RLS context; the services check roles.
+ */
+
+export async function createBoardAction(slug: string, _: ActionState, form: FormData): Promise<ActionState> {
+  let key = "";
+  const state = await workspaceAction(
+    slug,
+    boards.newBoardInput,
+    Object.fromEntries(form),
+    async (ctx, input) => {
+      await boards.createBoard(ctx, input);
+      key = input.key;
+    },
+    boards.boardError,
+  );
+  if (key && !state.error) redirect(`/w/${encodeURIComponent(slug)}/b/${key}`);
+  return state;
+}
+
+export async function renameBoardAction(slug: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return workspaceAction(slug, boards.renameBoardInput, Object.fromEntries(form), async (ctx, input) => {
+    await boards.renameBoard(ctx, input);
+    return { success: "Changes saved." };
+  });
+}
+
+export async function moveBoardAction(slug: string, input: z.input<typeof boards.moveBoardInput>): Promise<ActionState> {
+  return workspaceAction(slug, boards.moveBoardInput, input, boards.moveBoard);
+}
+
+export async function deleteBoardAction(slug: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const state = await workspaceAction(slug, boards.deleteBoardInput, Object.fromEntries(form), boards.deleteBoard);
+  if (!state.error) redirect(`/w/${encodeURIComponent(slug)}`);
+  return state;
+}
+
+export async function createColumnAction(
+  slug: string,
+  input: z.input<typeof boards.newColumnInput>,
+): Promise<ActionState> {
+  return workspaceAction(slug, boards.newColumnInput, input, boards.createColumn, boards.boardError);
+}
+
+export async function renameColumnAction(
+  slug: string,
+  input: z.input<typeof boards.renameColumnInput>,
+): Promise<ActionState> {
+  return workspaceAction(slug, boards.renameColumnInput, input, boards.renameColumn);
+}
+
+export async function moveColumnAction(
+  slug: string,
+  input: z.input<typeof boards.moveColumnInput>,
+): Promise<ActionState> {
+  return workspaceAction(slug, boards.moveColumnInput, input, boards.moveColumn);
+}
+
+export async function deleteColumnAction(
+  slug: string,
+  input: z.input<typeof boards.deleteColumnInput>,
+): Promise<ActionState> {
+  return workspaceAction(slug, boards.deleteColumnInput, input, boards.deleteColumn, boards.boardError);
+}
+
+export async function createLabelAction(slug: string, input: z.input<typeof boards.labelInput>): Promise<ActionState> {
+  return workspaceAction(slug, boards.labelInput, input, boards.createLabel, boards.boardError);
+}
+
+export async function editLabelAction(slug: string, input: z.input<typeof boards.editLabelInput>): Promise<ActionState> {
+  return workspaceAction(slug, boards.editLabelInput, input, boards.editLabel, boards.boardError);
+}
+
+export async function deleteLabelAction(
+  slug: string,
+  input: z.input<typeof boards.deleteLabelInput>,
+): Promise<ActionState> {
+  return workspaceAction(slug, boards.deleteLabelInput, input, boards.deleteLabel);
+}
+
+export async function createTaskAction(slug: string, input: z.input<typeof tasks.newTaskInput>): Promise<ActionState> {
+  return workspaceAction(
+    slug,
+    tasks.newTaskInput,
+    input,
+    async (ctx, parsed) => ({ success: `${await tasks.createTask(ctx, parsed)} added.` }),
+    tasks.taskError,
+  );
+}
+
+export async function moveTaskAction(slug: string, input: z.input<typeof tasks.moveTaskInput>): Promise<ActionState> {
+  return workspaceAction(slug, tasks.moveTaskInput, input, tasks.moveTask, tasks.taskError);
+}
+
+export async function editTaskAction(slug: string, input: z.input<typeof tasks.editTaskInput>): Promise<ActionState> {
+  return workspaceAction(slug, tasks.editTaskInput, input, tasks.editTask, tasks.taskError);
+}
+
+export async function editDescriptionAction(
+  slug: string,
+  input: z.input<typeof tasks.editDescriptionInput>,
+): Promise<ActionState> {
+  return workspaceAction(slug, tasks.editDescriptionInput, input, async (ctx, parsed) =>
+    (await tasks.editDescription(ctx, parsed)) ? {} : { conflict: true },
+  );
+}
+
+export async function setLabelsAction(slug: string, input: z.input<typeof tasks.setLabelsInput>): Promise<ActionState> {
+  return workspaceAction(slug, tasks.setLabelsInput, input, tasks.setLabels, tasks.taskError);
+}
+
+export async function archiveTaskAction(slug: string, input: z.input<typeof tasks.taskInput>): Promise<ActionState> {
+  return workspaceAction(slug, tasks.taskInput, input, tasks.archiveTask);
+}
+
+export async function restoreTaskAction(slug: string, input: z.input<typeof tasks.taskInput>): Promise<ActionState> {
+  return workspaceAction(slug, tasks.taskInput, input, tasks.restoreTask);
+}
+
+export async function deleteTaskAction(slug: string, input: z.input<typeof tasks.taskInput>): Promise<ActionState> {
+  return workspaceAction(slug, tasks.taskInput, input, tasks.deleteTask);
+}
+
+export async function addCommentAction(
+  slug: string,
+  input: z.input<typeof tasks.newCommentInput>,
+): Promise<ActionState> {
+  return workspaceAction(slug, tasks.newCommentInput, input, tasks.addComment, tasks.taskError);
+}
+
+export async function editCommentAction(
+  slug: string,
+  input: z.input<typeof tasks.editCommentInput>,
+): Promise<ActionState> {
+  return workspaceAction(slug, tasks.editCommentInput, input, tasks.editComment);
+}
+
+export async function deleteCommentAction(
+  slug: string,
+  input: z.input<typeof tasks.deleteCommentInput>,
+): Promise<ActionState> {
+  return workspaceAction(slug, tasks.deleteCommentInput, input, tasks.deleteComment);
+}

@@ -9,16 +9,18 @@ export interface ActionState {
   success?: string;
   /** An invitation link to copy, shown once. */
   link?: string;
+  /** Someone else saved first, and this change was not applied. */
+  conflict?: boolean;
 }
 
-/** Validates form data and turns failures into messages people can act on. */
-export async function formAction<S extends z.ZodType>(
+/** Validates input and turns failures into messages people can act on. */
+export async function runAction<S extends z.ZodType>(
   schema: S,
-  form: FormData,
+  input: unknown,
   run: (input: z.output<S>) => Promise<ActionState>,
   translate: (error: unknown) => unknown = (error) => error,
 ): Promise<ActionState> {
-  const parsed = schema.safeParse(Object.fromEntries(form));
+  const parsed = schema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
   try {
     return await run(parsed.data);
@@ -31,3 +33,10 @@ export async function formAction<S extends z.ZodType>(
     return { error: "Something went wrong and nothing was saved. Try again." };
   }
 }
+
+export const formAction = <S extends z.ZodType>(
+  schema: S,
+  form: FormData,
+  run: (input: z.output<S>) => Promise<ActionState>,
+  translate?: (error: unknown) => unknown,
+): Promise<ActionState> => runAction(schema, Object.fromEntries(form), run, translate);

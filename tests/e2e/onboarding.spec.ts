@@ -1,24 +1,8 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { email, nameIfAsked, OPERATOR, run, shot } from "./helpers";
 
-const MAIL = "http://localhost:8026/api/v1";
-const run = Date.now();
-const operator = "operator@plank.test";
+const operator = OPERATOR;
 const client = `client-${run}@acme.test`;
-
-/** The newest email to an address with a matching subject, sent since the test began. */
-async function email(to: string, subject: RegExp): Promise<string> {
-  let text = "";
-  await expect(async () => {
-    const list = (await (await fetch(`${MAIL}/search?query=${encodeURIComponent(`to:"${to}"`)}`)).json()) as {
-      messages: { ID: string; Subject: string; Created: string }[];
-    };
-    const found = list.messages.find((m) => subject.test(m.Subject) && Date.parse(m.Created) >= run - 1000);
-    expect(found).toBeDefined();
-    text = ((await (await fetch(`${MAIL}/message/${found!.ID}`)).json()) as { Text: string }).Text;
-  }).toPass({ timeout: 10_000 });
-  return text;
-}
-const shot = (page: Page, name: string) => page.screenshot({ path: `test-results/${name}.png`, fullPage: true });
 
 test("an operator creates a workspace, and a client joins, works within their role, and is removed", async ({
   page,
@@ -38,23 +22,22 @@ test("an operator creates a workspace, and a client joins, works within their ro
   await page.getByLabel("8-digit code").fill(code);
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  await page.getByLabel("Your name").fill("Olive Operator");
-  await page.getByRole("button", { name: "Save name" }).click();
+  await nameIfAsked(page, "Olive Operator");
 
   // Two workspaces, so isolation is visible.
   for (const [index, name] of ["Acme Co", "Bravo"].entries()) {
-    if (index === 0) await page.getByRole("link", { name: "Create workspace" }).click();
-    else await page.goto("/workspaces/new");
+    await page.goto("/workspaces/new");
     await page.getByLabel("Client or team name").fill(name);
     await page.getByTitle(index === 0 ? "Signal red" : "Kelp green").click();
     if (index === 0) await shot(page, "new-workspace");
     await page.getByRole("button", { name: "Create workspace" }).click();
-    await expect(page.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "No boards yet" })).toBeVisible();
   }
   await page.getByRole("button", { name: /Switch workspace/ }).click();
   await shot(page, "switcher");
   await page.getByRole("menuitem", { name: "Acme Co" }).click();
-  await expect(page).toHaveURL(/\/w\/acme-co\/members/);
+  await expect(page).toHaveURL(/\/w\/acme-co$/);
+  await page.getByRole("link", { name: "Members" }).click();
 
   // The only admin cannot step down.
   await page.getByLabel("Role for Olive Operator").selectOption("viewer");
@@ -86,12 +69,15 @@ test("an operator creates a workspace, and a client joins, works within their ro
   // Signing in from the email still leads back to the invitation.
   await guest.getByRole("button", { name: "Join Acme Co" }).click();
 
+  await expect(guest.getByText("A workspace admin needs to create the first board.")).toBeVisible();
+  await guest.getByRole("link", { name: "Members" }).click();
+
   // A viewer sees people, but no controls, no settings and no other client.
   await expect(guest.getByText("Olive Operator")).toBeVisible();
   await shot(guest, "members-viewer-mobile-dark");
   await expect(guest.getByRole("button", { name: /Remove|Send invitation/ })).toHaveCount(0);
   await expect(guest.getByRole("link", { name: "Settings" })).toHaveCount(0);
-  for (const path of ["/w/acme-co/settings", "/w/bravo/members", "/w/nowhere/members", "/workspaces/new"]) {
+  for (const path of ["/w/acme-co/settings", "/w/acme-co/boards/new", "/w/bravo/members", "/w/nowhere/members", "/workspaces/new"]) {
     const response = await guest.goto(path);
     expect(response?.status(), path).toBe(404);
     await expect(guest.getByText("Page not found")).toBeVisible();

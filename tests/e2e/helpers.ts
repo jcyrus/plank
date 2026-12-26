@@ -1,0 +1,43 @@
+import { expect, type Page } from "@playwright/test";
+
+const MAIL = "http://localhost:8026/api/v1";
+export const run = Date.now();
+export const OPERATOR = "operator@plank.test";
+
+/** The newest email to an address with a matching subject, sent since the test began. */
+export async function email(to: string, subject: RegExp): Promise<string> {
+  let text = "";
+  await expect(async () => {
+    const list = (await (await fetch(`${MAIL}/search?query=${encodeURIComponent(`to:"${to}"`)}`)).json()) as {
+      messages: { ID: string; Subject: string; Created: string }[];
+    };
+    const found = list.messages.find((m) => subject.test(m.Subject) && Date.parse(m.Created) >= run - 1000);
+    expect(found).toBeDefined();
+    text = ((await (await fetch(`${MAIL}/message/${found!.ID}`)).json()) as { Text: string }).Text;
+  }).toPass({ timeout: 10_000 });
+  return text;
+}
+export const shot = (page: Page, name: string) => page.screenshot({ path: `test-results/${name}.png`, fullPage: true });
+
+
+/** Signs in with an emailed code, adding a name on first visit. */
+export async function signIn(page: Page, address: string, name: string): Promise<void> {
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(address);
+  await page.getByRole("button", { name: "Email me a code" }).click();
+  await expect(page.getByLabel("8-digit code")).toBeVisible();
+  const code = /code is (\d{8})/.exec(await email(address, /sign-in code/))![1]!;
+  await page.getByLabel("8-digit code").fill(code);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await nameIfAsked(page, name);
+}
+
+/** Only a person's first sign-in asks for a name, and test files can run in any order. */
+export async function nameIfAsked(page: Page, name: string): Promise<void> {
+  await page.waitForURL((url) => url.pathname !== "/login");
+  if (new URL(page.url()).pathname === "/welcome") {
+    await page.getByLabel("Your name").fill(name);
+    await page.getByRole("button", { name: "Save name" }).click();
+    await page.waitForURL((url) => url.pathname !== "/welcome");
+  }
+}
