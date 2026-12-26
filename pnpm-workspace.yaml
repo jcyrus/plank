@@ -1,0 +1,5 @@
+# esbuild, sharp and unrs-resolver ship prebuilt platform binaries; none needs its install script.
+allowBuilds:
+  esbuild: false
+  sharp: false
+  unrs-resolver: false

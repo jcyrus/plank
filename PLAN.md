@@ -1,0 +1,255 @@
+# Plank: implementation plan
+
+**Status:** awaiting approval. No implementation code is written until Cyrus approves this file.
+**Date:** 2026-12-26
+
+Plank is a lean, open-source Kanban app that replaces Plane and Jira for agency clients: private
+per-client workspaces, no per-seat fees, minimal operations.
+
+## 1. Decisions
+
+| Area | Decision |
+|---|---|
+| Tenancy | One multi-tenant instance, one workspace per client |
+| Isolation | `workspace_id` and Postgres RLS on every tenant-scoped table |
+| Auth | Email code and Google, invite-only, no public signup |
+| Data | Drizzle on Postgres 17: Neon in production, OrbStack locally |
+| App | Next.js App Router, strict TypeScript, Tailwind, shadcn/ui, `pnpm` |
+| Hosting | Vercel subdomain for our instance; Dockerfile for everyone else |
+| URLs | Path-based (`/w/acme/b/WEB`), with the origin set by `APP_URL`; no domain in code |
+| License | AGPL-3.0-only, public repo |
+| Look | Dense, quiet, keyboard-first, light and dark |
+| Importers | Jira CSV and Plane JSON, both in Slice 3 |
+
+### Defaults to confirm
+
+Approving this plan approves these choices, which the interview did not settle:
+
+1. **Workspace branding is a name and accent colour.** No logo upload in v1.
+2. **Viewers are read-only and cannot comment.** Clients who need to comment are `member`s.
+3. **Only instance operators create workspaces.** Operators get no automatic access to workspaces they
+   do not belong to.
+4. **One assignee per task.**
+5. **Imports bring over text, not files.** Source attachment URLs are kept as links in the task.
+6. **Email uses SMTP**, so self-hosters can use any provider. Our instance can use Resend's SMTP endpoint.
+
+### Out of scope
+
+Sprints/cycles, story points, Gantt charts, time tracking, custom workflow engines, subtasks,
+activity history, live multi-user sync, public boards and billing. Boards refresh on window focus.
+
+## 2. Architecture
+
+### Database roles
+
+| Role | Used by | Access |
+|---|---|---|
+| `plank_owner` | Migrations only | Owns tables; never in the web app's environment |
+| `plank_app` | All product requests | Non-owner, `NOBYPASSRLS`, limited by RLS |
+| `plank_auth` | Auth library only | Auth tables only |
+| `plank_worker` | Maintenance endpoint (Slice 3) | Only the attachment, deletion and notification rows it needs |
+
+### Request context
+
+All product queries go through one helper, `withWorkspace(userId, workspaceId, fn)`. It opens a
+transaction and calls `set_config('app.user_id', ..., true)` and `set_config('app.workspace_id', ..., true)`.
+The settings are transaction-local, so they cannot leak through a pooled connection. With no context
+set, policies match nothing. Lint rules block importing the raw database client elsewhere.
+
+`userId` always comes from the verified session. `workspaceId` is resolved from the URL slug and is
+never trusted alone: policies look up the user's membership.
+
+### Policy rules
+
+- Tenant policies require the active workspace **and** a sufficient role, for reads (`USING`) and writes
+  (`WITH CHECK`).
+- Role lookup uses a small `SECURITY DEFINER` function with a fixed `search_path`, owned by `plank_owner`.
+  This avoids recursive policies on `memberships`.
+- RLS is **enabled, not forced**, because forcing it would also subject that owner-owned function to RLS.
+  The safeguard is that the app never connects as owner; startup fails if its role owns tables, is a
+  superuser or has `BYPASSRLS`.
+- **Tenant references use composite foreign keys**, such as `(workspace_id, column_id)`. Postgres foreign
+  key checks bypass RLS, so a plain `column_id` key could point into another client's workspace.
+- Server code also checks roles to give clear errors. RLS remains the security boundary.
+
+### Roles
+
+| Action | admin | member | viewer |
+|---|:-:|:-:|:-:|
+| Read boards, tasks, comments, attachments | ✓ | ✓ | ✓ |
+| Create, edit, move and archive tasks; comment; attach files | ✓ | ✓ | |
+| Edit or delete own comments | ✓ | ✓ | |
+| Delete tasks and any comment | ✓ | | |
+| Manage boards, columns and labels | ✓ | | |
+| Manage members, invitations, settings and imports | ✓ | | |
+
+### Data model
+
+| Slice | Tables |
+|---|---|
+| 1, global | `users`, `sessions`, `accounts`, `verifications`, `rate_limits`, `instance_operators` |
+| 1, tenant | `workspaces` (its `id` is the tenant key), `memberships`, `invitations` |
+| 2, tenant | `boards`, `columns`, `tasks`, `labels`, `task_labels`, `comments` |
+| 3, tenant | `attachments`, `storage_deletions`, `notifications`, `imports` |
+
+- `users` has RLS too: `plank_app` sees only the current user and people in the active workspace.
+- `tasks` holds title, Markdown description, column, `position`, assignee, priority
+  (`none`/`low`/`medium`/`high`/`urgent`), due date (`date`, no timezone), number and `archived_at`.
+- Tasks have readable keys such as `WEB-42`, from the board key and a per-board counter.
+- `position` is `text COLLATE "C"`. Fractional keys need byte ordering; a language collation can
+  sort them incorrectly.
+
+## 3. Slice 1: tenancy, auth and RBAC
+
+**Outcome:** invited people can sign in, switch workspaces and manage members, with isolation proven by tests.
+
+**Check first**
+- Current Drizzle syntax for roles, policies and enabling RLS. Anything it cannot express, including
+  grants and functions, goes in reviewed SQL migrations.
+- On Neon, roles created by SQL lack `BYPASSRLS`, and transaction-local settings work through its pooler.
+- The auth library, planned as Better Auth, can run on `plank_auth` with invite-only signup hooks.
+
+**Build**
+1. Git repo, Next.js scaffold, license, lint, typecheck, test setup, CI, and `compose.yaml` with Postgres
+   and Mailpit.
+2. Roles, schema, grants, policies and `withWorkspace`.
+3. Email-code and Google sign-in:
+   - Codes are single-use, short-lived and rate-limited in Postgres.
+   - Unknown emails get the same response as known ones.
+   - Google sign-in requires a verified email.
+   - New accounts need a pending invitation.
+4. `pnpm plank:bootstrap --email <address>` to create the first operator.
+5. Workspace creation, switcher and settings.
+6. Invitations: hashed, expiring, single-use tokens bound to the invited email.
+7. Member list, role changes and removal. The database prevents removing or demoting the last admin.
+8. App shell, design tokens, light and dark themes, Dockerfile and self-hosting README.
+
+**Required RLS integration tests**, run on real Postgres as `plank_app`:
+- A user in workspace A cannot select, insert, update or delete workspace B's rows, even with known IDs.
+- Setting `app.workspace_id` to B without membership returns nothing.
+- Rows cannot be moved to B by changing `workspace_id`.
+- Missing context returns zero rows; context does not survive on a reused connection.
+- Someone who is admin in A and viewer in B cannot write in B.
+- Viewers and members cannot change roles, including their own.
+- Removing a member ends access on their next request.
+- **Catalog guard:** the suite fails if any table with `workspace_id` lacks RLS or a policy, or if a tenant
+  foreign key omits `workspace_id`. Slices 2 and 3 inherit this automatically.
+
+## 4. Slice 2: boards and tasks
+
+**Outcome:** a client team can run its daily work in Plank.
+
+**Build**
+1. Tables, policies and composite keys for boards, columns, tasks, labels and comments.
+2. Board and column create, rename, reorder and delete. Deleting a non-empty column requires choosing
+   where its tasks go.
+3. Drag-and-drop for cards and columns with dnd-kit, including keyboard and screen-reader support.
+4. Optimistic moves:
+   - The client sends the moved item and its neighbours' IDs; the server computes the position.
+   - A move updates one row.
+   - A unique index catches simultaneous moves to the same spot, and the server retries.
+   - Failed moves roll back visibly with an error message.
+5. Task slide-over at a shareable URL: title, Markdown description, assignee, priority, due date, labels
+   and comments.
+6. Conflict check on descriptions: a stale save is rejected and the user's text is kept.
+7. List/board toggle, sharing filters for assignee, label, priority and due date.
+8. Keyboard shortcuts for creating, opening, moving and closing tasks.
+
+Rendered Markdown is sanitized and raw HTML is disabled.
+
+**Tests**
+- Cross-workspace and role checks for every new table.
+- References to another workspace's column, label or assignee are rejected.
+- Ordering: start, middle, end, empty column, repeated inserts and concurrent moves.
+- A move changes exactly one row.
+- Markdown script and unsafe-link injection.
+- Browser test: create, drag, reload, edit, comment; then a forced failure and rollback.
+
+## 5. Slice 3: files, search, notifications and import
+
+**Outcome:** an existing Jira or Plane project can move into Plank.
+
+**Check first:** build both parsers against real, redacted exports, committed as fixtures. **Cyrus to supply
+one Jira CSV and one Plane JSON export before importer work starts.** The rest of the slice does not need them.
+
+### Attachments
+- Private R2 bucket through the S3 API, so self-hosters can use compatible storage.
+- The server checks access, records a pending attachment and returns a short-lived upload URL. After
+  upload it verifies the object's size before marking it ready.
+- Downloads use URLs valid for 60 seconds and are served as attachments, so uploaded HTML cannot run in the app.
+- Default limit is 50 MB per file, configurable. Object keys are server-generated and start with the workspace ID.
+- Deletions are queued and retried, so failures do not leave files behind silently.
+
+### Quick search
+- `Cmd+K` / `Ctrl+K` finds tasks by key or title, plus boards and common actions, in the active workspace.
+- Uses a Postgres trigram index; no separate search service.
+
+### Notifications
+- In-app inbox for assignments and mentions, visible only to the recipient.
+- Mentions store user IDs, and only workspace members can be mentioned.
+- No notification for your own actions.
+- Email is sent after the change commits. Failures never block the change and are retried.
+
+### Importers
+Both formats convert to one validated `ImportBundle`, then share the same preview and write path.
+
+1. An admin selects a file. It is parsed in the browser, avoiding the host's request-size limit.
+2. The preview shows counts, status-to-column mapping, user mapping and everything that will be dropped.
+   Sensible defaults are prefilled, so a clean file takes one click.
+3. The server validates and writes in batches, with progress.
+4. Source IDs are unique per board, so retrying an interrupted import does not create duplicates.
+5. An import can be undone. The confirmation warns that later edits to its tasks are lost.
+
+| Source data | Result in Plank |
+|---|---|
+| Status or state | Column |
+| Title, description, priority, due date, labels | Matching fields, with descriptions converted to Markdown |
+| Assignee | Matched by email where present, otherwise mapped in the preview or left unassigned |
+| Comments, if in the export | Comments with the original author and date |
+| Epic, type, module | Optional labels |
+| Sprint, cycle, estimate, parent, custom fields | Dropped and reported in the preview |
+
+Jira needs specific handling for repeated column headers, site-specific date formats and wiki markup.
+The limit is 10,000 tasks per import.
+
+### Maintenance
+One authenticated daily endpoint retries file deletions and unsent email, and clears abandoned uploads.
+Vercel schedules it for our instance; self-hosters call it from cron.
+
+**Tests**
+- Users cannot get upload or download URLs for another workspace's files.
+- Expired URLs, wrong sizes and abandoned uploads are handled.
+- Search and notifications never cross workspaces or recipients.
+- Both importers: fixtures, malformed files, repeat imports, interrupted imports and undo.
+
+## 6. Completion gate for every slice
+
+1. `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm test:e2e` and `pnpm build` all pass.
+2. Work is in small conventional commits, each independently revertible. Applied migrations are never
+   edited; corrections use new migrations.
+3. A **fresh subagent** reviews the slice diff against this plan and the security/RLS boundaries.
+4. Real findings are fixed and the checks rerun.
+5. The result is presented with test output, review findings and any deviations. Work stops there until
+   Cyrus approves the next slice.
+
+## 7. Operations
+
+- **Configuration:** validated at startup and documented in `.env.example`. Google sign-in and file storage
+  are optional and hidden when unset. SMTP is required.
+- **Migrations:** run as an explicit release step with the owner credential, before the new version goes live.
+- **Previews:** use a separate Neon branch with seed data, never production data.
+- **Backups:** Neon point-in-time restore for our instance; `pg_dump` and restore steps for self-hosters.
+  A restore is rehearsed before the first client is onboarded.
+- **Logs:** exclude task content, email addresses, login codes and signed URLs.
+
+## 8. Needed from Cyrus
+
+| When | What |
+|---|---|
+| Now | Approval of this plan, including the defaults in section 1 |
+| Before deploying Slice 1 | Vercel subdomain, Neon project, SMTP credentials, Google OAuth client |
+| Before Slice 3 storage goes live | Private R2 bucket and scoped credentials |
+| Before importer work | Redacted Jira CSV and Plane JSON exports |
+
+Creating the public GitHub repo, provisioning services and deploying each need separate approval.
+Local development of Slices 1 and 2 needs none of these accounts.
