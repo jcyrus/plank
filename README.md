@@ -34,7 +34,7 @@ do not belong to.
 
 ## Deploy
 
-You need PostgreSQL 17 and a way to send email: a [Resend](https://resend.com) API key or any SMTP server. [.env.example](.env.example) documents every variable.
+You need PostgreSQL 17 or 18 and a way to send email: a [Resend](https://resend.com) API key or any SMTP server. [.env.example](.env.example) documents every variable.
 
 - `DATABASE_URL` must use the role `plank_app`, `AUTH_DATABASE_URL` the role `plank_auth` and
   `WORKER_DATABASE_URL` the role `plank_worker`. Choose a long password for each, using URL-safe characters.

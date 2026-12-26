@@ -6,7 +6,7 @@ your own address and `you@example.com` with your own email throughout. Run comma
 | Service | Used for | Plan to start with |
 |---|---|---|
 | Vercel | The app and its daily maintenance | Pro, $20 a month. The free Hobby plan is only for personal or non-commercial use. |
-| Neon | PostgreSQL 17 | Free keeps 6 hours of history for undoing mistakes. Launch keeps up to 7 days and is billed by use, so choose it before real client work. |
+| Neon | PostgreSQL 17 or 18 | Free keeps 6 hours of history for undoing mistakes. Launch keeps up to 7 days and is billed by use, so choose it before real client work. |
 | Cloudflare R2 | Attached files | Free up to 10 GB |
 | Resend | Sign-in codes and invitations, plus notifications for people who turn them on | Free up to 100 emails a day and 3,000 a month |
 | Google Cloud | "Continue with Google" (optional) | Free |
@@ -42,8 +42,8 @@ Use three as the database passwords in step 2, one as `AUTH_SECRET` and one as `
 
 ## 2. Database: Neon
 
-1. Create a project. Choose **PostgreSQL 17**, which Plank is tested on (Neon's default is newer), and the region
-   nearest your team, such as AWS Singapore. Neither can be changed later.
+1. Create a project. Choose **PostgreSQL 17 or 18**, which Plank is tested on, and the region nearest your team, such
+   as AWS Singapore. Neither can be changed later.
 2. Copy the owner's connection string with connection pooling **off** into `owner.env` as `MIGRATION_DATABASE_URL`.
 3. In `app.env`, write the other three addresses. Use the same host with `-pooler` added to its first part, the same
    database name, and a generated password for each:
@@ -99,8 +99,9 @@ to start with them. Step 7 creates them correctly.
 
 ## 5. Google sign-in (optional)
 
-1. In Google Cloud, create a project and set up its consent screen: audience **External**, publishing status
-   **In production**. Plank asks only for name, email address and picture, so Google's app verification is not required.
+1. In Google Cloud, create a project and set up its consent screen with the audience **External**. Leave it in
+   **Testing**: Plank asks only for name, email address and picture, so people need not be on the test list and see no
+   warning. **In production** also asks for a home page and a privacy policy.
 2. Create an OAuth client of type **Web application** with this redirect URI:
    `https://plank.example.com/api/auth/callback/google`
 3. Put its ID and secret in `app.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. To skip Google, leave both empty.
@@ -158,25 +159,29 @@ If Neon rejects a password as insecure, generate another, update `app.env` and V
 
 ## 9. Rehearse a restore
 
-Do this once before the first client joins, and again after big changes. It restores a copy into the local database
-server and compares it with the original.
+Do this once before the first client joins, and again after big changes. It restores a copy into a temporary
+local database and compares it with the original.
 
 ```sh
 OWNER_URL=$(grep '^MIGRATION_DATABASE_URL=' ~/.config/plank/owner.env | cut -d= -f2-)
-(umask 077; docker compose exec -T postgres pg_dump --format=custom --no-owner "$OWNER_URL" > ~/.config/plank/plank.dump)
-docker compose exec -T postgres createdb -U plank_owner plank_restore
-docker compose exec -T postgres pg_restore -U plank_owner --no-owner --dbname=plank_restore < ~/.config/plank/plank.dump
+docker run -d --rm --name plank-restore -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18-alpine
+until docker exec plank-restore pg_isready -q -h 127.0.0.1; do sleep 1; done
+docker exec plank-restore psql -U postgres -c "create role plank_app" -c "create role plank_auth" -c "create role plank_worker"
+
+(umask 077; docker exec plank-restore pg_dump --format=custom --no-owner "$OWNER_URL" > ~/.config/plank/plank.dump)
+docker exec -i plank-restore pg_restore -U postgres --no-owner --dbname=postgres < ~/.config/plank/plank.dump
 
 COUNTS="select (select count(*) from workspaces), (select count(*) from tasks), (select count(*) from comments), (select count(*) from pg_policies)"
-docker compose exec -T postgres psql "$OWNER_URL" -Atc "$COUNTS"
-docker compose exec -T postgres psql -U plank_owner -d plank_restore -Atc "$COUNTS"
+docker exec plank-restore psql "$OWNER_URL" -Atc "$COUNTS"
+docker exec plank-restore psql -U postgres -Atc "$COUNTS"
 ```
 
-Both lines of counts must match. An error that names a role only Neon has, such as `neon_superuser`, does not matter.
-Any other error does. Then delete the copy, which holds client data:
+Both lines of counts must match. An error that names a role only Neon has, such as `neondb_owner`, does not matter.
+Any other error does. The tools must be at least as new as the server, so raise `18` if Neon runs a newer version.
+Then delete the copy, which holds client data:
 
 ```sh
-docker compose exec -T postgres dropdb -U plank_owner plank_restore
+docker stop plank-restore
 rm ~/.config/plank/plank.dump
 ```
 

@@ -14,7 +14,7 @@ per-client workspaces, no per-seat fees, minimal operations.
 | Tenancy | One multi-tenant instance, one workspace per client |
 | Isolation | `workspace_id` and Postgres RLS on every tenant-scoped table |
 | Auth | Email code and Google, invite-only, no public signup |
-| Data | Drizzle on Postgres 17: Neon in production, OrbStack locally |
+| Data | Drizzle on Postgres 17 or 18: Neon in production, OrbStack locally |
 | App | Next.js App Router, strict TypeScript, Tailwind, shadcn/ui, `pnpm` |
 | Hosting | Vercel subdomain for our instance; Dockerfile for everyone else |
 | URLs | Path-based (`/w/acme/b/WEB`), with the origin set by `APP_URL`; no domain in code |
