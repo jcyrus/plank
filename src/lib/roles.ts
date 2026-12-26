@@ -3,3 +3,6 @@ export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
 
 export const ACCENTS = ["harbor", "kelp", "signal", "brass", "plum", "slate"] as const;
 export type Accent = (typeof ACCENTS)[number];
+
+export const PRIORITIES = ["none", "low", "medium", "high", "urgent"] as const;
+export type Priority = (typeof PRIORITIES)[number];

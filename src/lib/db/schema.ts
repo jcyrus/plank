@@ -3,7 +3,9 @@ import {
   bigint,
   boolean,
   check,
+  customType,
   date,
+  foreignKey,
   index,
   integer,
   pgEnum,
@@ -11,15 +13,19 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { ACCENTS, WORKSPACE_ROLES } from "../roles";
+import { ACCENTS, PRIORITIES, WORKSPACE_ROLES } from "../roles";
 
 /*
  * Tables only. Grants, RLS policies, functions and triggers are SQL migrations in /drizzle.
  * Tenant tables carry workspace_id, and references between them include it.
  */
+
+/** A fractional index. Its keys sort by byte value, which language collations do not follow. */
+const orderKey = customType<{ data: string }>({ dataType: () => 'text COLLATE "C"' });
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 const createdAt = () => at("created_at").notNull().defaultNow();
@@ -181,5 +187,168 @@ export const invitations = pgTable(
     index("invitations_pending_email_idx")
       .on(t.email)
       .where(sql`${t.acceptedAt} is null`),
+  ],
+).enableRLS();
+
+// ---- Boards and tasks ----
+
+export const taskPriority = pgEnum("task_priority", PRIORITIES);
+
+const workspaceId = () =>
+  uuid("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "cascade" });
+
+export const boards = pgTable(
+  "boards",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId(),
+    /** Prefix of task keys, such as WEB in WEB-42. Fixed, because people share those keys. */
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    position: orderKey("position").notNull(),
+    /** Advanced by a trigger when a task is created. */
+    nextTaskNumber: integer("next_task_number").notNull().default(1),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("boards_workspace_id_id_key").on(t.workspaceId, t.id),
+    unique("boards_key_unique").on(t.workspaceId, t.key),
+    unique("boards_position_unique").on(t.workspaceId, t.position),
+    check("boards_key_format", sql`${t.key} ~ '^[A-Z][A-Z0-9]{1,9}$'`),
+    check("boards_name_length", sql`char_length(${t.name}) between 1 and 80`),
+  ],
+).enableRLS();
+
+export const columns = pgTable(
+  "columns",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId(),
+    boardId: uuid("board_id").notNull(),
+    name: text("name").notNull(),
+    position: orderKey("position").notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: "columns_board_fk",
+      columns: [t.workspaceId, t.boardId],
+      foreignColumns: [boards.workspaceId, boards.id],
+    }).onDelete("cascade"),
+    unique("columns_workspace_id_board_id_id_key").on(t.workspaceId, t.boardId, t.id),
+    unique("columns_position_unique").on(t.workspaceId, t.boardId, t.position),
+    check("columns_name_length", sql`char_length(${t.name}) between 1 and 50`),
+  ],
+).enableRLS();
+
+export const tasks = pgTable(
+  "tasks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId(),
+    boardId: uuid("board_id").notNull(),
+    columnId: uuid("column_id").notNull(),
+    /** Assigned by a trigger; any value given on insert is replaced. */
+    number: integer("number").notNull().default(0),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    /** Lets a stale description edit be refused instead of overwriting someone's work. */
+    descriptionVersion: integer("description_version").notNull().default(1),
+    priority: taskPriority("priority").notNull().default("none"),
+    /** References memberships, and clears when the member is removed. See 0004_board_access. */
+    assigneeId: uuid("assignee_id"),
+    dueDate: date("due_date"),
+    position: orderKey("position").notNull(),
+    archivedAt: at("archived_at"),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "tasks_board_fk",
+      columns: [t.workspaceId, t.boardId],
+      foreignColumns: [boards.workspaceId, boards.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "tasks_column_fk",
+      columns: [t.workspaceId, t.boardId, t.columnId],
+      foreignColumns: [columns.workspaceId, columns.boardId, columns.id],
+    }),
+    unique("tasks_workspace_id_id_key").on(t.workspaceId, t.id),
+    unique("tasks_number_unique").on(t.workspaceId, t.boardId, t.number),
+    uniqueIndex("tasks_position_unique")
+      .on(t.workspaceId, t.columnId, t.position)
+      .where(sql`${t.archivedAt} is null`),
+    index("tasks_column_idx").on(t.workspaceId, t.boardId, t.columnId),
+    index("tasks_assignee_idx").on(t.workspaceId, t.assigneeId),
+    check("tasks_title_length", sql`char_length(${t.title}) between 1 and 500`),
+    check("tasks_description_length", sql`char_length(${t.description}) <= 100000`),
+  ],
+).enableRLS();
+
+export const labels = pgTable(
+  "labels",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId(),
+    name: text("name").notNull(),
+    color: workspaceAccent("color").notNull(),
+  },
+  (t) => [
+    unique("labels_workspace_id_id_key").on(t.workspaceId, t.id),
+    uniqueIndex("labels_name_unique").on(t.workspaceId, sql`lower(${t.name})`),
+    check("labels_name_length", sql`char_length(${t.name}) between 1 and 40`),
+  ],
+).enableRLS();
+
+export const taskLabels = pgTable(
+  "task_labels",
+  {
+    workspaceId: workspaceId(),
+    taskId: uuid("task_id").notNull(),
+    labelId: uuid("label_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.taskId, t.labelId] }),
+    foreignKey({
+      name: "task_labels_task_fk",
+      columns: [t.workspaceId, t.taskId],
+      foreignColumns: [tasks.workspaceId, tasks.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "task_labels_label_fk",
+      columns: [t.workspaceId, t.labelId],
+      foreignColumns: [labels.workspaceId, labels.id],
+    }).onDelete("cascade"),
+    index("task_labels_label_idx").on(t.workspaceId, t.labelId),
+  ],
+).enableRLS();
+
+export const comments = pgTable(
+  "comments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId(),
+    taskId: uuid("task_id").notNull(),
+    authorId: uuid("author_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    /** Set by a trigger. Still names the author after they leave the workspace. */
+    authorName: text("author_name").notNull().default(""),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+    editedAt: at("edited_at"),
+  },
+  (t) => [
+    foreignKey({
+      name: "comments_task_fk",
+      columns: [t.workspaceId, t.taskId],
+      foreignColumns: [tasks.workspaceId, tasks.id],
+    }).onDelete("cascade"),
+    index("comments_task_idx").on(t.workspaceId, t.taskId, t.createdAt),
+    check("comments_body_length", sql`char_length(${t.body}) between 1 and 20000`),
   ],
 ).enableRLS();

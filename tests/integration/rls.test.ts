@@ -449,6 +449,18 @@ describe("catalog guard", () => {
     expect(rows).toEqual([]);
   });
 
+  it("finds workspace_id in every unique index, so errors cannot reveal another workspace's rows", async () => {
+    const { rows } = await owner.query<{ name: string }>(
+      `select i.indexrelid::regclass::text as name from pg_index i join pg_class c on c.oid = i.indrelid
+       where i.indisunique and c.relname = any($1) and c.relname <> 'workspaces'
+         and (select array_agg(a.attname::text) from pg_attribute a where a.attrelid = c.oid and a.attnum = any(i.indkey)) <> '{id}'
+         and not exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attnum = any(i.indkey) and a.attname = 'workspace_id')`,
+      [tenantTables],
+    );
+    // Random 256-bit hashes, which cannot be guessed.
+    expect(rows.map((r) => r.name)).toEqual(["invitations_token_hash_unique"]);
+  });
+
   it("finds a fixed search_path on every SECURITY DEFINER function, and none open to PUBLIC", async () => {
     const { rows } = await owner.query(
       `select p.proname from pg_proc p where p.pronamespace in ('app'::regnamespace, 'public'::regnamespace)

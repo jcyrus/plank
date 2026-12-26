@@ -1,0 +1,407 @@
+import type { PoolClient } from "pg";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { createTenantDb, type WorkspaceContext } from "@/lib/db/context";
+import {
+  boardError,
+  createBoard,
+  createColumn,
+  createLabel,
+  deleteBoard,
+  deleteColumn,
+  findBoard,
+  listBoards,
+  listCards,
+  listColumns,
+  listLabels,
+  moveBoard,
+  moveColumn,
+  renameColumn,
+  type TaskCard,
+} from "@/services/boards";
+import { UserError } from "@/services/errors";
+import {
+  addComment,
+  archiveTask,
+  createTask,
+  deleteComment,
+  deleteTask,
+  editComment,
+  editDescription,
+  editTask,
+  loadTask,
+  moveTask,
+  restoreTask,
+  setLabels,
+  taskError,
+} from "@/services/tasks";
+import { createPool } from "./database";
+
+const owner = createPool("owner");
+const app = createPool("app", 10);
+const tenant = createTenantDb(app);
+const DENIED = { code: "42501" };
+
+type Who = "admin" | "member" | "viewer" | "other";
+let ids: Record<Who, string>;
+let wsA: string;
+let wsB: string;
+let board: string;
+let cols: string[];
+
+const run = <T>(who: Who, fn: (ctx: WorkspaceContext) => Promise<T>) =>
+  tenant.withWorkspace(ids[who], who === "other" ? "bravo" : "alpha", fn);
+const cards = (who: Who = "admin") => run(who, (ctx) => listCards(ctx, board));
+const titles = async (column: string) => (await cards()).filter((c) => c.columnId === column).map((c) => c.title);
+async function add(...names: string[]): Promise<TaskCard[]> {
+  for (const title of names) await run("member", (ctx) => createTask(ctx, { columnId: cols[0]!, title }));
+  const all = await cards();
+  return names.map((name) => all.find((c) => c.title === name)!);
+}
+const move = (taskId: string, columnId: string, aboveId: string | null, belowId: string | null) =>
+  run("member", (ctx) => moveTask(ctx, { taskId, columnId, aboveId, belowId }));
+
+/** Raw plank_app transaction, as if application code forgot every check. */
+async function raw<T>(who: Who, ws: string, fn: (c: PoolClient) => Promise<T>): Promise<T> {
+  const c = await app.connect();
+  try {
+    await c.query("begin");
+    await c.query("select set_config('app.user_id', $1, true), set_config('app.workspace_id', $2, true)", [ids[who], ws]);
+    const result = await fn(c);
+    await c.query("commit");
+    return result;
+  } catch (error) {
+    await c.query("rollback");
+    throw error;
+  } finally {
+    c.release();
+  }
+}
+
+beforeEach(async () => {
+  await owner.query("truncate workspaces, users cascade");
+  const make = async (sql: string, ...params: string[]) => (await owner.query<{ id: string }>(sql, params)).rows[0]!.id;
+  [wsA, wsB] = [
+    await make("insert into workspaces (slug, name) values ('alpha', 'A') returning id"),
+    await make("insert into workspaces (slug, name) values ('bravo', 'B') returning id"),
+  ];
+  ids = {} as Record<Who, string>;
+  for (const who of ["admin", "member", "viewer", "other"] as const) {
+    ids[who] = await make("insert into users (name, email, email_verified) values ($1, $1 || '@x.test', true) returning id", who);
+    await owner.query("insert into memberships (workspace_id, user_id, role) values ($1, $2, $3)", [
+      who === "other" ? wsB : wsA,
+      ids[who],
+      who === "other" ? "admin" : who,
+    ]);
+  }
+  await run("admin", (ctx) => createBoard(ctx, { name: "Website", key: "WEB" }));
+  await run("other", (ctx) => createBoard(ctx, { name: "Secret", key: "SEC" }));
+  board = (await run("admin", (ctx) => findBoard(ctx, "WEB")))!.id;
+  cols = (await run("admin", (ctx) => listColumns(ctx, board))).map((c) => c.id);
+});
+afterAll(() => Promise.all([owner.end(), app.end()]));
+
+const TABLES = ["boards", "columns", "tasks", "labels", "task_labels", "comments"];
+
+/** One row in every table of workspace A. */
+async function populate(): Promise<{ task: string; label: string; comment: string }> {
+  const [task] = await add("Task");
+  await run("admin", (ctx) => createLabel(ctx, { name: "Bug", color: "signal" }));
+  const label = (await run("admin", listLabels))[0]!.id;
+  await run("member", (ctx) => setLabels(ctx, { taskId: task!.id, labelIds: [label] }));
+  await run("member", (ctx) => addComment(ctx, { taskId: task!.id, body: "Hello" }));
+  return { task: task!.id, label, comment: (await owner.query("select id from comments")).rows[0].id };
+}
+
+describe("cross-workspace isolation", () => {
+  it.each(TABLES)("hides and protects %s from another workspace's admin", async (table) => {
+    await populate();
+    const update = { boards: "name = 'x'", columns: "name = 'x'", tasks: "title = 'x'", labels: "name = 'x'", comments: "body = 'x'" }[table];
+    for (const context of [wsA, wsB]) {
+      await raw("other", context, async (c) => {
+        expect((await c.query(`select 1 from ${table} where workspace_id = $1`, [wsA])).rowCount).toBe(0);
+        if (update) expect((await c.query(`update ${table} set ${update} where workspace_id = $1`, [wsA])).rowCount).toBe(0);
+        expect((await c.query(`delete from ${table} where workspace_id = $1`, [wsA])).rowCount).toBe(0);
+      });
+    }
+    expect((await owner.query(`select 1 from ${table} where workspace_id = $1`, [wsA])).rowCount).toBeGreaterThan(0);
+  });
+
+  it("refuses inserts into another workspace, in every table", async () => {
+    const { task, label } = await populate();
+    const inserts: [string, unknown[]][] = [
+      ["insert into boards (workspace_id, key, name, position) values ($1, 'BAD', 'x', 'b1')", [wsA]],
+      ["insert into columns (workspace_id, board_id, name, position) values ($1, $2, 'x', 'b1')", [wsA, board]],
+      ["insert into tasks (workspace_id, board_id, column_id, title, position, created_by) values ($1, $2, $3, 'x', 'b1', $4)", [wsA, board, cols[1], ids.other]],
+      ["insert into labels (workspace_id, name, color) values ($1, 'x', 'plum')", [wsA]],
+      ["insert into task_labels (workspace_id, task_id, label_id) values ($1, $2, $3)", [wsA, task, label]],
+      ["insert into comments (workspace_id, task_id, author_id, body) values ($1, $2, $3, 'x')", [wsA, task, ids.other]],
+    ];
+    for (const [text, params] of inserts) {
+      for (const context of [wsA, wsB]) {
+        await expect(raw("other", context, (c) => c.query(text, params)), text).rejects.toMatchObject(DENIED);
+      }
+    }
+    // The refused task did not use up a number on A's board.
+    expect((await owner.query("select next_task_number from boards where id = $1", [board])).rows[0].next_task_number).toBe(2);
+  });
+
+  it("refuses references to another workspace's rows from inside one's own", async () => {
+    const { task, label } = await populate();
+    const own = await run("other", async (ctx) => {
+      const b = (await findBoard(ctx, "SEC"))!.id;
+      const column = (await listColumns(ctx, b))[0]!.id;
+      await createTask(ctx, { columnId: column, title: "Own" });
+      return { board: b, column, task: (await listCards(ctx, b))[0]!.id };
+    });
+    const attempts: [string, unknown[], string][] = [
+      ["update tasks set column_id = $1 where id = $2", [cols[0], own.task], "tasks_column_fk"],
+      ["update tasks set assignee_id = $1 where id = $2", [ids.member, own.task], "tasks_assignee_fk"],
+      ["insert into columns (workspace_id, board_id, name, position) values ($1, $2, 'x', 'b1')", [wsB, board], "columns_board_fk"],
+      ["insert into tasks (workspace_id, board_id, column_id, title, position, created_by) values ($1, $2, $3, 'x', 'b1', $4)", [wsB, board, cols[0], ids.other], "tasks_board_fk"],
+      ["insert into task_labels (workspace_id, task_id, label_id) values ($1, $2, $3)", [wsB, own.task, label], "task_labels_label_fk"],
+      ["insert into task_labels (workspace_id, task_id, label_id) values ($1, $2, $3)", [wsB, task, label], "task_labels_task_fk"],
+      ["insert into comments (workspace_id, task_id, author_id, body) values ($1, $2, $3, 'x')", [wsB, task, ids.other], "comments_task_fk"],
+    ];
+    for (const [text, params, constraint] of attempts) {
+      await expect(raw("other", wsB, (c) => c.query(text, params)), text).rejects.toMatchObject({ code: "23503", constraint });
+    }
+  });
+
+  it("refuses a column from another board in the same workspace", async () => {
+    const [task] = await add("Task");
+    await run("admin", (ctx) => createBoard(ctx, { name: "Ops", key: "OPS" }));
+    const other = await run("admin", async (ctx) => (await listColumns(ctx, (await findBoard(ctx, "OPS"))!.id))[0]!.id);
+    await expect(move(task!.id, other, null, null)).rejects.toMatchObject({ constraint: "tasks_column_fk" });
+  });
+});
+
+describe("roles", () => {
+  it("lets viewers read everything and write nothing", async () => {
+    const { task, label, comment } = await populate();
+    expect((await run("viewer", (ctx) => loadTask(ctx, board, 1)))?.comments).toHaveLength(1);
+    await raw("viewer", wsA, async (c) => {
+      for (const table of TABLES) {
+        expect((await c.query(`select 1 from ${table}`)).rowCount, table).toBeGreaterThan(0);
+        expect((await c.query(`delete from ${table}`)).rowCount, table).toBe(0);
+      }
+      for (const text of ["boards set name = 'x'", "columns set name = 'x'", "tasks set title = 'x'", "labels set name = 'x'", "comments set body = 'x'"]) {
+        expect((await c.query(`update ${text}`)).rowCount, text).toBe(0);
+      }
+    });
+    for (const [text, params] of [
+      ["insert into tasks (workspace_id, board_id, column_id, title, position, created_by) values ($1, $2, $3, 'x', 'b1', $4)", [wsA, board, cols[1], ids.viewer]],
+      ["insert into comments (workspace_id, task_id, author_id, body) values ($1, $2, $3, 'x')", [wsA, task, ids.viewer]],
+    ] as const) {
+      await expect(raw("viewer", wsA, (c) => c.query(text, [...params]))).rejects.toMatchObject(DENIED);
+    }
+    const refused: ((ctx: WorkspaceContext) => Promise<unknown>)[] = [
+      (ctx) => createTask(ctx, { columnId: cols[0]!, title: "x" }),
+      (ctx) => moveTask(ctx, { taskId: task, columnId: cols[1]!, aboveId: null, belowId: null }),
+      (ctx) => editTask(ctx, { taskId: task, title: "x" }),
+      (ctx) => editDescription(ctx, { taskId: task, description: "x", version: 1 }),
+      (ctx) => setLabels(ctx, { taskId: task, labelIds: [label] }),
+      (ctx) => archiveTask(ctx, { taskId: task }),
+      (ctx) => addComment(ctx, { taskId: task, body: "x" }),
+      (ctx) => deleteComment(ctx, { commentId: comment }),
+      (ctx) => createColumn(ctx, { boardId: board, name: "x" }),
+    ];
+    for (const attempt of refused) await expect(run("viewer", attempt)).rejects.toBeInstanceOf(UserError);
+  });
+
+  it("lets members work on tasks but not manage boards, columns or labels, or delete tasks", async () => {
+    await populate();
+    await raw("member", wsA, async (c) => {
+      for (const table of ["boards", "columns", "tasks", "labels"]) {
+        expect((await c.query(`delete from ${table}`)).rowCount, table).toBe(0);
+      }
+      for (const table of ["boards", "columns", "labels"]) {
+        expect((await c.query(`update ${table} set name = 'x'`)).rowCount, table).toBe(0);
+      }
+      expect((await c.query("update tasks set title = 'Changed'")).rowCount).toBe(1);
+    });
+    await expect(
+      raw("member", wsA, (c) => c.query("insert into labels (workspace_id, name, color) values ($1, 'x', 'plum')", [wsA])),
+    ).rejects.toMatchObject(DENIED);
+  });
+
+  it("protects comments by author, and admins may only delete them", async () => {
+    const { comment } = await populate();
+    await expect(run("admin", (ctx) => editComment(ctx, { commentId: comment, body: "Forged" }))).rejects.toThrow("only your own");
+    await raw("admin", wsA, async (c) => expect((await c.query("update comments set body = 'x'")).rowCount).toBe(0));
+    await expect(
+      raw("admin", wsA, (c) => c.query("insert into comments (workspace_id, task_id, author_id, body) select workspace_id, task_id, author_id, 'x' from comments")),
+    ).rejects.toMatchObject(DENIED);
+    await run("member", (ctx) => editComment(ctx, { commentId: comment, body: "Edited" }));
+    expect((await run("viewer", (ctx) => loadTask(ctx, board, 1)))?.comments[0]).toMatchObject({ body: "Edited", edited: true });
+    await run("admin", (ctx) => deleteComment(ctx, { commentId: comment }));
+    expect((await owner.query("select 1 from comments")).rowCount).toBe(0);
+  });
+
+  it("fixes workspace, board, number, key and authorship after creation", async () => {
+    await populate();
+    for (const text of [
+      "tasks set workspace_id = workspace_id", "tasks set board_id = board_id", "tasks set number = 9", "tasks set created_by = created_by",
+      "boards set key = 'NEW'", "boards set next_task_number = 1", "comments set author_id = author_id", "comments set author_name = 'x'",
+    ]) {
+      await expect(raw("admin", wsA, (c) => c.query(`update ${text}`)), text).rejects.toMatchObject(DENIED);
+    }
+  });
+});
+
+describe("ordering", () => {
+  it("adds to the end, and moves to the start, middle, end and an empty column", async () => {
+    const [a, b, c, d] = await add("a", "b", "c", "d");
+    expect(await titles(cols[0]!)).toEqual(["a", "b", "c", "d"]);
+    await move(d!.id, cols[0]!, null, a!.id);
+    expect(await titles(cols[0]!)).toEqual(["d", "a", "b", "c"]);
+    await move(d!.id, cols[0]!, a!.id, b!.id);
+    expect(await titles(cols[0]!)).toEqual(["a", "d", "b", "c"]);
+    await move(a!.id, cols[0]!, c!.id, null);
+    expect(await titles(cols[0]!)).toEqual(["d", "b", "c", "a"]);
+    await move(b!.id, cols[1]!, null, null);
+    await move(c!.id, cols[1]!, null, b!.id);
+    expect([await titles(cols[0]!), await titles(cols[1]!)]).toEqual([["d", "a"], ["c", "b"]]);
+  });
+
+  it("changes exactly one row per move", async () => {
+    const [a, , , d] = await add("a", "b", "c", "d");
+    const versions = async () =>
+      new Map((await owner.query("select id, xmin::text || ctid::text as v from tasks")).rows.map((r) => [r.id, r.v]));
+    const before = await versions();
+    await move(d!.id, cols[0]!, a!.id, null);
+    const after = await versions();
+    expect([...after].filter(([id, v]) => before.get(id) !== v).map(([id]) => id)).toEqual([d!.id]);
+  });
+
+  it("keeps order through many inserts at one spot", async () => {
+    const [first, ...rest] = await add("first", ...Array.from({ length: 60 }, (_, i) => `t${i}`));
+    for (const task of rest) await move(task.id, cols[0]!, first!.id, null);
+    expect(await titles(cols[0]!)).toEqual(["first", ...rest.map((t) => t.title).reverse()]);
+  });
+
+  it("sorts by byte, not by language", async () => {
+    // 'Zz' < 'a0' by byte; en_US would reverse them.
+    const { rows } = await owner.query("select collation_name from information_schema.columns where column_name = 'position' and table_schema = 'public'");
+    expect(rows).toEqual([{ collation_name: "C" }, { collation_name: "C" }, { collation_name: "C" }]);
+  });
+
+  it("places simultaneous moves to the same spot without losing any", async () => {
+    const [a, b, ...movers] = await add("a", "b", "m1", "m2", "m3", "m4");
+    await Promise.all(movers.map((m) => move(m.id, cols[0]!, a!.id, b!.id)));
+    const order = await titles(cols[0]!);
+    expect(order[0]).toBe("a");
+    expect(order[5]).toBe("b");
+    expect(new Set(order).size).toBe(6);
+  });
+
+  it("gives simultaneous new tasks distinct numbers and places", async () => {
+    const keys = await Promise.all(
+      Array.from({ length: 8 }, (_, i) => run("member", (ctx) => createTask(ctx, { columnId: cols[0]!, title: `n${i}` }))),
+    );
+    expect(new Set(keys).size).toBe(8);
+    expect(keys).toContain("WEB-8");
+    expect(await titles(cols[0]!)).toHaveLength(8);
+  });
+
+  it("falls back sensibly when a neighbour has gone", async () => {
+    const [a, b, c] = await add("a", "b", "c");
+    await run("member", (ctx) => archiveTask(ctx, { taskId: a!.id }));
+    await move(c!.id, cols[0]!, a!.id, b!.id);
+    expect(await titles(cols[0]!)).toEqual(["c", "b"]);
+  });
+
+  it("orders boards and columns the same way", async () => {
+    await run("admin", (ctx) => createBoard(ctx, { name: "Ops", key: "OPS" }));
+    const ops = (await run("admin", (ctx) => findBoard(ctx, "OPS")))!.id;
+    await run("admin", (ctx) => moveBoard(ctx, { boardId: ops, direction: "up" }));
+    await run("admin", (ctx) => moveBoard(ctx, { boardId: ops, direction: "up" }));
+    expect((await run("viewer", listBoards)).map((b) => b.key)).toEqual(["OPS", "WEB"]);
+    await run("admin", (ctx) => moveColumn(ctx, { columnId: cols[2]!, aboveId: null, belowId: cols[0]! }));
+    await run("admin", (ctx) => renameColumn(ctx, { columnId: cols[2]!, name: "Shipped" }));
+    expect((await run("viewer", (ctx) => listColumns(ctx, board))).map((c) => c.name)).toEqual(["Shipped", "To do", "In progress"]);
+  });
+});
+
+describe("tasks", () => {
+  it("refuses a stale description and keeps the newer one", async () => {
+    const [task] = await add("Task");
+    const save = (who: Who, description: string, version: number) =>
+      run(who, (ctx) => editDescription(ctx, { taskId: task!.id, description, version }));
+    expect(await save("member", "First", 1)).toBe(true);
+    expect(await save("admin", "Stale", 1)).toBe(false);
+    expect(await run("viewer", (ctx) => loadTask(ctx, board, 1))).toMatchObject({ description: "First", descriptionVersion: 2 });
+    const race = await Promise.all([save("member", "x", 2), save("admin", "y", 2)]);
+    expect(race.sort()).toEqual([false, true]);
+  });
+
+  it("edits only the fields given", async () => {
+    const [task] = await add("Task");
+    await run("member", (ctx) => editTask(ctx, { taskId: task!.id, assigneeId: ids.viewer, dueDate: "2027-01-31", priority: "urgent" }));
+    await run("member", (ctx) => editTask(ctx, { taskId: task!.id, dueDate: null }));
+    expect((await cards())[0]).toMatchObject({ title: "Task", assigneeId: ids.viewer, dueDate: null, priority: "urgent" });
+  });
+
+  it("explains an assignee who is not in the workspace", async () => {
+    const [task] = await add("Task");
+    const error: unknown = await run("member", (ctx) => editTask(ctx, { taskId: task!.id, assigneeId: ids.other })).catch((e: unknown) => e);
+    expect(taskError(error)).toBeInstanceOf(UserError);
+  });
+
+  it("clears a removed member's assignments but keeps their tasks and named comments", async () => {
+    const { task: taskId } = await populate();
+    await run("admin", (ctx) => editTask(ctx, { taskId, assigneeId: ids.member }));
+    await owner.query("delete from memberships where user_id = $1", [ids.member]);
+    const task = await run("admin", (ctx) => loadTask(ctx, board, 1));
+    expect(task).toMatchObject({ assigneeId: null, comments: [{ author: "member" }] });
+  });
+
+  it("archives, restores to the end, and lets only admins delete", async () => {
+    const [a, b] = await add("a", "b");
+    await run("member", (ctx) => archiveTask(ctx, { taskId: a!.id }));
+    await add("c");
+    expect(await titles(cols[0]!)).toEqual(["b", "c"]);
+    expect((await run("viewer", (ctx) => listCards(ctx, board, true))).map((t) => t.title)).toEqual(["a"]);
+    await run("member", (ctx) => restoreTask(ctx, { taskId: a!.id }));
+    expect(await titles(cols[0]!)).toEqual(["b", "c", "a"]);
+    await expect(run("member", (ctx) => deleteTask(ctx, { taskId: b!.id }))).rejects.toThrow("Only workspace admins");
+    await run("admin", (ctx) => deleteTask(ctx, { taskId: b!.id }));
+    expect(await titles(cols[0]!)).toEqual(["c", "a"]);
+  });
+});
+
+describe("removing columns and boards", () => {
+  it("moves a column's tasks to the chosen column in order, archived ones too", async () => {
+    const [, b, c] = await add("a", "b", "c");
+    await move(c!.id, cols[1]!, null, null);
+    await run("member", (ctx) => archiveTask(ctx, { taskId: b!.id }));
+    const remove = (destinationId: string | null) => run("admin", (ctx) => deleteColumn(ctx, { columnId: cols[0]!, destinationId }));
+    await expect(remove(null)).rejects.toThrow("Choose which column");
+    await expect(remove(cols[0]!)).rejects.toThrow("Choose which column");
+    await remove(cols[1]!);
+    expect(await titles(cols[1]!)).toEqual(["c", "a"]);
+    await run("member", (ctx) => restoreTask(ctx, { taskId: b!.id }));
+    expect(await titles(cols[1]!)).toEqual(["c", "a", "b"]);
+  });
+
+  it("keeps at least one column, even if two are deleted at once", async () => {
+    await run("admin", (ctx) => deleteColumn(ctx, { columnId: cols[2]!, destinationId: null }));
+    const results = await Promise.allSettled(
+      [cols[0]!, cols[1]!].map((columnId) => run("admin", (ctx) => deleteColumn(ctx, { columnId, destinationId: null }))),
+    );
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(await run("admin", (ctx) => listColumns(ctx, board))).toHaveLength(1);
+  });
+
+  it("deletes a board and its contents only after its key is typed", async () => {
+    await populate();
+    await expect(run("admin", (ctx) => deleteBoard(ctx, { boardId: board, confirmation: "SEC" }))).rejects.toThrow("Type WEB");
+    await run("admin", (ctx) => deleteBoard(ctx, { boardId: board, confirmation: "web" }));
+    expect((await owner.query("select 1 from tasks where workspace_id = $1", [wsA])).rowCount).toBe(0);
+    expect(await run("other", listBoards)).toHaveLength(1);
+  });
+
+  it("explains duplicate board keys", async () => {
+    const error: unknown = await run("admin", (ctx) => createBoard(ctx, { name: "Again", key: "WEB" })).catch((e: unknown) => e);
+    expect(boardError(error)).toBeInstanceOf(UserError);
+  });
+});

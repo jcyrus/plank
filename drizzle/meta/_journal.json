@@ -22,6 +22,20 @@
       "when": 1798287892133,
       "tag": "0002_invitation_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798294190292,
+      "tag": "0003_boards",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798294190704,
+      "tag": "0004_board_access",
+      "breakpoints": true
     }
   ]
 }
