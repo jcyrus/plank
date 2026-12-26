@@ -2,8 +2,8 @@
 
 Private Kanban boards for client work. One instance, one isolated workspace per client, no per-seat fees.
 
-Plank is in development. Sign-in, workspaces, members and roles work today; boards and tasks come next.
-[PLAN.md](PLAN.md) has the full scope.
+Plank is in development. Workspaces, members, roles, boards, tasks and comments work today.
+File attachments, search, notifications and Jira and Plane imports come next. [PLAN.md](PLAN.md) has the full scope.
 
 ## Run it locally
 
@@ -25,7 +25,8 @@ Open http://localhost:3000 and sign in with that address. Local email arrives at
 | | Admin | Member | Viewer |
 |---|:-:|:-:|:-:|
 | Read the workspace | ✓ | ✓ | ✓ |
-| Work on tasks and comments (coming next) | ✓ | ✓ | |
+| Create, edit, move and archive tasks; comment | ✓ | ✓ | |
+| Manage boards, columns and labels; delete tasks | ✓ | | |
 | Manage people, invitations and settings | ✓ | | |
 
 **Operators**, added with `pnpm plank:bootstrap`, can also create workspaces. They cannot see workspaces they

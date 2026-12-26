@@ -1,6 +1,6 @@
 # Plank: implementation plan
 
-**Status:** approved by Cyrus on 2026-12-26. Slice 1 is built and reviewed; Slice 2 waits for approval of Slice 1.
+**Status:** approved by Cyrus on 2026-12-26. Slices 1 and 2 are built; Slice 3 waits for approval of Slice 2.
 **Date:** 2026-12-26
 
 Plank is a lean, open-source Kanban app that replaces Plane and Jira for agency clients: private
@@ -147,7 +147,8 @@ never trusted alone: policies look up the user's membership.
 4. Optimistic moves:
    - The client sends the moved item and its neighbours' IDs; the server computes the position.
    - A move updates one row.
-   - A unique index catches simultaneous moves to the same spot, and the server retries.
+   - Moves within one list take turns on a database lock, so simultaneous moves cannot pick the same spot.
+     A unique index backs this up. (Changed from retrying during Slice 2: retries still failed under load.)
    - Failed moves roll back visibly with an error message.
 5. Task slide-over at a shareable URL: title, Markdown description, assignee, priority, due date, labels
    and comments.
