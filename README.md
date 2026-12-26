@@ -1,36 +1,105 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Plank
 
-## Getting Started
+Private Kanban boards for client work. One instance, one isolated workspace per client, no per-seat fees.
 
-First, run the development server:
+Plank is in development. Sign-in, workspaces, members and roles work today; boards and tasks come next.
+[PLAN.md](PLAN.md) has the full scope.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
+## Run it locally
+
+You need Node.js 22.12 or later, [pnpm](https://pnpm.io) and a Docker-compatible runtime such as OrbStack.
+
+```sh
+pnpm install
+cp .env.example .env.local
+docker compose up -d --wait
+pnpm db:migrate
+pnpm plank:bootstrap --email you@example.com
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000 and sign in with that address. Local email arrives at http://localhost:8026.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Roles
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| | Admin | Member | Viewer |
+|---|:-:|:-:|:-:|
+| Read the workspace | ✓ | ✓ | ✓ |
+| Work on tasks and comments (coming next) | ✓ | ✓ | |
+| Manage people, invitations and settings | ✓ | | |
 
-## Learn More
+**Operators**, added with `pnpm plank:bootstrap`, can also create workspaces. They cannot see workspaces they
+do not belong to.
 
-To learn more about Next.js, take a look at the following resources:
+## Deploy
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+You need PostgreSQL 17 and an SMTP provider. [.env.example](.env.example) documents every variable.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `DATABASE_URL` must use the role `plank_app`, and `AUTH_DATABASE_URL` the role `plank_auth`. Choose a long
+  password for each, using URL-safe characters. The migration creates both roles.
+- `MIGRATION_DATABASE_URL` is the database owner. Give it only to the migration and bootstrap commands,
+  never to the running app.
+- For Google sign-in, authorise the redirect URI `{APP_URL}/api/auth/callback/google`.
 
-## Deploy on Vercel
+Run `pnpm db:migrate` before each new version goes live.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### Vercel and Neon
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Create a Neon project with PostgreSQL 17.
+2. Use the owner's direct connection string as `MIGRATION_DATABASE_URL` on your own machine.
+3. Write the other two URLs with the pooled host (`-pooler`) and the role names above.
+4. Run `pnpm db:migrate`, then `pnpm plank:bootstrap --email you@example.com`.
+5. Set every variable except `MIGRATION_DATABASE_URL` in Vercel and deploy.
+
+Create `plank_app` and `plank_auth` through the migration, not the Neon console. Console roles can bypass
+row-level security, and Plank refuses to start with them.
+
+Point preview deployments at a separate Neon branch, never at production data.
+
+### Docker
+
+```sh
+docker build --target tools -t plank-tools .
+docker build --target app -t plank .
+
+docker run --rm --env-file migrate.env plank-tools
+docker run --rm --env-file migrate.env plank-tools pnpm plank:bootstrap --email you@example.com
+docker run -d --env-file app.env -p 127.0.0.1:3000:3000 plank
+```
+
+`migrate.env` holds the three database URLs. `app.env` holds everything except `MIGRATION_DATABASE_URL`.
+Docker does not strip quotes in these files, so write values without them.
+
+Put a TLS-terminating proxy in front. It must overwrite `X-Forwarded-For` with the client's address, or set
+`CLIENT_IP_HEADER` to a header it does overwrite; otherwise clients can dodge per-address rate limits.
+
+### Back up and restore
+
+```sh
+pg_dump --format=custom --no-owner --file=plank.dump "$MIGRATION_DATABASE_URL"
+```
+
+To restore, run `pnpm db:migrate` against a new, empty database so the roles exist, then:
+
+```sh
+pg_restore --clean --if-exists --no-owner --dbname="$MIGRATION_DATABASE_URL" plank.dump
+```
+
+## How isolation works
+
+Every product query runs in a transaction that sets the current user and workspace, as a database role
+subject to row-level security. Policies check membership in the database, so a missing filter in application
+code returns nothing instead of another client's data. `tests/integration/rls.test.ts` proves this, and fails
+if a new workspace table arrives without a policy.
+
+## Test
+
+```sh
+pnpm typecheck && pnpm lint && pnpm test
+pnpm exec playwright install chromium
+pnpm build && pnpm test:e2e
+```
+
+## License
+
+[AGPL-3.0-only](LICENSE)
