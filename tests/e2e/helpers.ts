@@ -4,21 +4,23 @@ const MAIL = "http://localhost:8026/api/v1";
 export const run = Date.now();
 export const OPERATOR = "operator@plank.test";
 
-/** The newest email to an address with a matching subject, sent since the test began. */
+const read = new Set<string>();
+
+/** The newest email to an address with a matching subject, sent since the test began and not returned before. */
 export async function email(to: string, subject: RegExp): Promise<string> {
   let text = "";
   await expect(async () => {
     const list = (await (await fetch(`${MAIL}/search?query=${encodeURIComponent(`to:"${to}"`)}`)).json()) as {
       messages: { ID: string; Subject: string; Created: string }[];
     };
-    const found = list.messages.find((m) => subject.test(m.Subject) && Date.parse(m.Created) >= run - 1000);
+    const found = list.messages.find((m) => subject.test(m.Subject) && Date.parse(m.Created) >= run - 1000 && !read.has(m.ID));
     expect(found).toBeDefined();
+    read.add(found!.ID);
     text = ((await (await fetch(`${MAIL}/message/${found!.ID}`)).json()) as { Text: string }).Text;
   }).toPass({ timeout: 10_000 });
   return text;
 }
 export const shot = (page: Page, name: string) => page.screenshot({ path: `test-results/${name}.png`, fullPage: true });
-
 
 /** Signs in with an emailed code, adding a name on first visit. */
 export async function signIn(page: Page, address: string, name: string): Promise<void> {

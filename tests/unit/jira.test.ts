@@ -62,6 +62,29 @@ describe("Jira export", () => {
     ]);
   });
 
+  it("ignores blank and repeated header rows, and mentions rows without a key", async () => {
+    const [bundle, ...more] = await readJira("Issue key,Summary,Status\nA-1,x,Todo\n,,\n , ,\nIssue key,Summary,Status\nA-2,y,Todo\n,lost,Todo");
+    expect(more).toEqual([]);
+    expect(bundle!.tasks.map(({ key }) => key)).toEqual(["A-1", "A-2"]);
+    expect(bundle!.warnings).toEqual(["Rows without an issue key are left out: 1."]);
+  });
+
+  it("lists everything it leaves out", async () => {
+    const [bundle] = await readJira(
+      [
+        "Issue key,Summary,Status,Issue Type,Parent key,Parent summary,Resolution,Creator,Priority,Security Level,Time Spent,Assignee,Assignee Id,Comment,Comment,Comment",
+        "A-1,x,Todo,Sub-task,A-9,Big,Won't Do,Bob,Weird,Staff,60,Ann,7:a,01/Feb/26 9:00 AM;7:z;hi [~accountid:7:y],99/juil/26 9:00;7:a;late,plain",
+      ].join("\n"),
+    );
+    expect(bundle!.dropped.toSorted()).toEqual([
+      "Resolutions: 1", "Links to a parent task: 1", "Time spent: 1", "Priorities Plank does not know: 1",
+      "Comment authors the file does not name: 1", "Mentions of people the file does not name: 1", "Dates that could not be read: 1",
+      "Comment authors and dates: 1", "Creators, votes and dates of last changes",
+    ].toSorted());
+    expect(bundle!.warnings[0]).toContain("security level");
+    expect(bundle!.tasks[0]!.comments).toContainEqual({ author: "Ann", body: "late", createdAt: null });
+  });
+
   it("warns that a service project's internal notes will be visible", async () => {
     const [bundle] = await readJira("Issue key,Summary,Status,Project type\nA-1,x,Todo,service_desk");
     expect(bundle!.warnings[0]).toContain("internal notes");
@@ -106,12 +129,20 @@ describe("wiki markup", () => {
     ["|1|2|", "|  |  |\n| --- | --- |\n| 1 | 2 |"],
     ["{code:java|title=X}\n *a* | [b|c]\n{code}\nafter", "```java\n *a* | [b|c]\n```\n\nafter"],
     ["{noformat}```{noformat}", "````\n```\n````"],
+    ["||h1||h2||\n|a|b|c|\n|d|", "| h1 | h2 |  |\n| --- | --- | --- |\n| a | b | c |\n| d |"],
+    ["{quote}\n|a|\n|b|c|\n{quote}", "> |  |  |\n> | --- | --- |\n> | a |\n> | b | c |"],
+    ["one \\\\ two \\\\\nthree \\\\server", "one  \ntwo  \nthree \\\\server"],
+    ["|a \\\\ b|", "|  |\n| --- |\n| a b |"],
     ["{code}never closed", "{code}never closed"],
     ["{quote}a\n\n* b\n{quote}\nc", "> a\n>\n> - b\n\nc"],
     ["bq. said", "> said"],
     ["{panel:title=Note}\nx\n{panel}", "**Note**\n\nx"],
   ])("converts %j", (source, expected) => {
     expect(wiki(source)).toBe(expected);
+  });
+
+  it("converts very long code", () => {
+    expect(wiki(`{code}${"x\n".repeat(300_000)}{code}`)).toHaveLength(600_007);
   });
 
   it.each(["{code:a}", "{{", "{{{", "[", "[a|", "!", "!a.", "*a", "-a ", "+a ", "|", "{color", "https://", "{quote}", "* "])(

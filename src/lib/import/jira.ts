@@ -15,15 +15,16 @@ const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "
 /** Columns that become part of a task, or only repeat or describe another column. */
 const USED = new Set([
   "summary", "issue key", "issue id", "issue type", "status", "status category", "status category changed", "priority",
-  "assignee", "labels", "description", "comment", "comments", "created", "due date", "creator", "updated", "last viewed",
-  "resolution", "resolved", "votes", "parent id", "parent summary", "parent key", "time spent", "remaining estimate", "work ratio",
-  "security level", "custom field (rank)", "custom field ([chart] date of first response)", "custom field ([chart] time in status)",
+  "assignee", "labels", "description", "comment", "comments", "created", "due date", "last viewed",
+  "resolved", "parent", "parent id", "parent summary", "parent key", "work ratio", "security level", "creator", "votes", "updated", "time spent",
+  "custom field (rank)", "custom field ([chart] date of first response)", "custom field ([chart] time in status)",
 ]);
 const NAMES: Record<string, string> = {
-  parent: "Links to a parent task",
   attachment: "Attached files",
   "log work": "Time entries",
   "original estimate": "Time estimates",
+  "remaining estimate": "Remaining time estimates",
+  resolution: "Resolutions",
   reporter: "Reporters",
   watchers: "Watchers",
 };
@@ -68,7 +69,7 @@ export async function readJira(content: string, onProgress?: (done: number) => v
   const firstLine = body.slice(0, body.search(/[\r\n]|$/));
   // Jira offers these separators when exporting.
   const separator = [",", ";", "\t", "|"].reduce((best, next) => (firstLine.split(next).length > firstLine.split(best).length ? next : best));
-  const [header = [], ...rows] = parseCsv(body, separator);
+  const [header = [], ...lines] = parseCsv(body, separator);
   // Jira repeats a column name once for each value, such as five "Labels" columns.
   const columns = new Map<string, number[]>();
   header.forEach((name, index) => {
@@ -80,6 +81,11 @@ export async function readJira(content: string, onProgress?: (done: number) => v
       "That CSV does not look like a Jira export. In Jira, set your language to English and choose Export CSV (all fields).",
     );
   }
+  // Spreadsheets add blank rows, and files joined together repeat the header.
+  const keyAt = columns.get("issue key")![0]!;
+  const filled = lines.filter((row) => row.some((value) => value.trim()) && row[keyAt]?.trim().toLowerCase() !== "issue key");
+  const rows = filled.filter((row) => row[keyAt]?.trim());
+  const keyless = filled.length - rows.length;
   if (!rows.length) throw new ImportFileError("That export has no tasks in it.");
   if (rows.length > MAX_TASKS) throw tooManyTasks();
 
@@ -106,21 +112,29 @@ export async function readJira(content: string, onProgress?: (done: number) => v
       if (text && !date) dropped.add("Dates that could not be read");
       return date?.toISOString() ?? null;
     };
+    const person = (id: string, what: string): string => {
+      const name = names.get(id) ?? "";
+      dropped.add(what, !name);
+      return name;
+    };
     const convert = (text: string): string => {
-      const { text: markdown, images } = wikiToMarkdown(text, (id) => names.get(id));
+      const { text: markdown, images } = wikiToMarkdown(text, (id) => person(id, "Mentions of people the file does not name") || undefined);
       dropped.add("Uploaded images", images);
       return markdown;
     };
     for (const [name, indexes] of columns) {
       const base = name.replace(/ id$/, "");
       if (USED.has(name) || /^(project|σ|custom field \(development\))/.test(name) || (base !== name && columns.has(base))) continue;
-      const filled = own.reduce((sum, row) => sum + indexes.filter((index) => row[index]?.trim()).length, 0);
+      const values = own.reduce((sum, row) => sum + indexes.filter((index) => row[index]?.trim()).length, 0);
       const title = header[indexes[0]!]!.trim();
       if (/^(in|out)ward issue link/.test(name)) {
         // Each relation between two tasks appears once on either side.
-        if (name.startsWith("outward")) dropped.add("Relations between tasks", filled);
-      } else dropped.add(NAMES[name] ?? /^custom field \((.*)\)$/i.exec(title)?.[1] ?? title, filled);
+        if (name.startsWith("outward")) dropped.add("Relations between tasks", values);
+      } else dropped.add(NAMES[name] ?? /^custom field \((.*)\)$/i.exec(title)?.[1] ?? title, values);
     }
+
+    dropped.add("Links to a parent task", own.filter((row) => ["parent", "parent key", "parent id"].some((name) => one(row, name))).length);
+    if (!columns.has("log work")) dropped.add("Time spent", own.filter((row) => one(row, "time spent")).length);
 
     const rank = (row: string[]) => one(row, "custom field (rank)");
     const number = (row: string[]) => Number(/\d+$/.exec(one(row, "issue key"))?.[0] ?? 0);
@@ -136,6 +150,7 @@ export async function readJira(content: string, onProgress?: (done: number) => v
       const type = one(row, "issue type");
       const epic = /^sub-?task$/i.test(type) ? "" : one(row, "parent summary");
       const priority = one(row, "priority").toLowerCase();
+      dropped.add("Priorities Plank does not know", Boolean(priority) && !Object.hasOwn(PRIORITIES, priority));
       const due = one(row, "due date");
       const dueDate = due ? dates.read(due) : null;
       if (due && !dueDate) dropped.add("Dates that could not be read");
@@ -158,8 +173,13 @@ export async function readJira(content: string, onProgress?: (done: number) => v
             const parts = commentParts(text);
             const written = parts && dates.read(parts[1]!);
             // Old Jira versions export only the text.
-            if (!written) return { author: "", body: convert(text), createdAt: null };
-            return { author: names.get(parts[2]!) ?? "", body: convert(parts[3]!), createdAt: written.toISOString() };
+            if (!parts || (!written && !names.has(parts[2]!))) {
+              dropped.add("Comment authors and dates");
+              return { author: "", body: convert(text), createdAt: null };
+            }
+            dropped.add("Dates that could not be read", !written);
+            const author = person(parts[2]!, "Comment authors the file does not name");
+            return { author, body: convert(parts[3]!), createdAt: written?.toISOString() ?? null };
           })
           .filter((comment) => comment.body)
           .sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? "")),
@@ -172,6 +192,11 @@ export async function readJira(content: string, onProgress?: (done: number) => v
     }
     const warnings: string[] = [];
     if (dates.unsure) warnings.push("The dates in this file could be day first or month first. Plank reads them as day first, so check a few before importing.");
+    if (keyless) warnings.push(`Rows without an issue key are left out: ${keyless.toLocaleString("en")}.`);
+    const restricted = own.filter((row) => one(row, "security level")).length;
+    if (restricted) {
+      warnings.push(`${restricted.toLocaleString("en")} of these tasks have a security level in Jira. In Plank, everyone in this workspace will be able to read them.`);
+    }
     if (one(own[0]!, "project type").toLowerCase() === "service_desk") {
       warnings.push("This is a service project. Jira's export does not mark internal notes, so everyone in this workspace will be able to read them.");
     }
@@ -183,7 +208,7 @@ export async function readJira(content: string, onProgress?: (done: number) => v
         people: countPeople(tasks, (id) => ({ name: names.get(id) ?? id, email: /^\S+@\S+$/.test(id) ? id : null })),
         tasks,
         extras: "issue types and epics",
-        dropped: dropped.list(),
+        dropped: [...dropped.list(), ...(["creator", "votes", "updated"].some((name) => columns.has(name)) ? ["Creators, votes and dates of last changes"] : [])],
         warnings,
       }),
     );

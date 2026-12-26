@@ -5,13 +5,13 @@ const MARKER = /\uE000(\d+)\uE001/g;
 
 type Kind = "blank" | "list" | "table" | "quote" | "heading" | "block" | "text";
 
+const longestRun = (code: string): number => (code.match(/`+/g) ?? []).reduce((most, { length }) => Math.max(most, length), 0);
 const fence = (code: string, language = ""): string => {
-  const longest = Math.max(2, ...(code.match(/`+/g) ?? []).map(({ length }) => length));
-  const ticks = "`".repeat(longest + 1);
+  const ticks = "`".repeat(Math.max(2, longestRun(code)) + 1);
   return `${ticks}${language}\n${code.replace(/^\n+|\s+$/g, "")}\n${ticks}`;
 };
 const codeSpan = (code: string): string => {
-  const ticks = "`".repeat(Math.max(0, ...(code.match(/`+/g) ?? []).map(({ length }) => length)) + 1);
+  const ticks = "`".repeat(longestRun(code) + 1);
   const pad = code.startsWith("`") || code.endsWith("`") ? " " : "";
   return ticks + pad + code + pad + ticks;
 };
@@ -52,6 +52,9 @@ export function wikiToMarkdown(source: string, nameOf: (userId: string) => strin
           const [end] = /[*_+.,;:!?)\]}]*$/.exec(url)!;
           return keep(url.slice(0, url.length - end.length)) + end;
         })
+        // Two backslashes are a line break in Jira.
+        .replace(/[ \t]*\\\\[ \t]*$/, "")
+        .replace(/[ \t]*\\\\[ \t]+/g, () => keep("  \n"))
         .replace(/[<~]/g, "\\$&")
         .replace(/(^|[\s(])\+(?=\S)([^+\n]*[^\s+])\+(?![\w+])/g, "$1$2")
         .replace(/(^|[\s(])-(?=[^\s-])([^-\n]*[^\s-])-(?=$|[\s).,;:!?])/g, "$1~~$2~~")
@@ -64,7 +67,7 @@ export function wikiToMarkdown(source: string, nameOf: (userId: string) => strin
     const parts = row.split(row.startsWith("||") ? "||" : "|").slice(1);
     if (!parts.at(-1)?.trim()) parts.pop();
     // Even inside code, a bar would end the cell.
-    return parts.map((cell) => restore(cell).trim().replaceAll("|", "\\|"));
+    return parts.map((cell) => restore(cell).trim().replace(/ *\n/g, " ").replaceAll("|", "\\|"));
   };
 
   const lines = setBlocksAside(source.replace(/[\uE000\uE001]/g, "").replace(/\r\n?/g, "\n"), keep).split("\n");
@@ -73,7 +76,8 @@ export function wikiToMarkdown(source: string, nameOf: (userId: string) => strin
   let quoting = false;
   // The width of each open list level, which is how far the next one is indented.
   let widths: number[] = [];
-  let columns = 0;
+  // Rows can be uneven. Markdown hides cells beyond the heading, so that grows with the widest row.
+  let table = { at: 0, heading: [] as string[] };
 
   function push(kind: Kind, text: string): void {
     const prefix = quoting ? "> " : "";
@@ -89,7 +93,7 @@ export function wikiToMarkdown(source: string, nameOf: (userId: string) => strin
     const inside = before === "list" && (kind === "text" || kind === "block");
     if (!inside && kind !== "list") widths = [];
     const indent = inside ? " ".repeat(widths.reduce((sum, width) => sum + width, 0)) : "";
-    out.push(...text.split("\n").map((line) => prefix + indent + line));
+    for (const line of text.split("\n")) out.push(prefix + indent + line);
     // Text or code that continues a list item leaves the list open.
     if (!inside) before = kind;
   }
@@ -118,12 +122,17 @@ export function wikiToMarkdown(source: string, nameOf: (userId: string) => strin
       const heading = text.startsWith("||");
       const row = cells(text);
       if (before !== "table") {
-        columns = row.length;
-        push("table", `| ${(heading ? row : row.map(() => "")).join(" | ")} |`);
-        push("table", `|${" --- |".repeat(columns)}`);
-        if (heading) continue;
+        push("table", "");
+        push("table", "");
+        table = { at: out.length - 2, heading: heading ? row : [] };
       }
-      push("table", `| ${row.join(" | ")} |`);
+      const start = quoting ? "> " : "";
+      if (row.length > table.heading.length || out[table.at] === start) {
+        while (table.heading.length < row.length) table.heading.push("");
+        out[table.at] = `${start}| ${table.heading.join(" | ")} |`;
+        out[table.at + 1] = `${start}|${" --- |".repeat(table.heading.length)}`;
+      }
+      if (row !== table.heading) push("table", `| ${row.join(" | ")} |`);
       continue;
     }
     const heading = /^\s*h([1-6])\.\s*(.*)$/.exec(line);

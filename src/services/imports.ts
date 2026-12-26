@@ -39,7 +39,7 @@ export const importTasksInput = z.object({
         description: short(100_000),
         columnId: z.uuid(),
         priority: z.enum(PRIORITIES),
-        assigneeIds: z.array(z.uuid()).max(1000),
+        assigneeIds: z.array(z.uuid()).max(200),
         dueDate: z.iso.date().nullable(),
         archived: z.boolean(),
         createdAt: date,

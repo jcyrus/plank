@@ -389,7 +389,7 @@ function Preview({
                 </p>
               )}
               {noted > 0 && (
-                <p>{count(noted, "task")} will name them in the description instead.</p>
+                <p>{count(noted, "task")} will name unmatched people in the description instead.</p>
               )}
             </div>
           </section>

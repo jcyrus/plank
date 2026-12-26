@@ -71,6 +71,7 @@ const LIMITS = {
   /** All comments on one task, in characters, so that a task always fits in one request. */
   thread: 600_000,
   labels: 100,
+  assignees: 200,
 };
 
 /** Turns a comment too long for Plank into several, broken between lines where possible. */
@@ -94,7 +95,7 @@ export function fit(bundle: ImportBundle): ImportBundle {
   if (new Set(bundle.tasks.flatMap(({ labels, extras }) => [...labels, ...extras])).size > 1000) {
     throw new ImportFileError("That project has more than 1,000 labels, too many to import.");
   }
-  const counts = { "Repeated tasks": 0, "Titles shortened": 0, "Descriptions shortened": 0, "Comments over the limit": 0, "Labels over the limit": 0 };
+  const counts = { "Repeated tasks": 0, "Titles shortened": 0, "Descriptions shortened": 0, "Comments over the limit": 0, "Labels over the limit": 0, "Assignees over the limit": 0 };
   const cut = (text: string, max: number, what: keyof typeof counts): string => {
     if (text.length > max) counts[what]++;
     return text.slice(0, max);
@@ -103,6 +104,7 @@ export function fit(bundle: ImportBundle): ImportBundle {
   const tasks: SourceTask[] = [];
   for (const task of bundle.tasks) {
     const key = task.key.replaceAll("\0", "");
+    if (!key) throw new ImportFileError("That file has tasks without a key, so it cannot be imported.");
     if (key.length > 100) throw new ImportFileError("That file has task keys longer than 100 characters, so it cannot be imported.");
     if (seen.has(key)) {
       counts["Repeated tasks"]++;
@@ -115,6 +117,7 @@ export function fit(bundle: ImportBundle): ImportBundle {
       .filter(({ body }, index) => index < LIMITS.comments && (room -= body.length) >= 0);
     counts["Comments over the limit"] += task.comments.flatMap(splitComment).length - comments.length;
     counts["Labels over the limit"] += Math.max(0, task.labels.length - LIMITS.labels);
+    counts["Assignees over the limit"] += Math.max(0, task.assignees.length - LIMITS.assignees);
     tasks.push({
       ...task,
       key,
@@ -122,6 +125,7 @@ export function fit(bundle: ImportBundle): ImportBundle {
       description: cut(task.description, LIMITS.description, "Descriptions shortened"),
       comments,
       labels: task.labels.slice(0, LIMITS.labels),
+      assignees: task.assignees.slice(0, LIMITS.assignees),
     });
   }
   const changed = Object.entries(counts).flatMap(([what, count]) => (count ? `${what}: ${count.toLocaleString("en")}` : []));

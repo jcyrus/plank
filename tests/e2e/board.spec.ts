@@ -383,6 +383,7 @@ test("a mention reaches the inbox and email, and opening the task clears it", as
   await shot(admin, "inbox");
   await admin.getByRole("link", { name: /Unread: .*assigned WEB-1 to you/ }).click();
   await expect(admin.getByRole("dialog")).toBeVisible();
+  await expect(admin.getByText("2 unread")).toHaveCount(0);
   await admin.goto(`/w/${slug}/inbox`);
   await expect(admin.getByRole("link", { name: "Inbox 1 unread" })).toBeVisible();
   await admin.getByRole("link", { name: /Unread: .*mentioned you in WEB-2/ }).click();
@@ -484,7 +485,7 @@ test("an admin imports a Plane project, matches its people, and can undo it", as
   await expect(admin.getByLabel("Olive Operator in this workspace").locator("option:checked")).toContainText("Olive Operator");
   await expect(pat.locator("option:checked")).toHaveText("Leave unassigned");
   await expect(admin.getByText("1 person is not matched to anyone.")).toBeVisible();
-  await expect(admin.getByText("1 task will name them in the description instead.")).toBeVisible();
+  await expect(admin.getByText("1 task will name unmatched people in the description instead.")).toBeVisible();
   await shot(admin, "import");
   const vic = await pat.locator("option", { hasText: "Vic Viewer" }).getAttribute("value");
   await pat.selectOption(vic);
