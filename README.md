@@ -68,11 +68,7 @@ curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://plank.example.
 
 ### Vercel and Neon
 
-1. Create a Neon project with PostgreSQL 17.
-2. Use the owner's direct connection string as `MIGRATION_DATABASE_URL` on your own machine.
-3. Write the other three URLs with the pooled host (`-pooler`) and the role names above.
-4. Run `pnpm db:migrate`, then `pnpm plank:bootstrap --email you@example.com`.
-5. Set every variable except `MIGRATION_DATABASE_URL` in Vercel and deploy.
+[docs/deploy-vercel.md](docs/deploy-vercel.md) walks through the whole setup, including files, email and backups.
 
 Create the three `plank_` roles through the migration, not the Neon console. Console roles can bypass
 row-level security, and Plank refuses to start with them.

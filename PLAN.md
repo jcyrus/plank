@@ -1,7 +1,7 @@
 # Plank: implementation plan
 
-**Status:** approved by Cyrus on 2026-12-26. Slices 1 and 2 are done. Slice 3 is built and awaits
-approval.
+**Status:** approved by Cyrus on 2026-12-26. All three slices are done and
+approved. Next is deployment, described in [docs/deploy-vercel.md](docs/deploy-vercel.md).
 **Date:** 2026-12-26
 
 Plank is a lean, open-source Kanban app that replaces Plane and Jira for agency clients: private
