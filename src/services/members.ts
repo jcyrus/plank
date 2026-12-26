@@ -132,6 +132,8 @@ export function membershipError(error: unknown): unknown {
       return new UserError("A workspace needs at least one admin. Make someone else an admin first.");
     case "invitations_one_pending_idx":
       return new UserError("Someone just invited that address. Refresh to see it.");
+    case "invitations_daily_limit":
+      return new UserError("This workspace has sent 50 invitations today. Try again tomorrow.");
     default:
       return error;
   }

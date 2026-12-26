@@ -1,6 +1,6 @@
 # Plank: implementation plan
 
-**Status:** awaiting approval. No implementation code is written until Cyrus approves this file.
+**Status:** approved by Cyrus on 2026-12-26. Slice 1 is built and reviewed; Slice 2 waits for approval of Slice 1.
 **Date:** 2026-12-26
 
 Plank is a lean, open-source Kanban app that replaces Plane and Jira for agency clients: private

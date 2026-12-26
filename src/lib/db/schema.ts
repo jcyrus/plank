@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  date,
   index,
   integer,
   pgEnum,
@@ -126,6 +127,9 @@ export const workspaces = pgTable(
     name: text("name").notNull(),
     accent: workspaceAccent("accent").notNull().default("harbor"),
     createdAt: createdAt(),
+    /** Invitations created on invitationDay, maintained by a trigger that caps them. */
+    invitationDay: date("invitation_day"),
+    invitationCount: integer("invitation_count").notNull().default(0),
   },
   (t) => [
     check("workspaces_slug_format", sql`${t.slug} ~ '^[a-z0-9](-?[a-z0-9]){1,39}$'`),

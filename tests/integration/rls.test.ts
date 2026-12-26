@@ -349,6 +349,24 @@ describe("invitations", () => {
     ).rejects.toMatchObject(DENIED);
   });
 
+  it("are capped per workspace per day, even if revoked, and the cap cannot be reset", async () => {
+    const add = (from: number, to: number) =>
+      as(f.adminB, f.b, (c) =>
+        c.query(
+          `insert into invitations (workspace_id, email, role, token_hash, expires_at, invited_by)
+           select $1, 'p' || n || '@example.test', 'viewer', 'cap-' || n, now() + interval '1 day', $2
+           from generate_series($3::int, $4::int) n`,
+          [f.b, f.adminB, from, to],
+        ),
+      );
+    await add(1, 49); // The fixture made the first.
+    await as(f.adminB, f.b, (c) => c.query("delete from invitations"));
+    await expect(add(50, 50)).rejects.toMatchObject({ constraint: "invitations_daily_limit" });
+    await expect(as(f.adminB, f.b, (c) => c.query("update workspaces set invitation_count = 0"))).rejects.toMatchObject(DENIED);
+    await owner.query("update workspaces set invitation_day = invitation_day - 1 where id = $1", [f.b]);
+    await add(50, 50);
+  });
+
   it("keeps token hashes unreadable by the app", async () => {
     await expect(as(f.adminB, f.b, (c) => c.query("select token_hash from invitations"))).rejects.toMatchObject(DENIED);
   });
@@ -442,9 +460,11 @@ describe("catalog guard", () => {
 });
 
 it("uses drizzle's parameterisation for context values", async () => {
-  const hostile = `${randomUUID()}', true); drop table users; --`;
-  await expect(tenant.withUser(hostile, (db) => db.execute(sql`select app.user_id()`))).rejects.toThrow();
-  expect((await owner.query("select 1 from users")).rowCount).toBe(5);
+  // Reaches Postgres as a value: an invalid uuid (22P02), not broken SQL (42601).
+  const hostile = `${randomUUID()}' || '`;
+  await expect(tenant.withUser(hostile, (db) => db.execute(sql`select app.user_id()`))).rejects.toMatchObject({
+    code: "22P02",
+  });
 });
 
 it("keeps row values out of thrown errors", async () => {

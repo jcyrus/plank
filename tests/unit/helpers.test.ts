@@ -12,9 +12,10 @@ describe("safePath", () => {
 
 describe("emails", () => {
   it("escapes names and keeps them out of headers", () => {
-    const mail = invitationEmail({ workspace: "<b>A</b>\r\nBcc: x", inviter: "\"><img>", url: "https://p.test/invite/t" });
+    const mail = invitationEmail({ workspace: "<b>A</b>\r\nBcc: x", inviter: { name: "\"><img>\r\nBcc: x", email: "a@x.test" }, url: "https://p.test/invite/t" });
     expect(mail.html).not.toMatch(/<b>|<img>/);
-    expect(mail.subject).not.toMatch(/[\r\n]/);
+    expect(mail.subject).toBe("You have been invited to a workspace on Plank");
+    expect(mail.text).toContain("(a@x.test)");
   });
   it("puts the sign-in code only in the URL fragment", () => {
     const { text } = signInCodeEmail({ appUrl: "https://p.test", email: "a+b@x.test", code: "12345678" });

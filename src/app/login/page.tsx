@@ -9,7 +9,7 @@ import { LoginForm } from "./login-form";
 export const metadata: Metadata = { title: "Sign in" };
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
-  const { next, email, error } = await searchParams;
+  const { next, error } = await searchParams;
   const destination = safePath(typeof next === "string" ? next : null);
   if (await getUser()) redirect(destination);
   return (
@@ -17,7 +17,6 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       <h1>Sign in to Plank</h1>
       <LoginForm
         next={destination}
-        initialEmail={typeof email === "string" ? email : ""}
         google={Boolean(env().GOOGLE_CLIENT_ID)}
         initialError={
           error === "INVITATION_REQUIRED"

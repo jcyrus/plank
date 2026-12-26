@@ -31,11 +31,12 @@ export function signInCodeEmail(input: { appUrl: string; email: string; code: st
   };
 }
 
-export function invitationEmail(input: { workspace: string; inviter: string; url: string }): Message {
+export function invitationEmail(input: { workspace: string; inviter: { name: string; email: string }; url: string }): Message {
   const workspace = singleLine(input.workspace);
-  const inviter = singleLine(input.inviter);
+  // The address is verified; the names are whatever people typed, so they stay out of the subject.
+  const inviter = `${singleLine(input.inviter.name)} (${input.inviter.email})`;
   return {
-    subject: `${inviter} invited you to ${workspace} on Plank`,
+    subject: "You have been invited to a workspace on Plank",
     text: `${inviter} invited you to the ${workspace} workspace on Plank.\n\nAccept within 7 days:\n${input.url}`,
     html: layout(
       `<p style="margin:0">${escapeHtml(inviter)} invited you to the <strong>${escapeHtml(workspace)}</strong> workspace on Plank.</p>

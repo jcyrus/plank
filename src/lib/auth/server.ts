@@ -19,7 +19,9 @@ function createAuth() {
           ? { clientId: GOOGLE_CLIENT_ID, clientSecret: GOOGLE_CLIENT_SECRET }
           : undefined,
       clientIpHeader: CLIENT_IP_HEADER,
-      sendCode: (email, code) => sendMailLogged("sign-in", email, signInCodeEmail({ appUrl: APP_URL, email, code })),
+      sendCode: async (email, code) => {
+        await sendMailLogged("sign-in", email, signInCodeEmail({ appUrl: APP_URL, email, code }));
+      },
       // Also keeps response time the same for known and unknown addresses.
       runInBackground: (task) => after(task),
     }),

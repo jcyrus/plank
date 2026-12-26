@@ -12,26 +12,26 @@ const DESTINATION = "plank:destination";
 
 interface Props {
   next: string;
-  initialEmail: string;
   google: boolean;
   initialError?: string;
 }
 
-export function LoginForm({ next, initialEmail, google, initialError }: Props) {
+export function LoginForm({ next, google, initialError }: Props) {
   const [step, setStep] = useState<"email" | "code">("email");
-  const [email, setEmail] = useState(initialEmail);
+  const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState(initialError);
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
-    // The button in the email carries the address and code in the fragment.
+    // Links into this page carry the address, and in emails the code, in the fragment.
     function readLink() {
       const link = new URLSearchParams(window.location.hash.slice(1));
       const [linkEmail, linkCode] = [link.get("email"), link.get("code")];
-      if (!linkEmail || !linkCode) return;
+      if (!linkEmail) return;
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
       setEmail(linkEmail);
+      if (!linkCode) return;
       setCode(linkCode);
       setStep("code");
     }

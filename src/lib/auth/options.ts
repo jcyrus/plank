@@ -1,4 +1,5 @@
 import type { BetterAuthOptions } from "better-auth";
+import { getIP } from "@better-auth/core/utils/ip";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { emailOTP } from "better-auth/plugins";
@@ -18,7 +19,10 @@ export interface AuthDeps {
 }
 
 const FIFTEEN_MINUTES = 15 * 60;
-const CODES_PER_EMAIL = 5;
+// Per address and client, so a stranger cannot use up someone else's requests on their own.
+const CODES_PER_EMAIL_AND_IP = 5;
+// Across all clients, which bounds how much mail anyone can be sent.
+const CODES_PER_EMAIL = 30;
 
 /** The only endpoints Plank uses. Everything else the library ships is unreachable. */
 export const AUTH_PATHS = new Set([
@@ -49,17 +53,21 @@ export function authOptions(deps: AuthDeps) {
     return Boolean(rowCount) || registrationAllowed(email);
   }
 
-  /** Per-address limit, which holds even if an attacker rotates IP addresses. */
-  async function codeRequestAllowed(email: string): Promise<boolean> {
+  /** Counts a request in a fixed 15-minute window. */
+  async function withinLimit(key: string, max: number): Promise<boolean> {
     const { rows } = await pool.query<{ count: number }>(
       `insert into rate_limits as r (key, count, last_request) values ($1, 1, $2)
        on conflict (key) do update set
          count = case when r.last_request <= $3 then 1 else r.count + 1 end,
          last_request = case when r.last_request <= $3 then $2 else r.last_request end
        returning count`,
-      [`code:${hashToken(email)}`, Date.now(), Date.now() - FIFTEEN_MINUTES * 1000],
+      [`code:${hashToken(key)}`, Date.now(), Date.now() - FIFTEEN_MINUTES * 1000],
     );
-    return (rows[0]?.count ?? 0) <= CODES_PER_EMAIL;
+    return (rows[0]?.count ?? 0) <= max;
+  }
+  async function codeRequestAllowed(email: string, ip: string): Promise<boolean> {
+    // Refused requests never reach the shared count.
+    return (await withinLimit(`${email} ${ip}`, CODES_PER_EMAIL_AND_IP)) && withinLimit(email, CODES_PER_EMAIL);
   }
 
   return {
@@ -94,7 +102,7 @@ export function authOptions(deps: AuthDeps) {
       window: 60,
       max: 100,
       customRules: {
-        // Also sets how long rows are kept, which codeRequestAllowed relies on.
+        // Also sets how long rows are kept, which withinLimit relies on.
         "/sign-in/email-otp": { window: FIFTEEN_MINUTES, max: 50 },
         "/email-otp/send-verification-otp": { window: 60, max: 10 },
       },
@@ -106,7 +114,8 @@ export function authOptions(deps: AuthDeps) {
         const { email, type } = (ctx.body ?? {}) as { email?: unknown; type?: unknown };
         if (typeof email !== "string" || type !== "sign-in") throw new APIError("BAD_REQUEST");
         // Same answer whether or not the address has an account.
-        if (!(await codeRequestAllowed(email.toLowerCase()))) {
+        const ip = (ctx.request && getIP(ctx.request, ctx.context.options)) ?? "unknown";
+        if (!(await codeRequestAllowed(email.toLowerCase(), ip))) {
           throw new APIError("TOO_MANY_REQUESTS", { message: "Too many codes requested. Try again in 15 minutes." });
         }
       }),
@@ -133,7 +142,10 @@ export function authOptions(deps: AuthDeps) {
         otpLength: 8,
         expiresIn: 600,
         allowedAttempts: 3,
-        storeOTP: "hashed",
+        // Asking again re-sends the live code with its attempt count, so nobody can cancel a code
+        // someone else is about to type. Re-sending needs reversible storage, keyed by AUTH_SECRET.
+        resendStrategy: "reuse",
+        storeOTP: "encrypted",
         sendVerificationOTP: async ({ email, otp }) => {
           // Uninvited addresses get the normal response but no email.
           if (await canSignIn(email)) await deps.sendCode(email, otp);

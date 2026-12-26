@@ -65,7 +65,8 @@ export default async function InvitePage({ params }: PageProps<"/invite/[token]"
         <>
           <p className="text-muted-foreground">Sign in as {invitation.email} to accept.</p>
           <Link
-            href={`/login?${new URLSearchParams({ next: here, email: invitation.email })}`}
+            // The address goes in the fragment, which servers never see or log.
+            href={`/login?${new URLSearchParams({ next: here })}#${new URLSearchParams({ email: invitation.email })}`}
             className={buttonVariants({ className: "justify-self-start" })}
           >
             Sign in to accept

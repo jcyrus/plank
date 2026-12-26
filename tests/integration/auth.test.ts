@@ -1,5 +1,5 @@
 import { betterAuth } from "better-auth";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { authOptions } from "@/lib/auth/options";
 import { hashToken } from "@/lib/tokens";
 import { createPool } from "./database";
@@ -12,25 +12,27 @@ const auth = betterAuth(
     pool,
     appUrl: "http://localhost:3000",
     secret: "test-secret-test-secret-test-secret",
+    google: { clientId: "client", clientSecret: "secret" },
     sendCode: async (email, code) => void sent.push({ email, code }),
   }),
 );
 let ip = 0;
 
-function post(path: string, body: unknown): Promise<Response> {
+function post(path: string, body: unknown, from?: string): Promise<Response> {
   return auth.handler(
     new Request(`http://localhost:3000/api/auth${path}`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         origin: "http://localhost:3000",
-        "x-forwarded-for": `10.0.0.${(ip = (ip % 250) + 1)}`,
+        "x-forwarded-for": from ?? `10.0.0.${(ip = (ip % 250) + 1)}`,
       },
       body: JSON.stringify(body),
     }),
   );
 }
-const requestCode = (email: string) => post("/email-otp/send-verification-otp", { email, type: "sign-in" });
+const requestCode = (email: string, from?: string) =>
+  post("/email-otp/send-verification-otp", { email, type: "sign-in" }, from);
 const signIn = (email: string, otp: string, extra = {}) => post("/sign-in/email-otp", { email, otp, ...extra });
 
 async function invite(email: string, expires: string): Promise<void> {
@@ -82,9 +84,31 @@ describe("email codes", () => {
     expect((await signIn("boss@example.test", code)).ok).toBe(false);
   });
 
-  it("limits codes per address across IP addresses", async () => {
-    for (let i = 0; i < 5; i++) expect((await requestCode("boss@example.test")).status).toBe(200);
-    expect((await requestCode("BOSS@example.test")).status).toBe(429);
+  it("does not let one client lock another out, or cancel their code", async () => {
+    await invite("x@example.test", "1 day");
+    await requestCode("boss@example.test", "10.1.0.1");
+    for (let i = 0; i < 5; i++) expect((await requestCode("boss@example.test", "10.6.6.6")).status).toBe(200);
+    for (let i = 0; i < 4; i++) expect((await requestCode("BOSS@example.test", "10.6.6.6")).status).toBe(429);
+    expect((await requestCode("boss@example.test", "10.1.0.1")).status).toBe(200);
+    expect(new Set(sent.map((s) => s.code)).size).toBe(1);
+    expect((await signIn("boss@example.test", sent[0]!.code)).status).toBe(200);
+  });
+
+  it("does not reset failed guesses when a code is re-sent", async () => {
+    await invite("x@example.test", "1 day");
+    await requestCode("boss@example.test");
+    const { code } = sent[0]!;
+    const wrong = code === "00000000" ? "11111111" : "00000000";
+    for (let i = 0; i < 2; i++) await signIn("boss@example.test", wrong);
+    await requestCode("boss@example.test");
+    expect(sent[1]!.code).toBe(code);
+    await signIn("boss@example.test", wrong);
+    expect((await signIn("boss@example.test", code)).ok).toBe(false);
+  });
+
+  it("caps the codes sent to one address across all clients", async () => {
+    for (let i = 0; i < 30; i++) expect((await requestCode("boss@example.test")).status).toBe(200);
+    expect((await requestCode("boss@example.test")).status).toBe(429);
     expect((await requestCode("other@example.test")).status).toBe(200);
   });
 
@@ -124,8 +148,74 @@ describe("invite-only registration", () => {
   });
 });
 
+describe("Google", () => {
+  /** Runs the real redirect and callback, with only Google's token endpoint replaced. */
+  async function google(email: string, verified: boolean): Promise<{ location: string; signedIn: boolean }> {
+    const start = await post("/sign-in/social", { provider: "google", callbackURL: "/", errorCallbackURL: "/login" });
+    const url = new URL(((await start.json()) as { url: string }).url);
+    const cookie = start.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+    const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const nonce = url.searchParams.get("nonce") ?? undefined;
+    const now = Math.floor(Date.now() / 1000);
+    const claims = { iss: "https://accounts.google.com", aud: "client", sub: `google-${email}`, iat: now, exp: now + 600, nonce };
+    const idToken = `${part({ alg: "RS256" })}.${part({ ...claims, email, email_verified: verified, name: "Gina" })}.c2ln`;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      expect(String(input instanceof Request ? input.url : input)).toBe("https://oauth2.googleapis.com/token");
+      return Response.json({ access_token: "access-secret", id_token: idToken, token_type: "Bearer", expires_in: 600 });
+    });
+    try {
+      const query = new URLSearchParams({ code: "abc", state: url.searchParams.get("state")! });
+      const response = await auth.handler(
+        new Request(`http://localhost:3000/api/auth/callback/google?${query}`, {
+          headers: { cookie, "x-forwarded-for": "10.2.0.1" },
+        }),
+      );
+      return {
+        location: response.headers.get("location") ?? "",
+        signedIn: response.headers.getSetCookie().some((c) => /session_token=[^;]+/.test(c)),
+      };
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+  const users = async () => (await owner.query("select email, name, image from users order by email")).rows;
+
+  it("registers an invited, verified account without storing its tokens", async () => {
+    await invite("new@example.test", "1 day");
+    expect(await google("new@example.test", true)).toEqual({ location: "/", signedIn: true });
+    expect(await users()).toContainEqual({ email: "new@example.test", name: "Gina", image: null });
+    const { rows } = await owner.query("select access_token, refresh_token, id_token from accounts");
+    expect(rows).toEqual([{ access_token: null, refresh_token: null, id_token: null }]);
+  });
+
+  it("links a verified account to the existing user", async () => {
+    await invite("x@example.test", "1 day");
+    expect((await google("boss@example.test", true)).signedIn).toBe(true);
+    expect(await users()).toHaveLength(1);
+  });
+
+  it.each([
+    ["uninvited", "stranger@example.test", true],
+    ["unverified but invited", "new@example.test", false],
+    ["unverified, matching an existing user", "boss@example.test", false],
+  ])("refuses an account that is %s", async (_, email, verified) => {
+    await invite("new@example.test", "1 day");
+    const result = await google(email, verified);
+    expect(result.signedIn).toBe(false);
+    expect(result.location).toContain("/login?error=");
+    expect(await users()).toHaveLength(1);
+    expect((await owner.query("select 1 from accounts")).rowCount).toBe(0);
+  });
+
+  it("names the missing invitation, which the login page explains", async () => {
+    expect((await google("stranger@example.test", true)).location).toContain("error=INVITATION_REQUIRED");
+  });
+});
+
 it("hashes rate-limited addresses", async () => {
   await requestCode("boss@example.test");
   const { rows } = await owner.query<{ key: string }>("select key from rate_limits where key like 'code:%'");
-  expect(rows).toEqual([{ key: `code:${hashToken("boss@example.test")}` }]);
+  expect(rows).toHaveLength(2);
+  expect(rows.map((r) => r.key)).toContain(`code:${hashToken("boss@example.test")}`);
+  expect(JSON.stringify(rows)).not.toContain("boss");
 });

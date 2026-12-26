@@ -38,7 +38,8 @@ You need PostgreSQL 17 and an SMTP provider. [.env.example](.env.example) docume
 - `DATABASE_URL` must use the role `plank_app`, and `AUTH_DATABASE_URL` the role `plank_auth`. Choose a long
   password for each, using URL-safe characters. The migration creates both roles.
 - `MIGRATION_DATABASE_URL` is the database owner. Give it only to the migration and bootstrap commands,
-  never to the running app.
+  never to the running app. Migrations set both role passwords in SQL, so keep `log_statement` at its default
+  of `none` if you run your own server.
 - For Google sign-in, authorise the redirect URI `{APP_URL}/api/auth/callback/google`.
 
 Run `pnpm db:migrate` before each new version goes live.
@@ -54,7 +55,8 @@ Run `pnpm db:migrate` before each new version goes live.
 Create `plank_app` and `plank_auth` through the migration, not the Neon console. Console roles can bypass
 row-level security, and Plank refuses to start with them.
 
-Point preview deployments at a separate Neon branch, never at production data.
+Point preview deployments at a separate Neon branch, never at production data, and set `APP_URL` to the address
+you open them at: sign-in is refused from any other origin.
 
 ### Docker
 

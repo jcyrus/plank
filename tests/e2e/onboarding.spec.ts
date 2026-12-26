@@ -71,11 +71,12 @@ test("an operator creates a workspace, and a client joins, works within their ro
   // The client joins from the emailed link, signing in with the emailed button.
   const clientContext = await browser.newContext({ colorScheme: "dark", viewport: { width: 390, height: 800 } });
   const guest = await clientContext.newPage();
-  const invitation = /(http\S+\/invite\/\S+)/.exec(await email(client, /invited you/))![1]!;
+  const invitation = /(http\S+\/invite\/\S+)/.exec(await email(client, /been invited/))![1]!;
   await guest.goto(invitation);
   await shot(guest, "invite-mobile-dark");
   await guest.getByRole("link", { name: "Sign in to accept" }).click();
   await expect(guest.getByLabel("Email")).toHaveValue(client);
+  expect(guest.url()).not.toContain(encodeURIComponent(client));
   await guest.getByRole("button", { name: "Email me a code" }).click();
   await guest.goto(/(http\S+\/login#\S+)/.exec(await email(client, /sign-in code/))![1]!);
   expect(guest.url()).not.toContain("code=");
