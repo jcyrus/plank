@@ -1,0 +1,19 @@
+[
+  { "project_name": "Harbor Shop", "project_identifier": "SHOP", "parent": "", "identifier": "SHOP-1", "sequence_id": 1, "name": "Set up checkout",
+    "state_name": "Done", "priority": "high", "assignees": ["Olive Operator", "Pat Partner"], "subscribers": ["Pat Partner"], "created_by_name": "Pat Partner",
+    "start_date": "2026-01-05", "target_date": "2026-01-20", "completed_at": "2026-01-19T10:00:00Z", "created_at": "2026-01-02T03:04:05.678901Z",
+    "updated_at": "2026-01-19T10:00:00Z", "archived_at": null, "estimate": "3", "labels": ["Bug"], "cycles": ["Week 1"], "modules": ["Payments"],
+    "links": [{ "url": "https://example.com/spec (v2)", "title": "Spec [final]" }, { "url": "javascript:alert(1)", "title": "Bad" }], "relations": [],
+    "comments": [{ "comment": "Looks ready", "created_by": "Pat Partner", "created_at": "2026-01-19 09:30:00" }],
+    "sub_issues_count": 1, "link_count": 2, "attachment_count": 2, "is_draft": false },
+  { "project_name": "Harbor Shop", "project_identifier": "SHOP", "parent": "SHOP-1", "identifier": "SHOP-3", "sequence_id": 3, "name": "Write the copy",
+    "state_name": "Client check", "priority": "none", "assignees": ["Mia Member"], "subscribers": [], "created_by_name": "", "start_date": null,
+    "target_date": null, "completed_at": null, "created_at": "2026-01-03T00:00:00Z", "updated_at": "2026-01-03T00:00:00Z", "archived_at": null,
+    "estimate": "", "labels": [], "cycles": [], "modules": [], "links": [], "relations": [{ "type": "blocked_by", "issue": "SHOP-1", "direction": "outgoing" }],
+    "comments": [], "sub_issues_count": 0, "link_count": 0, "attachment_count": 0, "is_draft": false },
+  { "project_name": "Harbor Shop", "project_identifier": "SHOP", "parent": "", "identifier": "SHOP-4", "sequence_id": 4, "name": "Pick a font",
+    "state_name": "Backlog", "priority": "low", "assignees": [], "subscribers": [], "created_by_name": "", "start_date": null, "target_date": null,
+    "completed_at": null, "created_at": "2026-01-04T00:00:00Z", "updated_at": "2026-01-04T00:00:00Z", "archived_at": null, "estimate": "",
+    "labels": ["bug"], "cycles": [], "modules": [], "links": [], "relations": [], "comments": [], "sub_issues_count": 0, "link_count": 0,
+    "attachment_count": 0, "is_draft": false }
+]

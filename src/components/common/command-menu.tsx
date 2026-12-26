@@ -34,6 +34,7 @@ function commandsFor({ slug, boards, isAdmin }: Props, query: string, tasks: Fou
       ? ([
           { id: "settings", group: "Go to", label: "Workspace settings", href: `${base}/settings` },
           { id: "new-board", group: "Go to", label: "New board", href: `${base}/boards/new` },
+          { id: "import", group: "Go to", label: "Import tasks", href: `${base}/import` },
         ] satisfies Command[])
       : []),
   ];

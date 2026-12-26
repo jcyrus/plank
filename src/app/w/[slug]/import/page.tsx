@@ -1,0 +1,29 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { Importer } from "@/components/import/importer";
+import { PastImports } from "@/components/import/past-imports";
+import { loadWorkspace } from "@/lib/workspace-page";
+import { type BoardSummary, type BoardColumn, listBoards, listColumns } from "@/services/boards";
+import { listImports } from "@/services/imports";
+import { listMembers } from "@/services/members";
+
+export const metadata: Metadata = { title: "Import tasks" };
+
+export default async function ImportPage({ params }: PageProps<"/w/[slug]/import">) {
+  const { slug } = await params;
+  const data = await loadWorkspace(slug, async (ctx) => {
+    if (ctx.role !== "admin") return null;
+    const boards: (BoardSummary & { columns: BoardColumn[] })[] = [];
+    for (const board of await listBoards(ctx)) boards.push({ ...board, columns: await listColumns(ctx, board.id) });
+    const members = (await listMembers(ctx)).map(({ id, name, email }) => ({ id, name: name || email, email }));
+    return { boards, members, imports: await listImports(ctx) };
+  });
+  if (!data) notFound();
+  return (
+    <div className="grid max-w-2xl gap-8">
+      <h1>Import tasks</h1>
+      <Importer slug={slug} boards={data.boards} members={data.members} />
+      <PastImports slug={slug} imports={data.imports} />
+    </div>
+  );
+}

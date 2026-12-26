@@ -649,6 +649,7 @@ function CommentItem({
       <div className="flex min-h-6 items-center gap-2 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">{comment.author}</span>
         <LocalTime date={comment.createdAt} />
+        {comment.authorId === null && <span>Imported</span>}
         {comment.edited && <span>Edited</span>}
         {mode === "read" && (
           <span className="ml-auto flex">

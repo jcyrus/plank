@@ -5,6 +5,8 @@ const nextConfig: NextConfig = {
   // The Dockerfile sets this; Vercel and `pnpm start` do not need it.
   output: process.env.BUILD_STANDALONE ? "standalone" : undefined,
   poweredByHeader: false,
+  // Imports send tasks in batches. Vercel accepts up to 4.5 MB.
+  experimental: { serverActions: { bodySizeLimit: "4mb" } },
   turbopack: {
     rules: {
       "*.css": {

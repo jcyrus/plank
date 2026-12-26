@@ -20,9 +20,14 @@ export default async function WorkspacePage({ params }: PageProps<"/w/[slug]">) 
           : "A workspace admin needs to create the first board."}
       </p>
       {isAdmin && (
-        <Link href={`/w/${slug}/boards/new`} className={buttonVariants({ className: "justify-self-start" })}>
-          Create board
-        </Link>
+        <div className="flex gap-2">
+          <Link href={`/w/${slug}/boards/new`} className={buttonVariants()}>
+            Create board
+          </Link>
+          <Link href={`/w/${slug}/import`} className={buttonVariants({ variant: "outline" })}>
+            Import from Plane
+          </Link>
+        </div>
       )}
     </div>
   );

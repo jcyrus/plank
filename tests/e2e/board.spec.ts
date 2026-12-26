@@ -455,6 +455,83 @@ test("a viewer reads everything and has no controls", async () => {
   expect((await viewer.goto(`${board}/settings`))?.status()).toBe(404);
 });
 
+test("an admin imports a Plane project, matches its people, and can undo it", async () => {
+  expect((await member.goto(`/w/${slug}/import`))?.status()).toBe(404);
+  await admin.goto(`/w/${slug}/boards/new`);
+  await admin.getByRole("link", { name: "Import a project" }).click();
+  const file = admin.getByLabel("Plane export file");
+  await file.setInputFiles({ name: "notes.json", mimeType: "application/json", buffer: Buffer.from("{}") });
+  await expect(admin.getByText("That JSON does not look like a Plane export.")).toBeVisible();
+  await file.setInputFiles("tests/fixtures/plane-export.json");
+
+  // Two people are recognised by name. The third is chosen by hand.
+  const pat = admin.getByLabel("Pat Partner in this workspace");
+  await expect(admin.getByLabel("Mia Member in this workspace").locator("option:checked")).toContainText("Mia Member");
+  await expect(admin.getByLabel("Olive Operator in this workspace").locator("option:checked")).toContainText("Olive Operator");
+  await expect(pat.locator("option:checked")).toHaveText("Leave unassigned");
+  await expect(admin.getByText("1 person is not matched to anyone.")).toBeVisible();
+  await expect(admin.getByText("1 task had several assignees.")).toBeVisible();
+  await shot(admin, "import");
+  const vic = await pat.locator("option", { hasText: "Vic Viewer" }).getAttribute("value");
+  await pat.selectOption(vic);
+  await admin.getByLabel("Olive Operator in this workspace").selectOption({ label: "Leave unassigned" });
+  await admin.getByLabel("Column for Client check").selectOption({ label: "Backlog" });
+  await admin.getByRole("button", { name: "Import 3 tasks" }).click();
+  await expect(admin.getByRole("heading", { name: "Imported 3 tasks" })).toBeVisible();
+  await admin.getByRole("link", { name: "Open board" }).click();
+
+  await expect(admin).toHaveURL(new RegExp(`/w/${slug}/b/SHOP$`));
+  await expect(cards(admin, "Backlog")).toContainText(["Write the copy", "Pick a font"]);
+  await expect(card(admin, "Write the copy")).toContainText("Assigned to Mia Member");
+  await expect(card(admin, "Set up checkout")).toContainText("Assigned to Vic Viewer");
+  await card(admin, "Set up checkout").click();
+  const panel = admin.getByRole("dialog");
+  await expect(panel.getByText("SHOP-1", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Also assigned: Olive Operator")).toBeVisible();
+  await expect(panel.getByText("Looks ready")).toBeVisible();
+  await expect(panel.getByText("Imported", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Edit comment" })).toHaveCount(0);
+
+  // The same file again goes to the same board and adds nothing.
+  await admin.goto(`/w/${slug}/import`);
+  await file.setInputFiles("tests/fixtures/plane-export.json");
+  await expect(admin.getByLabel("Import into").locator("option:checked")).toHaveText("Harbor Shop (SHOP)");
+  await admin.getByLabel("Column for Client check").selectOption({ label: "Backlog" });
+  await admin.getByRole("button", { name: "Import 3 tasks" }).click();
+  await expect(admin.getByText("3 tasks skipped, because an earlier import already added them")).toBeVisible();
+
+  await admin.getByRole("button", { name: /^Undo import/ }).last().click();
+  await expect(admin.getByText(/^This deletes 3 tasks for good/)).toBeVisible();
+  await admin.getByRole("button", { name: "Delete imported tasks" }).click();
+  await expect(admin.getByText(/^This deletes/)).toHaveCount(0);
+  await expect(admin.getByRole("button", { name: /^Undo import/ })).toHaveCount(1);
+  await admin.goto(`/w/${slug}/b/SHOP`);
+  await expect(admin.locator("[data-task]")).toHaveCount(0);
+  await admin.goto(`/w/${slug}/b/SHOP/settings`);
+  await admin.getByLabel("Type SHOP to confirm").fill("SHOP");
+  await admin.getByRole("button", { name: "Delete board" }).click();
+  await expect(admin).toHaveURL(new RegExp(`${board}$`));
+});
+
+test("an import interrupted part-way continues where it stopped", async () => {
+  await admin.goto(`/w/${slug}/import`);
+  await admin.getByLabel("Plane export file").setInputFiles("tests/fixtures/plane-export.json");
+  let requests = 0;
+  // The board is prepared, then the connection drops.
+  await admin.route("**/import", (route) =>
+    route.request().method() === "POST" && ++requests === 2 ? route.abort() : route.continue(),
+  );
+  await admin.getByRole("button", { name: "Import 3 tasks" }).click();
+  await expect(admin.getByText("Plank could not be reached.")).toBeVisible();
+  await admin.getByRole("button", { name: "Continue import" }).click();
+  await expect(admin.getByRole("heading", { name: "Imported 3 tasks" })).toBeVisible();
+  await admin.unroute("**/import");
+  await admin.goto(`/w/${slug}/b/SHOP/settings`);
+  await admin.getByLabel("Type SHOP to confirm").fill("SHOP");
+  await admin.getByRole("button", { name: "Delete board" }).click();
+  await expect(admin).toHaveURL(new RegExp(`${board}$`));
+});
+
 test("archiving, restoring, deleting a column and deleting the board", async () => {
   await member.goto(`${board}?task=WEB-3`);
   await expect(member.getByRole("button", { name: "Delete task" })).toHaveCount(0);

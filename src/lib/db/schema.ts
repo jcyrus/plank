@@ -242,6 +242,30 @@ export const columns = pgTable(
   ],
 ).enableRLS();
 
+/** One run of the importer. Deleting it deletes the tasks it brought in. */
+export const imports = pgTable(
+  "imports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId(),
+    boardId: uuid("board_id").notNull(),
+    fileName: text("file_name").notNull(),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "imports_board_fk",
+      columns: [t.workspaceId, t.boardId],
+      foreignColumns: [boards.workspaceId, boards.id],
+    }).onDelete("cascade"),
+    unique("imports_workspace_id_board_id_id_key").on(t.workspaceId, t.boardId, t.id),
+    check("imports_file_name_length", sql`char_length(${t.fileName}) between 1 and 255`),
+  ],
+).enableRLS();
+
 export const tasks = pgTable(
   "tasks",
   {
@@ -249,7 +273,7 @@ export const tasks = pgTable(
     workspaceId: workspaceId(),
     boardId: uuid("board_id").notNull(),
     columnId: uuid("column_id").notNull(),
-    /** Assigned by a trigger; any value given on insert is replaced. */
+    /** Assigned by a trigger. Only an imported task may ask for a number. */
     number: integer("number").notNull().default(0),
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
@@ -264,7 +288,11 @@ export const tasks = pgTable(
     createdBy: uuid("created_by")
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
+    /** Set by a trigger, except on imported tasks, which keep their original date. */
     createdAt: createdAt(),
+    importId: uuid("import_id"),
+    /** The key it had where it came from, such as WEB-42. Stops a repeated import from duplicating it. */
+    sourceId: text("source_id"),
   },
   (t) => [
     foreignKey({
@@ -277,6 +305,14 @@ export const tasks = pgTable(
       columns: [t.workspaceId, t.boardId, t.columnId],
       foreignColumns: [columns.workspaceId, columns.boardId, columns.id],
     }),
+    foreignKey({
+      name: "tasks_import_fk",
+      columns: [t.workspaceId, t.boardId, t.importId],
+      foreignColumns: [imports.workspaceId, imports.boardId, imports.id],
+    }).onDelete("cascade"),
+    unique("tasks_source_unique").on(t.workspaceId, t.boardId, t.sourceId),
+    index("tasks_import_idx").on(t.workspaceId, t.importId),
+    check("tasks_import_source", sql`(${t.importId} is null) = (${t.sourceId} is null)`),
     unique("tasks_workspace_id_id_key").on(t.workspaceId, t.id),
     unique("tasks_number_unique").on(t.workspaceId, t.boardId, t.number),
     uniqueIndex("tasks_position_unique")
@@ -333,10 +369,9 @@ export const comments = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     workspaceId: workspaceId(),
     taskId: uuid("task_id").notNull(),
-    authorId: uuid("author_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "restrict" }),
-    /** Set by a trigger. Still names the author after they leave the workspace. */
+    /** Null for an imported comment, which no one here wrote. */
+    authorId: uuid("author_id").references(() => users.id, { onDelete: "restrict" }),
+    /** Set by a trigger, or by the import. Still names the author after they leave the workspace. */
     authorName: text("author_name").notNull().default(""),
     body: text("body").notNull(),
     createdAt: createdAt(),

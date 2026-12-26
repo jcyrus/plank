@@ -41,7 +41,8 @@ export const deleteCommentInput = z.object({ commentId: z.uuid() });
 
 export interface Comment {
   id: string;
-  authorId: string;
+  /** Null for an imported comment. */
+  authorId: string | null;
   author: string;
   body: string;
   createdAt: Date;

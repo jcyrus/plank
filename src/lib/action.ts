@@ -2,6 +2,7 @@ import "server-only";
 import { notFound, unstable_rethrow } from "next/navigation";
 import type { z } from "zod";
 import { UserError } from "@/services/errors";
+import type { StartedImport } from "@/services/imports";
 import { WorkspaceNotFoundError } from "./db/tenant";
 
 export interface ActionState {
@@ -13,6 +14,9 @@ export interface ActionState {
   conflict?: boolean;
   /** Where the browser should send the file. */
   upload?: { id: string; url: string };
+  started?: StartedImport;
+  /** How many tasks this batch added. */
+  imported?: number;
 }
 
 /** Validates input and turns failures into messages people can act on. */
