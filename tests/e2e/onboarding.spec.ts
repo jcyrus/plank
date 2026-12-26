@@ -59,10 +59,10 @@ test("an operator creates a workspace, and a client joins, works within their ro
   await shot(guest, "invite-mobile-dark");
   await guest.getByRole("link", { name: "Sign in to accept" }).click();
   await expect(guest.getByLabel("Email")).toHaveValue(client);
-  expect(guest.url()).not.toContain(encodeURIComponent(client));
+  await expect(guest).not.toHaveURL(/email=/);
   await guest.getByRole("button", { name: "Email me a code" }).click();
   await guest.goto(/(http\S+\/login#\S+)/.exec(await email(client, /sign-in code/))![1]!);
-  expect(guest.url()).not.toContain("code=");
+  await expect(guest).not.toHaveURL(/code=/);
   await guest.getByRole("button", { name: "Sign in" }).click();
   await guest.getByLabel("Your name").fill("Cleo Client");
   await guest.getByRole("button", { name: "Save name" }).click();
