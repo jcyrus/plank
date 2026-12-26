@@ -2,8 +2,8 @@
 
 Private Kanban boards for client work. One instance, one isolated workspace per client, no per-seat fees.
 
-Plank is in development. Workspaces, members, roles, boards, tasks and comments work today.
-File attachments, search, notifications and Jira and Plane imports come next. [PLAN.md](PLAN.md) has the full scope.
+Plank is in development. Workspaces, members, roles, boards, tasks, comments, file attachments,
+search and notifications work today. Jira and Plane imports come next. [PLAN.md](PLAN.md) has the full scope.
 
 ## Run it locally
 
@@ -25,7 +25,7 @@ Open http://localhost:3000 and sign in with that address. Local email arrives at
 | | Admin | Member | Viewer |
 |---|:-:|:-:|:-:|
 | Read the workspace | ✓ | ✓ | ✓ |
-| Create, edit, move and archive tasks; comment | ✓ | ✓ | |
+| Create, edit, move and archive tasks; comment; attach files | ✓ | ✓ | |
 | Manage boards, columns and labels; delete tasks | ✓ | | |
 | Manage people, invitations and settings | ✓ | | |
 
@@ -36,24 +36,45 @@ do not belong to.
 
 You need PostgreSQL 17 and an SMTP provider. [.env.example](.env.example) documents every variable.
 
-- `DATABASE_URL` must use the role `plank_app`, and `AUTH_DATABASE_URL` the role `plank_auth`. Choose a long
-  password for each, using URL-safe characters. The migration creates both roles.
+- `DATABASE_URL` must use the role `plank_app`, `AUTH_DATABASE_URL` the role `plank_auth` and
+  `WORKER_DATABASE_URL` the role `plank_worker`. Choose a long password for each, using URL-safe characters.
+  The migration creates all three roles.
 - `MIGRATION_DATABASE_URL` is the database owner. Give it only to the migration and bootstrap commands,
-  never to the running app. Migrations set both role passwords in SQL, so keep `log_statement` at its default
+  never to the running app. Migrations set the role passwords in SQL, so keep `log_statement` at its default
   of `none` if you run your own server.
 - For Google sign-in, authorise the redirect URI `{APP_URL}/api/auth/callback/google`.
 
 Run `pnpm db:migrate` before each new version goes live.
 
+### File attachments
+
+Attachments need a **private** S3-compatible bucket, such as Cloudflare R2. Set the four `S3_` variables, with
+credentials that can read, write and delete objects in that bucket only. Leave them empty to turn attachments off.
+
+Browsers upload straight to the bucket, so it needs a CORS rule. On R2, with your own `APP_URL`:
+
+```json
+[{ "AllowedOrigins": ["https://plank.example.com"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600 }]
+```
+
+### Daily maintenance
+
+`POST /api/maintenance` clears abandoned uploads and retries unsent email and file deletions. Set `CRON_SECRET`
+to turn it on. Vercel then calls it daily, as [vercel.json](vercel.json) describes. Elsewhere, call it from cron:
+
+```sh
+curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://plank.example.com/api/maintenance
+```
+
 ### Vercel and Neon
 
 1. Create a Neon project with PostgreSQL 17.
 2. Use the owner's direct connection string as `MIGRATION_DATABASE_URL` on your own machine.
-3. Write the other two URLs with the pooled host (`-pooler`) and the role names above.
+3. Write the other three URLs with the pooled host (`-pooler`) and the role names above.
 4. Run `pnpm db:migrate`, then `pnpm plank:bootstrap --email you@example.com`.
 5. Set every variable except `MIGRATION_DATABASE_URL` in Vercel and deploy.
 
-Create `plank_app` and `plank_auth` through the migration, not the Neon console. Console roles can bypass
+Create the three `plank_` roles through the migration, not the Neon console. Console roles can bypass
 row-level security, and Plank refuses to start with them.
 
 Point preview deployments at a separate Neon branch, never at production data, and set `APP_URL` to the address
@@ -70,7 +91,7 @@ docker run --rm --env-file migrate.env plank-tools pnpm plank:bootstrap --email 
 docker run -d --env-file app.env -p 127.0.0.1:3000:3000 plank
 ```
 
-`migrate.env` holds the three database URLs. `app.env` holds everything except `MIGRATION_DATABASE_URL`.
+`migrate.env` holds the four database URLs. `app.env` holds everything except `MIGRATION_DATABASE_URL`.
 Docker does not strip quotes in these files, so write values without them.
 
 Put a TLS-terminating proxy in front. It must overwrite `X-Forwarded-For` with the client's address, or set
@@ -87,6 +108,8 @@ To restore, run `pnpm db:migrate` against a new, empty database so the roles exi
 ```sh
 pg_restore --clean --if-exists --no-owner --dbname="$MIGRATION_DATABASE_URL" plank.dump
 ```
+
+The dump does not contain attached files. Back up the bucket separately.
 
 ## How isolation works
 

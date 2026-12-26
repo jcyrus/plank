@@ -1,6 +1,7 @@
 # Plank: implementation plan
 
-**Status:** approved by Cyrus on 2026-12-26. Slices 1 and 2 are built; Slice 3 waits for approval of Slice 2.
+**Status:** approved by Cyrus on 2026-12-26. Slices 1 and 2 are done. Slice 3 is built except the importers, which wait
+for the sample exports.
 **Date:** 2026-12-26
 
 Plank is a lean, open-source Kanban app that replaces Plane and Jira for agency clients: private
@@ -47,7 +48,7 @@ activity history, live multi-user sync, public boards and billing. Boards refres
 | `plank_owner` | Migrations only | Owns tables; never in the web app's environment |
 | `plank_app` | All product requests | Non-owner, `NOBYPASSRLS`, limited by RLS |
 | `plank_auth` | Auth library only | Auth tables only |
-| `plank_worker` | Maintenance endpoint (Slice 3) | Only the attachment, deletion and notification rows it needs |
+| `plank_worker` | Notification email, file deletion, maintenance endpoint | No tables; five functions that claim and finish queued work |
 
 ### Request context
 
@@ -183,7 +184,8 @@ one Jira CSV and one Plane JSON export before importer work starts.** The rest o
 
 ### Quick search
 - `Cmd+K` / `Ctrl+K` finds tasks by key or title, plus boards and common actions, in the active workspace.
-- Uses a Postgres trigram index; no separate search service.
+- Plain Postgres matching; no separate search service. (Changed from a trigram index: Postgres will not use one
+  under row-level security. Matching 10,000 tasks directly took about 9 ms.)
 
 ### Notifications
 - In-app inbox for assignments and mentions, visible only to the recipient.
