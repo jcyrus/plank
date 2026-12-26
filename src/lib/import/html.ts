@@ -22,13 +22,13 @@ const attribute = (tag: string, name: string): string => new RegExp(`\\b${name}=
 export function toMarkdown(html: string, nameOf: (userId: string) => string | undefined): { text: string; images: number } {
   let images = 0;
   const plain = html
-    .replace(/<image-component\b[^>]*>(?:\s*<\/image-component>)?|<img\b[^>]*>/g, (tag) => {
+    .replace(/<image-component\b[^<>]*>(?:\s*<\/image-component>)?|<img\b[^<>]*>/g, (tag) => {
       // Uploaded images are only an ID that needs a Plane login. Linked ones have an address and are kept.
       if (/^https?:\/\//.test(attribute(tag, "src"))) return `<img src="${attribute(tag, "src")}" alt="Image">`;
       images++;
       return "<p><em>Image not imported</em></p>";
     })
-    .replace(/<mention-component\b[^>]*>(?:\s*<\/mention-component>)?/g, (tag) => {
+    .replace(/<mention-component\b[^<>]*>(?:\s*<\/mention-component>)?/g, (tag) => {
       const name = nameOf(attribute(tag, "entity_identifier"));
       return name ? `@${name.replace(/[&<>]/g, "")}` : "@someone";
     });

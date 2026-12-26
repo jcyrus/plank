@@ -31,7 +31,9 @@ Approving this plan approves these choices, which the interview did not settle:
 3. **Only instance operators create workspaces.** Operators get no automatic access to workspaces they
    do not belong to.
 4. **One assignee per task.**
-5. **Imports bring over text, not files.** Source attachment URLs are kept as links in the task.
+5. **Imports bring over text, not files.** Web links on a task are kept. Uploaded files and images are
+   left out, because their Plane addresses need a Plane login. (Changed from keeping
+   attachment URLs as links.)
 6. **Email uses SMTP**, so self-hosters can use any provider. Our instance can use Resend's SMTP endpoint.
 
 ### Out of scope

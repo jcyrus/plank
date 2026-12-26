@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { z } from "zod";
 import type { WorkspaceContext } from "@/lib/db/tenant";
@@ -34,7 +34,7 @@ export const importTasksInput = z.object({
   tasks: z
     .array(
       z.object({
-        key: z.string().min(1).max(100),
+        key: z.string().transform(clean).pipe(z.string().min(1).max(100)),
         title: short(500).transform((title) => title || "Untitled"),
         description: short(100_000),
         columnId: z.uuid(),
@@ -83,7 +83,13 @@ export function listImports({ db, workspace }: WorkspaceContext): Promise<PastIm
     .from(imports)
     .innerJoin(boards, and(eq(boards.workspaceId, imports.workspaceId), eq(boards.id, imports.boardId)))
     .leftJoin(users, eq(users.id, imports.createdBy))
-    .where(eq(imports.workspaceId, workspace.id))
+    .where(
+      and(
+        eq(imports.workspaceId, workspace.id),
+        // Leaves out repeats that found nothing new to add.
+        sql`exists (select 1 from tasks t where t.workspace_id = ${imports.workspaceId} and t.import_id = ${imports.id})`,
+      ),
+    )
     .orderBy(desc(imports.createdAt));
 }
 
@@ -174,19 +180,26 @@ export async function startImport(ctx: WorkspaceContext, input: z.infer<typeof s
   return { id: run!.id, boardKey: board.key, columns: columnIds, labels: labelIds };
 }
 
-/** Adds one batch. Tasks already on the board from an earlier attempt are skipped, so retrying is safe. */
+/**
+ * Adds one batch and returns how many tasks this import has added so far. Tasks already on the board are
+ * skipped, so retrying is safe even when the first attempt succeeded and only its answer was lost.
+ */
 export async function importTasks(ctx: WorkspaceContext, input: z.infer<typeof importTasksInput>): Promise<number> {
   requireAdmin(ctx);
   const { db } = ctx;
   const workspaceId = ctx.workspace.id;
-  const [run] = await db
-    .select({ boardId: imports.boardId, boardKey: boards.key })
-    .from(imports)
-    .innerJoin(boards, and(eq(boards.workspaceId, imports.workspaceId), eq(boards.id, imports.boardId)))
-    .where(and(eq(imports.workspaceId, workspaceId), eq(imports.id, input.importId)));
-  if (!run) throw new UserError("This import was undone, or its board was deleted.");
+  const find = () =>
+    db
+      .select({ boardId: imports.boardId, boardKey: boards.key })
+      .from(imports)
+      .innerJoin(boards, and(eq(boards.workspaceId, imports.workspaceId), eq(boards.id, imports.boardId)))
+      .where(and(eq(imports.workspaceId, workspaceId), eq(imports.id, input.importId)));
+  const [found] = await find();
+  if (found) await takeTurns(db, found.boardId);
+  // Read again: it may have been undone while waiting.
+  const [run] = await find();
+  if (!run) throw new UserError("This import was undone, or its board was deleted. Choose the file again to start over.");
   const { boardId } = run;
-  await takeTurns(db, boardId);
 
   const onBoard = and(eq(tasks.workspaceId, workspaceId), eq(tasks.boardId, boardId));
   const keys = input.tasks.map(({ key }) => key);
@@ -194,12 +207,14 @@ export async function importTasks(ctx: WorkspaceContext, input: z.infer<typeof i
     (await db.select({ key: tasks.sourceId }).from(tasks).where(and(onBoard, inArray(tasks.sourceId, keys)))).map(({ key }) => key),
   );
   const incoming = input.tasks.filter(({ key }) => !seen.has(key) && seen.add(key));
-  if (!incoming.length) return 0;
+  const total = async () =>
+    (await db.select({ total: count() }).from(tasks).where(and(onBoard, eq(tasks.importId, input.importId))))[0]!.total;
+  if (!incoming.length) return total();
 
   // WEB-42 stays WEB-42 when the board has the same key and the number is free.
   const originalNumber = (key: string) => {
     const digits = key.startsWith(`${run.boardKey}-`) ? key.slice(run.boardKey.length + 1) : "";
-    return /^[1-9]\d{0,6}$/.test(digits) ? Number(digits) : 0;
+    return /^[1-9]\d{0,6}$/.test(digits) && Number(digits) <= 1_000_000 ? Number(digits) : 0;
   };
   const numbers = incoming.map(({ key }) => originalNumber(key)).filter(Boolean);
   const taken = new Set(
@@ -262,7 +277,7 @@ export async function importTasks(ctx: WorkspaceContext, input: z.infer<typeof i
     );
     if (links.length) await db.insert(taskLabels).values(links);
   }
-  return incoming.length;
+  return total();
 }
 
 /** Deletes the import and every task it added, with their comments and files. */

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PRIORITIES, type Priority } from "@/lib/roles";
-import { type ImportBundle, ImportFileError, MAX_TASKS, type SourcePerson, type SourceTask } from "./bundle";
+import { fit, type ImportBundle, ImportFileError, MAX_TASKS, type SourcePerson, type SourceTask } from "./bundle";
 
 const text = z.string().nullish().transform((value) => value ?? "");
 const names = z.array(z.string()).nullish().transform((value) => value ?? []);
@@ -82,7 +82,7 @@ const listLinks = (all: { url: string; title: string }[]): string => {
   const usable = all.filter(({ url }) => /^https?:\/\//.test(url));
   if (!usable.length) return "";
   const label = (title: string) => title.replace(/[[\]\\]/g, "\\$&").replace(/\s+/g, " ");
-  return `**Links**\n\n${usable.map(({ url, title }) => `- [${label(title || url)}](${encodeURI(decodeSafe(url))})`).join("\n")}`;
+  return `**Links**\n\n${usable.map(({ url, title }) => `- [${label(title || url)}](${encodeURI(decodeSafe(url)).replaceAll("(", "%28").replaceAll(")", "%29")})`).join("\n")}`;
 };
 function decodeSafe(url: string): string {
   try {
@@ -92,6 +92,9 @@ function decodeSafe(url: string): string {
   }
 }
 const paragraphs = (...parts: string[]): string => parts.filter(Boolean).join("\n\n");
+
+/** Looks up a list by an ID from the file, which could be any text, even "__proto__". */
+const own = <T>(lists: Record<string, T[]>, id: string): T[] => (Object.hasOwn(lists, id) ? lists[id]! : []);
 
 /** Counts things that are left behind, and lists the ones that occurred. */
 function tally() {
@@ -185,7 +188,7 @@ async function fromApi(file: z.output<typeof apiFile>, onProgress?: (done: numbe
     tasks.push({
       key: `${file.project.identifier}-${issue.sequence_id}`,
       title: issue.name,
-      description: paragraphs(convert(issue.description_html), listLinks(file.links[issue.id] ?? [])),
+      description: paragraphs(convert(issue.description_html), listLinks(own(file.links, issue.id))),
       status: states.get(issue.state) ?? NO_STATUS,
       priority: priority(issue.priority),
       assignees: [...new Set(issue.assignees)],
@@ -194,7 +197,7 @@ async function fromApi(file: z.output<typeof apiFile>, onProgress?: (done: numbe
       createdAt: timestamp(issue.created_at),
       labels: issue.labels.flatMap((id) => labels.get(id) ?? []),
       modules: [],
-      comments: (file.comments[issue.id] ?? [])
+      comments: own(file.comments, issue.id)
         .map((comment) => ({
           author: people.get(comment.actor || comment.created_by)?.name ?? "",
           body: convert(comment.comment_html),
@@ -218,13 +221,14 @@ async function fromApi(file: z.output<typeof apiFile>, onProgress?: (done: numbe
     statuses: [...new Set([...(used.has(NO_STATUS) ? [NO_STATUS] : []), ...order.filter((name) => used.has(name))])],
     people: countPeople(tasks, (id) => people.get(id) ?? { name: `Former member ${id.slice(0, 4)}`, email: null }),
     tasks,
-    dropped: dropped.list(),
+    dropped: [...dropped.list(), "Attached files, cycles, modules and relations, which this file does not include"],
     warnings: [],
   };
 }
 
 /** Reads either Plane format. An export of several projects gives one bundle for each. */
 export async function readPlane(content: string, onProgress?: (done: number) => void): Promise<ImportBundle[]> {
+  if (!content.trim()) throw new ImportFileError("That file is empty. If it is still being exported, wait for that to finish.");
   let json: unknown;
   try {
     json = JSON.parse(content.replace(/^\uFEFF/, ""));
@@ -239,10 +243,10 @@ export async function readPlane(content: string, onProgress?: (done: number) => 
     const rows = z.array(exportedRow).safeParse(json);
     if (!rows.success) throw new ImportFileError("That JSON does not look like a Plane export.");
     const projects = Map.groupBy(rows.data, ({ project_identifier }) => project_identifier);
-    return [...projects.values()].map(fromExport);
+    return [...projects.values()].map(fromExport).map(fit);
   }
   const file = apiFile.safeParse(json);
   if (!file.success) throw new ImportFileError("That JSON does not look like a Plane export.");
   if (!file.data.issues.length) throw new ImportFileError("That export has no tasks in it.");
-  return [await fromApi(file.data, onProgress)];
+  return [fit(await fromApi(file.data, onProgress))];
 }

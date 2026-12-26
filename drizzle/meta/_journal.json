@@ -71,6 +71,13 @@
       "when": 1798298154636,
       "tag": "0009_imports_access",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798299536382,
+      "tag": "0010_import_number_limit",
+      "breakpoints": true
     }
   ]
 }

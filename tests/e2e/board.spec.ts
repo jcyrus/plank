@@ -498,13 +498,14 @@ test("an admin imports a Plane project, matches its people, and can undo it", as
   await expect(admin.getByLabel("Import into").locator("option:checked")).toHaveText("Harbor Shop (SHOP)");
   await admin.getByLabel("Column for Client check").selectOption({ label: "Backlog" });
   await admin.getByRole("button", { name: "Import 3 tasks" }).click();
-  await expect(admin.getByText("3 tasks skipped, because an earlier import already added them")).toBeVisible();
+  await expect(admin.getByText("3 tasks skipped, already on this board.")).toBeVisible();
 
-  await admin.getByRole("button", { name: /^Undo import/ }).last().click();
+  await admin.goto(`/w/${slug}/import`);
+  await admin.getByRole("button", { name: /^Undo import/ }).click();
   await expect(admin.getByText(/^This deletes 3 tasks for good/)).toBeVisible();
   await admin.getByRole("button", { name: "Delete imported tasks" }).click();
   await expect(admin.getByText(/^This deletes/)).toHaveCount(0);
-  await expect(admin.getByRole("button", { name: /^Undo import/ })).toHaveCount(1);
+  await expect(admin.getByRole("button", { name: /^Undo import/ })).toHaveCount(0);
   await admin.goto(`/w/${slug}/b/SHOP`);
   await expect(admin.locator("[data-task]")).toHaveCount(0);
   await admin.goto(`/w/${slug}/b/SHOP/settings`);
@@ -516,15 +517,38 @@ test("an admin imports a Plane project, matches its people, and can undo it", as
 test("an import interrupted part-way continues where it stopped", async () => {
   await admin.goto(`/w/${slug}/import`);
   await admin.getByLabel("Plane export file").setInputFiles("tests/fixtures/plane-export.json");
+  // A refused start leaves everything editable.
+  await admin.getByLabel("Key", { exact: true }).fill("WEB");
+  await admin.getByRole("button", { name: "Import 3 tasks" }).click();
+  await expect(admin.getByText("Another board in this workspace uses that key.")).toBeVisible();
+  await admin.getByLabel("Key", { exact: true }).fill("SHOP");
+
+  // The tasks are saved, but the answer never arrives.
   let requests = 0;
-  // The board is prepared, then the connection drops.
-  await admin.route("**/import", (route) =>
-    route.request().method() === "POST" && ++requests === 2 ? route.abort() : route.continue(),
-  );
+  await admin.route("**/import", async (route) => {
+    if (route.request().method() !== "POST" || ++requests !== 2) return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
   await admin.getByRole("button", { name: "Import 3 tasks" }).click();
   await expect(admin.getByText("Plank could not be reached.")).toBeVisible();
+  await expect(admin.getByLabel("Key", { exact: true })).toBeDisabled();
+
+  // While it runs, leaving asks first.
+  let release = () => {};
+  await admin.unroute("**/import");
+  await admin.route("**/import", async (route) => {
+    if (route.request().method() === "POST") await new Promise<void>((resolve) => (release = resolve));
+    await route.continue();
+  });
   await admin.getByRole("button", { name: "Continue import" }).click();
-  await expect(admin.getByRole("heading", { name: "Imported 3 tasks" })).toBeVisible();
+  await expect(admin.getByRole("button", { name: "Importing" })).toBeVisible();
+  admin.once("dialog", (dialog) => void dialog.dismiss());
+  await admin.getByRole("link", { name: "Members" }).click();
+  await expect(admin).toHaveURL(/\/import$/);
+  release();
+  await expect(admin.getByRole("heading", { name: "Imported 3 tasks" })).toBeFocused();
+  await expect(admin.getByText(/skipped/)).toHaveCount(0);
   await admin.unroute("**/import");
   await admin.goto(`/w/${slug}/b/SHOP/settings`);
   await admin.getByLabel("Type SHOP to confirm").fill("SHOP");

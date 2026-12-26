@@ -82,7 +82,7 @@ describe("importing", () => {
         title: "First\0", description: "Hello\0", priority: "high", assigneeId: ids.member, dueDate: "2026-02-03", labelIds: [started.labels.Bug!],
         comments: [{ author: "Pat Partner", body: "Old words", createdAt: "2025-02-03T00:00:00.000Z" }, { author: "", body: "Unsigned", createdAt: null }, { author: "x", body: " ", createdAt: null }],
       }),
-      task("SHOP-2", started.columns.Todo!, { title: "" }),
+      task("SHOP-2\0", started.columns.Todo!, { title: "" }),
       task("SHOP-3", started.columns.Done!, { archived: true }),
     ]);
     expect(added).toBe(3);
@@ -112,7 +112,7 @@ describe("importing", () => {
   it("can repeat a batch or a whole file without duplicates, even at the same time", async () => {
     const first = await start("admin");
     const batch = [task("SHOP-1", first.columns.Todo!), task("SHOP-2", first.columns.Todo!), task("SHOP-2", first.columns.Todo!)];
-    expect((await Promise.all([1, 2, 3].map(() => send("admin", first.id, batch)))).sort()).toEqual([0, 0, 2]);
+    expect((await Promise.all([1, 2, 3].map(() => send("admin", first.id, batch)))).sort()).toEqual([2, 2, 2]);
     const again = await start("admin", {
       board: { id: await boardId("SHOP") },
       statuses: [{ name: "Todo", column: { id: first.columns.Todo! } }, { name: "Done", column: { name: "done" } }],
@@ -122,17 +122,30 @@ describe("importing", () => {
     expect(again.labels).toEqual(first.labels);
     expect(await send("admin", again.id, [...batch, task("SHOP-3", first.columns.Todo!)])).toBe(1);
     expect(await run("admin", async (ctx) => (await listCards(ctx, await boardId("SHOP"))).length)).toBe(3);
+    // A repeat that adds nothing is not worth listing.
+    const third = await start("admin", { board: { id: await boardId("SHOP") } });
+    expect(await send("admin", third.id, batch)).toBe(0);
+    expect((await run("admin", listImports)).map(({ tasks }) => tasks).sort()).toEqual([1, 2]);
   });
 
   it("numbers tasks normally when the original number is taken or belongs to another key", async () => {
     const started = await start("admin");
     const todo = started.columns.Todo!;
     await run("member", (ctx) => createTask(ctx, { columnId: todo, title: "Mine" }));
-    await send("admin", started.id, [task("SHOP-1", todo), task("OPS-40", todo), task("SHOP-3", todo), task("SHOP-99999999999", todo)]);
+    await send("admin", started.id, [task("SHOP-1", todo), task("OPS-40", todo), task("SHOP-3", todo), task("SHOP-9999999", todo)]);
     const cards = await run("admin", async (ctx) => listCards(ctx, await boardId("SHOP")));
     expect(Object.fromEntries(cards.map(({ title, number }) => [title, number]))).toEqual({
-      Mine: 1, "Task SHOP-3": 3, "Task SHOP-1": 4, "Task OPS-40": 5, "Task SHOP-99999999999": 6,
+      Mine: 1, "Task SHOP-3": 3, "Task SHOP-1": 4, "Task OPS-40": 5, "Task SHOP-9999999": 6,
     });
+    // Nor can a direct insert use up the counter.
+    const { rows } = await raw("admin", ws.alpha, async (c) =>
+      c.query(
+        `insert into tasks (workspace_id, board_id, column_id, title, position, created_by, number, import_id, source_id)
+         values ($1, $2, $3, 'x', 'zz', $4, 2147483646, $5, 'x') returning number`,
+        [ws.alpha, await boardId("SHOP"), todo, ids.admin, started.id],
+      ),
+    );
+    expect(rows).toEqual([{ number: 7 }]);
   });
 
   it("leaves a task unassigned if the person has since left", async () => {
@@ -153,6 +166,22 @@ describe("importing", () => {
 });
 
 describe("undoing", () => {
+  it("wins cleanly over a batch that was waiting", async () => {
+    const started = await start("admin");
+    const id = await boardId("SHOP");
+    const c = await owner.connect();
+    try {
+      await c.query("begin");
+      await c.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [id]);
+      const batch = send("admin", started.id, [task("SHOP-1", started.columns.Todo!)]).catch((error: unknown) => error);
+      await expect.poll(async () => (await owner.query("select 1 from pg_locks where locktype = 'advisory' and not granted")).rowCount).toBe(1);
+      await c.query("delete from imports");
+      await c.query("commit");
+      expect(await batch).toMatchObject({ message: expect.stringContaining("undone") as string });
+    } finally {
+      c.release();
+    }
+  });
   it("deletes only that import's tasks, with everything attached to them", async () => {
     const started = await start("admin");
     const todo = started.columns.Todo!;
@@ -193,14 +222,15 @@ describe("isolation and roles", () => {
   it("never crosses workspaces", async () => {
     const mine = await start("admin");
     const theirs = await start("other");
-    expect(await run("other", listImports)).toHaveLength(1);
     await expect(send("other", mine.id, [task("SHOP-1", theirs.columns.Todo!)])).rejects.toThrow("undone");
     await expect(run("other", (ctx) => undoImport(ctx, { importId: mine.id }))).rejects.toThrow("already been undone");
     await expect(start("other", { board: { id: await boardId("SHOP") } })).rejects.toThrow("no longer exists");
     await expect(send("other", theirs.id, [task("SHOP-1", mine.columns.Todo!)])).rejects.toMatchObject({ constraint: "tasks_column_fk" });
     // Labels from elsewhere are ignored.
+    await send("admin", mine.id, [task("SHOP-1", mine.columns.Todo!)]);
     await send("other", theirs.id, [task("SHOP-2", theirs.columns.Todo!, { labelIds: [mine.labels.Bug!] })]);
     expect((await owner.query("select 1 from task_labels")).rowCount).toBe(0);
+    expect((await run("other", listImports)).map(({ id }) => id)).toEqual([theirs.id]);
     for (const context of [ws.alpha, ws.bravo]) {
       expect((await raw("other", context, (c) => c.query("select 1 from imports where workspace_id = $1", [ws.alpha]))).rowCount).toBe(0);
       expect((await raw("other", context, (c) => c.query("delete from imports where workspace_id = $1", [ws.alpha]))).rowCount).toBe(0);

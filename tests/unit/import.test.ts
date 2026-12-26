@@ -38,7 +38,7 @@ describe("Plane's own export", () => {
     expect(bundle!.tasks[0]).toEqual({
       key: "SHOP-1", title: "Set up checkout", status: "Done", priority: "high", assignees: ["Olive Operator", "Pat Partner"],
       dueDate: "2026-01-20", archived: false, createdAt: "2026-01-02T03:04:05.678Z", labels: ["Bug"], modules: ["Payments"],
-      description: "**Links**\n\n- [Spec \\[final\\]](https://example.com/spec%20(v2))",
+      description: "**Links**\n\n- [Spec \\[final\\]](https://example.com/spec%20%28v2%29)",
       comments: [{ author: "Pat Partner", body: "Looks ready", createdAt: "2026-01-19T09:30:00.000Z" }],
     });
     expect(bundle!.dropped).toEqual([
@@ -67,11 +67,40 @@ describe("the API export", () => {
     expect(second!.description).toBe("Hi\n\n**Links**\n\n- [https://example.com/a](https://example.com/a)");
     expect(second!.comments.map(({ author, body }) => [author, body])).toEqual([["", "Sooner"], ["Pat Partner", "Later"]]);
     expect(first).toMatchObject({ description: "", priority: "none", archived: true, createdAt: null });
-    expect(bundle!.dropped).toEqual(["Drafts: 1"]);
+    expect(bundle!.dropped).toEqual(["Drafts: 1", "Attached files, cycles, modules and relations, which this file does not include"]);
+  });
+});
+
+describe("awkward files", () => {
+  const issue = (more: object) => ({ id: "x", sequence_id: 9, name: "T", state: "s1", ...more });
+  const read = async (issues: object[], more: object = {}) => (await readPlane(JSON.stringify({ ...api, issues, ...more })))[0]!;
+  it("shortens what Plank cannot hold, and says so", async () => {
+    const long = { comment_html: `<p>${"c".repeat(20_001)}</p>`, actor: "u1" };
+    const bundle = await read(
+      [issue({ name: "n".repeat(501), description_html: `<p>${"d".repeat(120_000)}</p>` }), issue({ id: "again" })],
+      { comments: { x: Array.from({ length: 31 }, () => long) }, links: {} },
+    );
+    expect(bundle.tasks).toHaveLength(1);
+    expect(bundle.tasks[0]!.title).toHaveLength(500);
+    expect(bundle.tasks[0]!.description).toHaveLength(95_000);
+    expect(bundle.tasks[0]!.comments).toHaveLength(30);
+    expect(bundle.dropped).toEqual(expect.arrayContaining([
+      "Repeated tasks: 1", "Titles shortened: 1", "Descriptions shortened: 1", "Comments shortened: 31", "Comments over the limit: 1",
+    ]));
+  });
+  it("is not confused by names that mean something in JavaScript", async () => {
+    const bundle = await read([issue({ id: "__proto__" }), issue({ id: "constructor", sequence_id: 10 })]);
+    expect(bundle.tasks.map(({ comments, description }) => [comments, description])).toEqual([[[], ""], [[], ""]]);
+  });
+  it.each(["<img", "<mention-component ", "<image-component "])("converts a flood of unclosed %s quickly", (tag) => {
+    const start = performance.now();
+    md(tag.repeat(20_000).slice(0, 200_000));
+    expect(performance.now() - start).toBeLessThan(1500);
   });
 });
 
 it.each([
+  ["", "is empty"],
   ["not json", "not valid JSON"],
   ["[]", "no tasks"],
   ["null", "does not look like"],

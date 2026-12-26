@@ -87,7 +87,7 @@ export function Importer(props: Props) {
       <input
         ref={input}
         type="file"
-        accept=".json,.zip,application/json"
+        accept=".json,application/json"
         hidden
         aria-label="Plane export file"
         onChange={(event) => {
@@ -142,7 +142,8 @@ function Preview({
   const board = boards.find(({ id }) => id === target);
   const suggested = suggestPeople(bundle.people, members);
   const personFor = (id: string): string | null => {
-    const picked = people[id];
+    // Names come from the file, so one could match something built in, such as "constructor".
+    const picked = Object.hasOwn(people, id) ? people[id] : undefined;
     if (picked === undefined) return suggested[id] ?? null;
     return members.some((member) => member.id === picked) ? picked : null;
   };
@@ -154,7 +155,7 @@ function Preview({
 
   const columnFor = (status: string): string => {
     const options = board ? board.columns.map(({ id }) => id) : bundle.statuses.map((other) => NEW + other);
-    const picked = columns[status];
+    const picked = Object.hasOwn(columns, status) ? columns[status] : undefined;
     if (picked && (options.includes(picked) || picked === NEW + status)) return picked;
     const same = board?.columns.find((column) => column.name.toLowerCase() === status.toLowerCase());
     return same?.id ?? NEW + status;
@@ -164,11 +165,21 @@ function Preview({
   const running = progress?.running ?? false;
   const finished = progress && !running && progress.done === bundle.tasks.length;
 
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
+  const result = useRef<HTMLHeadingElement>(null);
+  // The form it replaces held the focus.
+  useEffect(() => result.current?.focus(), [finished]);
   useEffect(() => {
     if (!running) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", warn);
-    const stop = onLeave(() => window.confirm("The import is still running. Leave and stop it part-way?"));
+    const stop = onLeave(() => window.confirm("The import is still running. Leave and stop it part-way? To add the rest later, import the same file again."));
     return () => {
       window.removeEventListener("beforeunload", warn);
       stop();
@@ -228,16 +239,16 @@ function Preview({
         started.current = state.started;
         setBoardLink(`/w/${slug}/b/${state.started.boardKey}`);
       }
-      while (done < bundle.tasks.length) {
+      while (done < bundle.tasks.length && !gone.current) {
         const batch = nextBatch(done, started.current);
         const state = await importTasksAction(slug, { importId: started.current.id, tasks: batch });
         if (state.error) throw new ImportFileError(state.error);
         done += batch.length;
-        added += state.imported ?? 0;
+        added = state.imported ?? added;
         setProgress({ done, added, running: true });
       }
     } catch (caught) {
-      setError(caught instanceof ImportFileError ? caught.message : "Plank could not be reached. Check your connection.");
+      setError(caught instanceof ImportFileError ? caught.message : "Plank could not be reached. Check your connection, then continue. Nothing will be added twice.");
     }
     setProgress({ done, added, running: false });
   }
@@ -247,9 +258,11 @@ function Preview({
     return (
       <section className="grid justify-items-start gap-3" aria-label="Import result">
         <div role="status">
-          <h2>Imported {count(progress.added, "task")}</h2>
+          <h2 ref={result} tabIndex={-1} className="outline-none">
+            Imported {count(progress.added, "task")}
+          </h2>
         </div>
-        {skipped > 0 && <p>{count(skipped, "task")} skipped, because an earlier import already added them to this board.</p>}
+        {skipped > 0 && <p>{count(skipped, "task")} skipped, already on this board.</p>}
         <div className="flex gap-2">
           <Link href={boardLink!} className={buttonVariants()}>
             Open board
@@ -289,7 +302,7 @@ function Preview({
       </div>
 
       {/* Once the import has begun, changing these would split it across two sets of answers. */}
-      <fieldset disabled={Boolean(progress)} className="grid min-w-0 gap-8">
+      <fieldset disabled={running || Boolean(boardLink)} className="grid min-w-0 gap-8">
         <section className="grid gap-3" aria-labelledby="import-board">
           <h2 id="import-board">Board</h2>
           <NativeSelect aria-label="Import into" value={target} onChange={(event) => setTarget(event.target.value)}>
@@ -342,7 +355,7 @@ function Preview({
                   </span>
                   <NativeSelect
                     className="w-60 max-w-full"
-                    aria-label={`${person.name} in this workspace`}
+                    aria-label={`${person.name}${person.email ? ` (${person.email})` : ""} in this workspace`}
                     value={mapping[person.id] ?? NOBODY}
                     onChange={(event) => setPeople((all) => ({ ...all, [person.id]: event.target.value }))}
                   >
@@ -445,7 +458,7 @@ function Preview({
         )}
         {error && (
           <p role="alert" className="text-destructive">
-            {error} {progress && progress.done > 0 && "The tasks so far are saved. Continue to add the rest."}
+            {error}
           </p>
         )}
         <div className="flex gap-2">
