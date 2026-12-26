@@ -4,7 +4,10 @@ import remarkGfm from "remark-gfm";
 const components: Components = {
   // An unsafe address arrives here empty, which leaves plain text.
   a: ({ href, children }) =>
-    href ? (
+    href?.startsWith("#") ? (
+      // A footnote, which jumps within the panel.
+      <a href={href}>{children}</a>
+    ) : href ? (
       <a href={href} target="_blank" rel="noopener noreferrer nofollow">
         {children}
       </a>
@@ -20,11 +23,14 @@ const components: Components = {
     ) : null,
 };
 
-/** Rendered on the server. Raw HTML is dropped and unsafe link protocols are removed. */
-export function Markdown({ children }: { children: string }) {
+/**
+ * `id` keeps footnotes in one text apart from those in another on the same page.
+ * Rendered on the server. Raw HTML is dropped and unsafe link protocols are removed.
+ */
+export function Markdown({ id, children }: { id: string; children: string }) {
   return (
     <div className="markdown">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components} skipHtml>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components} remarkRehypeOptions={{ clobberPrefix: `${id}-` }} skipHtml>
         {children}
       </ReactMarkdown>
     </div>

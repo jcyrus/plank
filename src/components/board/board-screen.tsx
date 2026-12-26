@@ -30,6 +30,8 @@ interface Props {
   userId: string;
   canEdit: boolean;
   isAdmin: boolean;
+  /** The address names a task that is not on this board. */
+  taskMissing: boolean;
   /** The open task's panel, if any. */
   children: ReactNode;
 }
@@ -46,7 +48,7 @@ const SHORTCUTS = [
 
 const taskButton = (id: string) => document.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"]`);
 
-export function BoardScreen({ slug, board, columns, cards, labels, people, userId, canEdit, isAdmin, children }: Props) {
+export function BoardScreen({ slug, board, columns, cards, labels, people, userId, canEdit, isAdmin, taskMissing, children }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -119,7 +121,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
   );
 
   // Return focus to the task whose panel just closed.
-  const openKey = params.get("task");
+  const openKey = taskMissing ? null : params.get("task");
   const lastOpen = useRef<string | null>(null);
   useEffect(() => {
     if (openKey) {
@@ -260,6 +262,16 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
           )}
         </header>
         <ErrorBanner message={error} onDismiss={dismiss} />
+        {taskMissing && params.has("task") && (
+          <ErrorBanner
+            message="That task does not exist, or it has been deleted."
+            onDismiss={() => {
+              const next = new URLSearchParams(params);
+              next.delete("task");
+              setParams(next);
+            }}
+          />
+        )}
         {view === "board" ? (
           <Kanban
             columns={shownColumns}

@@ -26,9 +26,16 @@ export function positionFor(siblings: Positioned[], movedId: string | null, { ab
 }
 
 /**
- * Makes everyone placing items in the same list take turns until this transaction ends. Call it
- * before reading the siblings. A unique index on position backs it up.
+ * Makes everyone using the same key take turns until this transaction ends. Call it before reading
+ * what you are about to change.
+ *
+ * - A board's ID covers placing, moving and removing its tasks and columns. One key for the whole
+ *   board matters: a move and a column deletion touch several rows, and would otherwise deadlock.
+ * - A workspace's ID covers the order of its boards.
  */
-export async function lockPositions(db: Tx, listId: string): Promise<void> {
-  await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${listId}, 0))`);
+export async function takeTurns(db: Tx, key: string): Promise<void> {
+  await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
 }
+
+/** Held while putting labels on tasks and while deleting labels, which touch the same rows in opposite orders. */
+export const labelsKey = (workspaceId: string): string => `labels:${workspaceId}`;

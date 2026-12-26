@@ -9,7 +9,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ["tests/{unit,integration}/**/*.test.ts"],
+    include: ["tests/{unit,integration}/**/*.test.{ts,tsx}"],
     globalSetup: ["tests/integration/global-setup.ts"],
     // Integration files share one database.
     fileParallelism: false,

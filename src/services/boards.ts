@@ -5,7 +5,7 @@ import type { Tx, WorkspaceContext } from "@/lib/db/tenant";
 import { boards, columns, labels, memberships, taskLabels, tasks, users } from "@/lib/db/schema";
 import { type Accent, ACCENTS, type Priority } from "@/lib/roles";
 import { constraintOf, UserError } from "./errors";
-import { lockPositions, positionFor } from "./ordering";
+import { labelsKey, positionFor, takeTurns } from "./ordering";
 import { requireAdmin } from "./workspaces";
 
 const STARTING_COLUMNS = ["To do", "In progress", "Done"];
@@ -147,7 +147,7 @@ const siblingBoards = (db: Tx, workspaceId: string) =>
 export async function createBoard(ctx: WorkspaceContext, input: z.infer<typeof newBoardInput>): Promise<void> {
   requireAdmin(ctx);
   const workspaceId = ctx.workspace.id;
-  await lockPositions(ctx.db, workspaceId);
+  await takeTurns(ctx.db, workspaceId);
   const last = (await siblingBoards(ctx.db, workspaceId)).at(-1);
   const [board] = await ctx.db
     .insert(boards)
@@ -169,7 +169,7 @@ export async function renameBoard(ctx: WorkspaceContext, input: z.infer<typeof r
 
 export async function moveBoard(ctx: WorkspaceContext, input: z.infer<typeof moveBoardInput>): Promise<void> {
   requireAdmin(ctx);
-  await lockPositions(ctx.db, ctx.workspace.id);
+  await takeTurns(ctx.db, ctx.workspace.id);
   const siblings = await siblingBoards(ctx.db, ctx.workspace.id);
   const index = siblings.findIndex(({ id }) => id === input.boardId);
   const other = siblings[index + (input.direction === "up" ? -1 : 1)];
@@ -188,6 +188,7 @@ export async function deleteBoard(ctx: WorkspaceContext, input: z.infer<typeof d
   const [board] = await db.select({ key: boards.key }).from(boards).where(where);
   if (!board) throw new UserError("That board has already been deleted.");
   if (input.confirmation.trim().toUpperCase() !== board.key) throw new UserError(`Type ${board.key} to confirm.`);
+  await takeTurns(db, input.boardId);
   await db.delete(boards).where(where);
 }
 
@@ -200,7 +201,7 @@ const siblingColumns = (db: Tx, workspaceId: string, boardId: string) =>
     .where(and(eq(columns.workspaceId, workspaceId), eq(columns.boardId, boardId)))
     .orderBy(asc(columns.position));
 
-async function columnBoard({ db, workspace }: WorkspaceContext, columnId: string): Promise<string> {
+export async function columnBoard({ db, workspace }: WorkspaceContext, columnId: string): Promise<string> {
   const [column] = await db
     .select({ boardId: columns.boardId })
     .from(columns)
@@ -212,7 +213,7 @@ async function columnBoard({ db, workspace }: WorkspaceContext, columnId: string
 export async function createColumn(ctx: WorkspaceContext, input: z.infer<typeof newColumnInput>): Promise<void> {
   requireAdmin(ctx);
   const workspaceId = ctx.workspace.id;
-  await lockPositions(ctx.db, input.boardId);
+  await takeTurns(ctx.db, input.boardId);
   const last = (await siblingColumns(ctx.db, workspaceId, input.boardId)).at(-1);
   await ctx.db
     .insert(columns)
@@ -230,7 +231,7 @@ export async function renameColumn(ctx: WorkspaceContext, input: z.infer<typeof 
 export async function moveColumn(ctx: WorkspaceContext, input: z.infer<typeof moveColumnInput>): Promise<void> {
   requireAdmin(ctx);
   const boardId = await columnBoard(ctx, input.columnId);
-  await lockPositions(ctx.db, boardId);
+  await takeTurns(ctx.db, boardId);
   const position = positionFor(await siblingColumns(ctx.db, ctx.workspace.id, boardId), input.columnId, input);
   await ctx.db.update(columns).set({ position }).where(eq(columns.id, input.columnId));
 }
@@ -240,15 +241,9 @@ export async function deleteColumn(ctx: WorkspaceContext, input: z.infer<typeof 
   requireAdmin(ctx);
   const { db, workspace } = ctx;
   const boardId = await columnBoard(ctx, input.columnId);
-  // Before the row locks, matching the order in which a task move takes them; otherwise they could deadlock.
-  if (input.destinationId) await lockPositions(db, input.destinationId);
   // Keeps tasks from arriving in the doomed column, and two deletions from removing the last two columns.
-  const siblings = await db
-    .select({ id: columns.id })
-    .from(columns)
-    .where(and(eq(columns.workspaceId, workspace.id), eq(columns.boardId, boardId)))
-    .orderBy(asc(columns.id))
-    .for("update");
+  await takeTurns(db, boardId);
+  const siblings = await siblingColumns(db, workspace.id, boardId);
   if (siblings.length === 1) throw new UserError("A board needs at least one column.");
 
   const moving = await db
@@ -295,6 +290,7 @@ export async function editLabel(
 
 export async function deleteLabel(ctx: WorkspaceContext, input: z.infer<typeof deleteLabelInput>): Promise<void> {
   requireAdmin(ctx);
+  await takeTurns(ctx.db, labelsKey(ctx.workspace.id));
   await ctx.db.delete(labels).where(and(eq(labels.workspaceId, ctx.workspace.id), eq(labels.id, input.labelId)));
 }
 

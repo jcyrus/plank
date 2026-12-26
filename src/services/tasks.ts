@@ -4,8 +4,9 @@ import { z } from "zod";
 import type { WorkspaceContext } from "@/lib/db/tenant";
 import { boards, columns, comments, labels, taskLabels, tasks, users } from "@/lib/db/schema";
 import { PRIORITIES, type Priority } from "@/lib/roles";
+import { columnBoard } from "./boards";
 import { constraintOf, UserError } from "./errors";
-import { lockPositions, positionFor } from "./ordering";
+import { labelsKey, positionFor, takeTurns } from "./ordering";
 
 const title = z.string().trim().min(1, "Enter a title.").max(500, "Use 500 characters or fewer.");
 const commentBody = z.string().trim().min(1, "Write a comment first.").max(20_000, "Use 20,000 characters or fewer.");
@@ -135,7 +136,7 @@ export async function createTask(ctx: WorkspaceContext, input: z.infer<typeof ne
     .innerJoin(boards, eq(boards.id, columns.boardId))
     .where(and(eq(columns.workspaceId, workspaceId), eq(columns.id, input.columnId)));
   if (!column) throw new UserError("That column no longer exists. Refresh to see the current board.");
-  await lockPositions(ctx.db, input.columnId);
+  await takeTurns(ctx.db, column.boardId);
   const last = (await liveTasks(ctx, input.columnId)).at(-1);
   const [task] = await ctx.db
     .insert(tasks)
@@ -153,7 +154,7 @@ export async function createTask(ctx: WorkspaceContext, input: z.infer<typeof ne
 /** Changes one row, whatever the size of the column. */
 export async function moveTask(ctx: WorkspaceContext, input: z.infer<typeof moveTaskInput>): Promise<void> {
   requireEditor(ctx);
-  await lockPositions(ctx.db, input.columnId);
+  await takeTurns(ctx.db, await columnBoard(ctx, input.columnId));
   const position = positionFor(await liveTasks(ctx, input.columnId), input.taskId, input);
   await updateTask(ctx, input.taskId, { columnId: input.columnId, position });
 }
@@ -186,6 +187,7 @@ export async function editDescription(
 export async function setLabels(ctx: WorkspaceContext, input: z.infer<typeof setLabelsInput>): Promise<void> {
   requireEditor(ctx);
   const { db, workspace } = ctx;
+  await takeTurns(db, labelsKey(workspace.id));
   await db
     .delete(taskLabels)
     .where(and(eq(taskLabels.workspaceId, workspace.id), eq(taskLabels.taskId, input.taskId)));
@@ -210,9 +212,13 @@ export async function archiveTask(ctx: WorkspaceContext, input: z.infer<typeof t
 /** Returns the task to the end of its column. */
 export async function restoreTask(ctx: WorkspaceContext, input: z.infer<typeof taskInput>): Promise<void> {
   requireEditor(ctx);
-  const [task] = await ctx.db.select({ columnId: tasks.columnId }).from(tasks).where(thisTask(ctx, input.taskId));
+  const find = () =>
+    ctx.db.select({ boardId: tasks.boardId, columnId: tasks.columnId }).from(tasks).where(thisTask(ctx, input.taskId));
+  const [found] = await find();
+  if (found) await takeTurns(ctx.db, found.boardId);
+  // Read again: its column may have been deleted, and the task moved, while waiting.
+  const [task] = await find();
   if (!task) throw new UserError(GONE);
-  await lockPositions(ctx.db, task.columnId);
   const siblings = (await liveTasks(ctx, task.columnId)).filter(({ id }) => id !== input.taskId);
   const position = generateKeyBetween(siblings.at(-1)?.position ?? null, null);
   await updateTask(ctx, input.taskId, { archivedAt: null, position });

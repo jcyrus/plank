@@ -57,13 +57,13 @@ export default async function BoardPage({ params, searchParams }: Props) {
         {...shared}
         boardKey={board.key}
         task={task}
-        description={<Markdown>{task.description}</Markdown>}
-        comments={comments.map((comment) => ({ ...comment, rendered: <Markdown>{comment.body}</Markdown> }))}
+        description={<Markdown id="description">{task.description}</Markdown>}
+        comments={comments.map((comment) => ({ ...comment, rendered: <Markdown id={comment.id}>{comment.body}</Markdown> }))}
       />
     );
   }
   return (
-    <BoardScreen {...shared} board={board} cards={data.cards}>
+    <BoardScreen {...shared} board={board} cards={data.cards} taskMissing={taskKey !== undefined && !data.task}>
       {panel}
     </BoardScreen>
   );

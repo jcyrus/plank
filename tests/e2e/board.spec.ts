@@ -172,6 +172,18 @@ test("a refused move goes back and says why", async () => {
   await expect(member.getByText("Plank could not be reached, so nothing was saved.")).toBeVisible();
   await expect(cards(member, "To do")).toContainText(["Write copy"]);
   await expect(cards(member, "Client review")).toHaveCount(0);
+
+  // Typed text survives a refused save, and closing asks before discarding it.
+  await card(member, "Write copy").click();
+  const title = member.getByRole("dialog").getByLabel("Title");
+  await title.fill("Write better copy");
+  await title.press("Enter");
+  await expect(member.getByRole("dialog").getByText("Plank could not be reached")).toBeVisible();
+  await expect(title).toHaveValue("Write better copy");
+  member.once("dialog", (dialog) => void dialog.accept());
+  await member.keyboard.press("Escape");
+  await expect(member.getByRole("dialog")).toHaveCount(0);
+  await expect(card(member, "Write copy")).toBeVisible();
   await member.unroute(`**${board}*`);
 });
 
@@ -257,6 +269,29 @@ test("a conflicting description edit keeps both versions", async () => {
   await expect(editor(member)).toHaveValue("From the member");
   await member.getByRole("button", { name: "Replace theirs with mine" }).click();
   await expect(member.getByRole("dialog").locator("p", { hasText: "From the member" })).toBeVisible();
+});
+
+test("a link to a missing task says so and leaves the board working", async () => {
+  await member.goto(`${board}?task=WEB-999`);
+  await expect(member.getByText("That task does not exist, or it has been deleted.")).toBeVisible();
+  await member.locator("body").press("c");
+  await expect(member.getByLabel("Task title")).toBeVisible();
+  await member.getByRole("button", { name: "Dismiss" }).click();
+  await expect(member).toHaveURL(new RegExp(`${board}$`));
+});
+
+test("dragging works while a filter hides other tasks", async () => {
+  await member.goto(`${board}?assignee=none`);
+  await expect(card(member, "Fix the header")).toHaveCount(0);
+  await drag(member, card(member, "Write copy"), card(member, "Pick fonts"), 0.2);
+  await expect(cards(member, "In progress")).toContainText(["Write copy", "Pick fonts"]);
+  await saved(member);
+  await member.goto(board);
+  await expect(cards(member, "In progress")).toContainText(["Fix the header", "Write copy", "Pick fonts"]);
+  await card(member, "Write copy").focus();
+  await member.keyboard.press("[");
+  await expect(cards(member, "To do")).toContainText(["Write copy"]);
+  await saved(member);
 });
 
 test("filters and the list view share one address", async () => {

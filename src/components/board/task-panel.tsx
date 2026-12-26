@@ -2,7 +2,7 @@
 
 import { ChevronDownIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useOptimistic, useRef, useState } from "react";
+import { type ReactNode, useEffect, useOptimistic, useRef, useState } from "react";
 import {
   addCommentAction,
   archiveTaskAction,
@@ -71,6 +71,13 @@ export function TaskPanel(props: Props) {
     else drafts.current.delete(name);
   };
   const taskId = task.id;
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (drafts.current.size) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
 
   function close() {
     const query = new URLSearchParams(window.location.search);
@@ -81,8 +88,8 @@ export function TaskPanel(props: Props) {
   function requestClose() {
     if (!drafts.current.size || window.confirm("Discard your unsaved text?")) close();
   }
-  function edit(change: { title?: string; priority?: Priority; assigneeId?: string | null; dueDate?: string | null }) {
-    mutate(() => editTaskAction(slug, { taskId, ...change }), { optimistic: () => patch(change) });
+  function edit(change: { title?: string; priority?: Priority; assigneeId?: string | null; dueDate?: string | null }, onSuccess?: () => void) {
+    mutate(() => editTaskAction(slug, { taskId, ...change }), { optimistic: () => patch(change), onSuccess });
   }
 
   const attached = labels.filter(({ id }) => shown.labelIds.includes(id));
@@ -97,9 +104,8 @@ export function TaskPanel(props: Props) {
             <SheetTitle className="sr-only">{shown.title}</SheetTitle>
             {canEdit ? (
               <TitleEditor
-                key={task.title}
                 title={shown.title}
-                onSave={(title) => edit({ title })}
+                onSave={(title, onSaved) => edit({ title }, onSaved)}
                 onDraft={(dirty) => setDraft("title", dirty)}
               />
             ) : (
@@ -185,7 +191,7 @@ export function TaskPanel(props: Props) {
             <dt id="field-due">Due date</dt>
             <dd>
               {canEdit ? (
-                <DueDateEditor key={task.dueDate} value={shown.dueDate} onSave={(dueDate) => edit({ dueDate })} />
+                <DueDateEditor value={shown.dueDate} onSave={(dueDate) => edit({ dueDate })} />
               ) : (
                 (shown.dueDate && <DueDate card={shown} doneColumnId={columns.at(-1)?.id} />) || "None"
               )}
@@ -318,24 +324,29 @@ function TitleEditor({
   onDraft,
 }: {
   title: string;
-  onSave: (title: string) => void;
+  onSave: (title: string, onSaved: () => void) => void;
   onDraft: (dirty: boolean) => void;
 }) {
-  const [value, setValue] = useState(title);
-  const save = () => {
-    const next = value.replace(/\s+/g, " ").trim();
-    if (!next) setValue(title);
-    else if (next !== title) onSave(next);
+  // Null while untouched. Typed text stays until it is saved, even if the save fails or the page refreshes.
+  const [draft, setDraft] = useState<string | null>(null);
+  const finish = () => {
+    setDraft(null);
     onDraft(false);
+  };
+  const save = () => {
+    if (draft === null) return;
+    const next = draft.replace(/\s+/g, " ").trim();
+    if (!next || next === title) finish();
+    else onSave(next, finish);
   };
   return (
     <Textarea
       aria-label="Title"
       rows={1}
       maxLength={500}
-      value={value}
+      value={draft ?? title}
       onChange={(event) => {
-        setValue(event.target.value);
+        setDraft(event.target.value);
         onDraft(event.target.value !== title);
       }}
       onBlur={save}
@@ -350,7 +361,8 @@ function TitleEditor({
 }
 
 function DueDateEditor({ value, onSave }: { value: string | null; onSave: (value: string | null) => void }) {
-  const [draft, setDraft] = useState(value ?? "");
+  // Holds a half-typed date only. Once saved or refused, the stored date shows.
+  const [draft, setDraft] = useState<string | null>(null);
   return (
     <span className="flex items-center gap-1">
       <Input
@@ -359,14 +371,17 @@ function DueDateEditor({ value, onSave }: { value: string | null; onSave: (value
         className="h-7 w-40"
         min="2000-01-01"
         max="2999-12-31"
-        value={draft}
+        value={draft ?? value ?? ""}
         onChange={(event) => {
-          setDraft(event.target.value);
+          const next = event.target.value;
           // Typing a year passes through values such as 0002; wait for a plausible one.
-          if (event.target.value && event.target.validity.valid) onSave(event.target.value);
+          const complete = next !== "" && event.target.validity.valid;
+          setDraft(complete ? null : next);
+          if (complete) onSave(next);
         }}
         onBlur={() => {
-          if (!draft && value) onSave(null);
+          setDraft(null);
+          if (draft === "" && value) onSave(null);
         }}
       />
       {value && (

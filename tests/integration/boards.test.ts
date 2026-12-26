@@ -8,6 +8,7 @@ import {
   createLabel,
   deleteBoard,
   deleteColumn,
+  deleteLabel,
   findBoard,
   listBoards,
   listCards,
@@ -382,6 +383,34 @@ describe("removing columns and boards", () => {
     await run("member", (ctx) => restoreTask(ctx, { taskId: b!.id }));
     expect(await titles(cols[1]!)).toEqual(["c", "a", "b"]);
   });
+
+  it("never deadlocks when tasks move out of a column being deleted", async () => {
+    for (let round = 0; round < 10; round++) {
+      await run("admin", (ctx) => createColumn(ctx, { boardId: board, name: `Doomed ${round}` }));
+      const doomed = (await run("admin", (ctx) => listColumns(ctx, board))).at(-1)!.id;
+      const names = Array.from({ length: 6 }, (_, i) => `R${round} T${i}`);
+      const added = await add(...names);
+      for (const task of added) await move(task.id, doomed, null, null);
+      await Promise.all([
+        run("admin", (ctx) => deleteColumn(ctx, { columnId: doomed, destinationId: cols[1]! })),
+        ...added.map((task) => move(task.id, cols[2]!, null, null)),
+      ]);
+      expect((await cards()).filter(({ title }) => names.includes(title))).toHaveLength(6);
+    }
+  }, 30_000);
+
+  it("never deadlocks when a label is deleted while people apply it", async () => {
+    const tasks = await add("L0", "L1", "L2", "L3", "L4", "L5");
+    for (let round = 0; round < 10; round++) {
+      await run("admin", (ctx) => createLabel(ctx, { name: `Label ${round}`, color: "kelp" }));
+      const labelId = (await run("admin", listLabels)).find(({ name }) => name === `Label ${round}`)!.id;
+      const apply = () =>
+        tasks.map((task) => run("member", (ctx) => setLabels(ctx, { taskId: task.id, labelIds: [labelId] })));
+      await Promise.all(apply());
+      await Promise.all([...apply(), run("admin", (ctx) => deleteLabel(ctx, { labelId }))]);
+      expect((await cards()).flatMap((card) => card.labelIds)).toEqual([]);
+    }
+  }, 30_000);
 
   it("keeps at least one column, even if two are deleted at once", async () => {
     await run("admin", (ctx) => deleteColumn(ctx, { columnId: cols[2]!, destinationId: null }));

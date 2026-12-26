@@ -147,7 +147,7 @@ never trusted alone: policies look up the user's membership.
 4. Optimistic moves:
    - The client sends the moved item and its neighbours' IDs; the server computes the position.
    - A move updates one row.
-   - Moves within one list take turns on a database lock, so simultaneous moves cannot pick the same spot.
+   - Moves on one board take turns on a database lock, so simultaneous moves cannot pick the same spot.
      A unique index backs this up. (Changed from retrying during Slice 2: retries still failed under load.)
    - Failed moves roll back visibly with an error message.
 5. Task slide-over at a shareable URL: title, Markdown description, assignee, priority, due date, labels
