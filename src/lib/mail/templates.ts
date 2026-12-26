@@ -1,0 +1,46 @@
+export interface Message {
+  subject: string;
+  text: string;
+  html: string;
+}
+
+const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const escapeHtml = (value: string): string => value.replace(/[&<>"']/g, (char) => ESCAPES[char] ?? char);
+const singleLine = (value: string): string => value.replace(/\s+/g, " ").trim();
+
+function layout(body: string, action: { label: string; url: string }): string {
+  return `<!doctype html><html><body style="margin:0;padding:32px 16px;background:#eef2f4;font-family:Helvetica,Arial,sans-serif;color:#14222c">
+<div style="max-width:440px;margin:0 auto;padding:28px;background:#fff;border-radius:8px;font-size:15px;line-height:1.5">
+${body}
+<p style="margin:24px 0 0"><a href="${escapeHtml(action.url)}" style="display:inline-block;padding:10px 16px;border-radius:6px;background:#0d5470;color:#fff;text-decoration:none;font-weight:600">${escapeHtml(action.label)}</a></p>
+</div></body></html>`;
+}
+
+export function signInCodeEmail(input: { appUrl: string; email: string; code: string }): Message {
+  // In the fragment, so the code never reaches server logs, and mail scanners cannot use it up.
+  const url = `${input.appUrl}/login#${new URLSearchParams({ email: input.email, code: input.code })}`;
+  return {
+    subject: `${input.code} is your Plank sign-in code`,
+    text: `Your Plank sign-in code is ${input.code}\n\nIt works once, for 10 minutes. Or open:\n${url}\n\nIf you did not ask for this, ignore this email.`,
+    html: layout(
+      `<p style="margin:0">Your sign-in code:</p>
+<p style="margin:8px 0;font-size:30px;font-weight:700;letter-spacing:4px">${escapeHtml(input.code)}</p>
+<p style="margin:0;color:#566774">It works once, for 10 minutes. If you did not ask for this, ignore this email.</p>`,
+      { label: "Sign in to Plank", url },
+    ),
+  };
+}
+
+export function invitationEmail(input: { workspace: string; inviter: string; url: string }): Message {
+  const workspace = singleLine(input.workspace);
+  const inviter = singleLine(input.inviter);
+  return {
+    subject: `${inviter} invited you to ${workspace} on Plank`,
+    text: `${inviter} invited you to the ${workspace} workspace on Plank.\n\nAccept within 7 days:\n${input.url}`,
+    html: layout(
+      `<p style="margin:0">${escapeHtml(inviter)} invited you to the <strong>${escapeHtml(workspace)}</strong> workspace on Plank.</p>
+<p style="margin:8px 0 0;color:#566774">This invitation expires in 7 days.</p>`,
+      { label: "Accept invitation", url: input.url },
+    ),
+  };
+}

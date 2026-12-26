@@ -12,7 +12,7 @@ const eslintConfig = defineConfig([
   {
     // Product code reaches the database only through tenant.ts, which sets the RLS context.
     files: ["src/**/*.{ts,tsx}"],
-    ignores: ["src/lib/db/**", "src/lib/auth/server.ts"],
+    ignores: ["src/lib/db/**", "src/lib/auth/{server,options}.ts", "src/instrumentation.ts"],
     rules: {
       "no-restricted-imports": [
         "error",

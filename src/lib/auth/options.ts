@@ -1,0 +1,144 @@
+import type { BetterAuthOptions } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { emailOTP } from "better-auth/plugins";
+import { drizzle } from "drizzle-orm/node-postgres";
+import type { Pool } from "pg";
+import * as schema from "../db/schema";
+import { hashToken } from "../tokens";
+
+export interface AuthDeps {
+  pool: Pool;
+  appUrl: string;
+  secret: string;
+  google?: { clientId: string; clientSecret: string };
+  clientIpHeader?: string;
+  sendCode: (email: string, code: string) => Promise<void>;
+  runInBackground?: (task: Promise<unknown>) => void;
+}
+
+const FIFTEEN_MINUTES = 15 * 60;
+const CODES_PER_EMAIL = 5;
+
+/** The only endpoints Plank uses. Everything else the library ships is unreachable. */
+export const AUTH_PATHS = new Set([
+  "/email-otp/send-verification-otp",
+  "/sign-in/email-otp",
+  "/sign-in/social",
+  "/callback/google",
+  "/sign-out",
+]);
+
+const NO_TOKENS = {
+  accessToken: null,
+  refreshToken: null,
+  idToken: null,
+  accessTokenExpiresAt: null,
+  refreshTokenExpiresAt: null,
+};
+
+export function authOptions(deps: AuthDeps) {
+  const { pool } = deps;
+
+  async function registrationAllowed(email: string): Promise<boolean> {
+    const { rows } = await pool.query<{ allowed: boolean }>("select app.registration_allowed($1) as allowed", [email]);
+    return rows[0]?.allowed ?? false;
+  }
+  async function canSignIn(email: string): Promise<boolean> {
+    const { rowCount } = await pool.query("select 1 from users where email = $1", [email]);
+    return Boolean(rowCount) || registrationAllowed(email);
+  }
+
+  /** Per-address limit, which holds even if an attacker rotates IP addresses. */
+  async function codeRequestAllowed(email: string): Promise<boolean> {
+    const { rows } = await pool.query<{ count: number }>(
+      `insert into rate_limits as r (key, count, last_request) values ($1, 1, $2)
+       on conflict (key) do update set
+         count = case when r.last_request <= $3 then 1 else r.count + 1 end,
+         last_request = case when r.last_request <= $3 then $2 else r.last_request end
+       returning count`,
+      [`code:${hashToken(email)}`, Date.now(), Date.now() - FIFTEEN_MINUTES * 1000],
+    );
+    return (rows[0]?.count ?? 0) <= CODES_PER_EMAIL;
+  }
+
+  return {
+    appName: "Plank",
+    baseURL: deps.appUrl,
+    secret: deps.secret,
+    telemetry: { enabled: false },
+    onAPIError: { errorURL: `${deps.appUrl}/login` },
+    database: drizzleAdapter(drizzle(pool, { schema }), {
+      provider: "pg",
+      schema: {
+        user: schema.users,
+        session: schema.sessions,
+        account: schema.accounts,
+        verification: schema.verifications,
+        rateLimit: schema.rateLimits,
+      },
+    }),
+    advanced: {
+      database: { generateId: "uuid" },
+      ipAddress: { ipAddressHeaders: [deps.clientIpHeader ?? "x-forwarded-for"] },
+      ...(deps.runInBackground && { backgroundTasks: { handler: deps.runInBackground } }),
+    },
+    session: {
+      // Server components cannot extend the cookie, so sessions have a fixed length.
+      expiresIn: 60 * 60 * 24 * 30,
+      disableSessionRefresh: true,
+    },
+    rateLimit: {
+      enabled: true,
+      storage: "database",
+      window: 60,
+      max: 100,
+      customRules: {
+        // Also sets how long rows are kept, which codeRequestAllowed relies on.
+        "/sign-in/email-otp": { window: FIFTEEN_MINUTES, max: 50 },
+        "/email-otp/send-verification-otp": { window: 60, max: 10 },
+      },
+    },
+    ...(deps.google && { socialProviders: { google: { ...deps.google, prompt: "select_account" as const } } }),
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/email-otp/send-verification-otp") return;
+        const { email, type } = (ctx.body ?? {}) as { email?: unknown; type?: unknown };
+        if (typeof email !== "string" || type !== "sign-in") throw new APIError("BAD_REQUEST");
+        // Same answer whether or not the address has an account.
+        if (!(await codeRequestAllowed(email.toLowerCase()))) {
+          throw new APIError("TOO_MANY_REQUESTS", { message: "Too many codes requested. Try again in 15 minutes." });
+        }
+      }),
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user) => {
+            if (!user.emailVerified || !(await registrationAllowed(user.email))) {
+              throw new APIError("FORBIDDEN", { code: "INVITATION_REQUIRED", message: "An invitation is required" });
+            }
+            return { data: { ...user, name: user.name.slice(0, 100), image: null } };
+          },
+        },
+      },
+      // Plank only needs to know who signed in, so provider tokens are never stored.
+      account: {
+        create: { before: async (account) => ({ data: { ...account, ...NO_TOKENS } }) },
+        update: { before: async (account) => ({ data: { ...account, ...NO_TOKENS } }) },
+      },
+    },
+    plugins: [
+      emailOTP({
+        otpLength: 8,
+        expiresIn: 600,
+        allowedAttempts: 3,
+        storeOTP: "hashed",
+        sendVerificationOTP: async ({ email, otp }) => {
+          // Uninvited addresses get the normal response but no email.
+          if (await canSignIn(email)) await deps.sendCode(email, otp);
+        },
+      }),
+    ],
+  } satisfies BetterAuthOptions;
+}
