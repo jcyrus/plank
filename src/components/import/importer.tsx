@@ -34,11 +34,13 @@ export function Importer(props: Props) {
     setError(undefined);
     setReading(`Reading ${file.name}`);
     try {
-      if (/\.zip$/i.test(file.name)) throw new ImportFileError("Unzip the download first, then choose the .json file inside it.");
+      if (/\.zip$/i.test(file.name)) throw new ImportFileError("Unzip the download first, then choose the file inside it.");
       if (file.size > MAX_BYTES) throw new ImportFileError("That file is over 200 MB. Export fewer projects at a time.");
-      // Loaded only here, because no other page needs the converter.
-      const { readPlane } = await import("@/lib/import/plane");
-      const bundles = await readPlane(await file.text(), (done) => setReading(`Reading ${file.name}: ${done} tasks`));
+      // Loaded only when needed, because no other page uses the converters.
+      const readFile = /\.csv$/i.test(file.name)
+        ? (await import("@/lib/import/jira")).readJira
+        : (await import("@/lib/import/plane")).readPlane;
+      const bundles = await readFile(await file.text(), (done) => setReading(`Reading ${file.name}: ${done} tasks`));
       setChosen(0);
       setSource({ fileName: file.name, bundles });
     } catch (caught) {
@@ -83,13 +85,13 @@ export function Importer(props: Props) {
         if (file && !reading) void read(file);
       }}
     >
-      <p>Choose a Plane export in JSON format. You can check everything before it is imported.</p>
+      <p>Choose a Jira export (.csv) or a Plane export (.json). You can check everything before it is imported.</p>
       <input
         ref={input}
         type="file"
-        accept=".json,application/json"
+        accept=".csv,.json,text/csv,application/json"
         hidden
-        aria-label="Plane export file"
+        aria-label="Export file"
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
@@ -131,7 +133,7 @@ function Preview({
   // Only what the person changed. Everything else follows the suggestion, even as members join.
   const [people, setPeople] = useState<Record<string, string>>({});
   const [columns, setColumns] = useState<Record<string, string>>({});
-  const [withModules, setWithModules] = useState(false);
+  const [withExtras, setWithExtras] = useState(false);
 
   const [progress, setProgress] = useState<{ done: number; added: number; running: boolean }>();
   const [error, setError] = useState<string>();
@@ -160,8 +162,8 @@ function Preview({
     const same = board?.columns.find((column) => column.name.toLowerCase() === status.toLowerCase());
     return same?.id ?? NEW + status;
   };
-  const modules = new Set(bundle.tasks.flatMap((task) => task.modules));
-  const labelsOf = (task: ImportBundle["tasks"][number]) => [...task.labels, ...(withModules ? task.modules : [])];
+  const extras = new Set(bundle.tasks.flatMap((task) => task.extras));
+  const labelsOf = (task: ImportBundle["tasks"][number]) => [...task.labels, ...(withExtras ? task.extras : [])];
   const running = progress?.running ?? false;
   const finished = progress && !running && progress.done === bundle.tasks.length;
 
@@ -426,22 +428,22 @@ function Preview({
           </ul>
         </section>
 
-        {modules.size > 0 && (
+        {extras.size > 0 && (
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={withModules} onChange={(event) => setWithModules(event.target.checked)} />
-            Turn {count(modules.size, "module")} into labels
+            <input type="checkbox" checked={withExtras} onChange={(event) => setWithExtras(event.target.checked)} />
+            Turn {bundle.extras} into labels ({extras.size})
           </label>
         )}
       </fieldset>
 
-      {(bundle.dropped.length > 0 || (modules.size > 0 && !withModules)) && (
+      {(bundle.dropped.length > 0 || (extras.size > 0 && !withExtras)) && (
         <section className="grid gap-2" aria-labelledby="import-dropped">
           <h2 id="import-dropped">Left out</h2>
           <ul className="list-disc pl-5 text-muted-foreground">
             {bundle.dropped.map((item) => (
               <li key={item}>{item}</li>
             ))}
-            {modules.size > 0 && !withModules && <li>Modules: {modules.size}</li>}
+            {extras.size > 0 && !withExtras && <li>{bundle.extras[0]!.toUpperCase() + bundle.extras.slice(1)}: {extras.size}</li>}
           </ul>
         </section>
       )}

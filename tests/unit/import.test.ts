@@ -37,7 +37,7 @@ describe("Plane's own export", () => {
     expect(bundle!.people.map(({ name, tasks }) => [name, tasks])).toEqual([["Mia Member", 1], ["Olive Operator", 1], ["Pat Partner", 1]]);
     expect(bundle!.tasks[0]).toEqual({
       key: "SHOP-1", title: "Set up checkout", status: "Done", priority: "high", assignees: ["Olive Operator", "Pat Partner"],
-      dueDate: "2026-01-20", archived: false, createdAt: "2026-01-02T03:04:05.678Z", labels: ["Bug"], modules: ["Payments"],
+      dueDate: "2026-01-20", archived: false, createdAt: "2026-01-02T03:04:05.678Z", labels: ["Bug"], extras: ["Payments"],
       description: "**Links**\n\n- [Spec \\[final\\]](https://example.com/spec%20%28v2%29)",
       comments: [{ author: "Pat Partner", body: "Looks ready", createdAt: "2026-01-19T09:30:00.000Z" }],
     });
@@ -83,9 +83,9 @@ describe("awkward files", () => {
     expect(bundle.tasks).toHaveLength(1);
     expect(bundle.tasks[0]!.title).toHaveLength(500);
     expect(bundle.tasks[0]!.description).toHaveLength(95_000);
-    expect(bundle.tasks[0]!.comments).toHaveLength(30);
+    expect(bundle.tasks[0]!.comments).toHaveLength(58);
     expect(bundle.dropped).toEqual(expect.arrayContaining([
-      "Repeated tasks: 1", "Titles shortened: 1", "Descriptions shortened: 1", "Comments shortened: 31", "Comments over the limit: 1",
+      "Repeated tasks: 1", "Titles shortened: 1", "Descriptions shortened: 1", "Comments over the limit: 4",
     ]));
   });
   it("is not confused by names that mean something in JavaScript", async () => {

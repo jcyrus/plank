@@ -473,7 +473,7 @@ test("an admin imports a Plane project, matches its people, and can undo it", as
   expect((await member.goto(`/w/${slug}/import`))?.status()).toBe(404);
   await admin.goto(`/w/${slug}/boards/new`);
   await admin.getByRole("link", { name: "Import a project" }).click();
-  const file = admin.getByLabel("Plane export file");
+  const file = admin.getByLabel("Export file");
   await file.setInputFiles({ name: "notes.json", mimeType: "application/json", buffer: Buffer.from("{}") });
   await expect(admin.getByText("That JSON does not look like a Plane export.")).toBeVisible();
   await file.setInputFiles("tests/fixtures/plane-export.json");
@@ -529,9 +529,38 @@ test("an admin imports a Plane project, matches its people, and can undo it", as
   await expect(admin).toHaveURL(new RegExp(`${board}$`));
 });
 
+test("an admin imports a Jira project", async () => {
+  await admin.goto(`/w/${slug}/import`);
+  await admin.getByLabel("Export file").setInputFiles("tests/fixtures/jira-export.csv");
+  await expect(admin.getByLabel("Mia Member in this workspace").locator("option:checked")).toContainText("Mia Member");
+  await admin.getByLabel("Sam Supplier in this workspace").selectOption({ label: "Vic Viewer" });
+  await expect(admin.getByText("Attached files: 1")).toBeVisible();
+  await admin.getByLabel("Turn issue types and epics into labels (3)").check();
+  await shot(admin, "import-jira");
+  await admin.getByRole("button", { name: "Import 4 tasks" }).click();
+  await expect(admin.getByRole("heading", { name: "Imported 4 tasks" })).toBeVisible();
+  await admin.getByRole("link", { name: "Open board" }).click();
+  await expect(cards(admin, "On hold")).toContainText(["Order beans"]);
+  await expect(card(admin, "Order beans")).toContainText("Opening week");
+  await expect(card(admin, "Order beans")).toContainText("Assigned to Vic Viewer");
+  await card(admin, "Send the invoice").click();
+  const panel = admin.getByRole("dialog");
+  await expect(panel.getByRole("heading", { name: "Steps" })).toBeVisible();
+  await expect(panel.getByRole("link", { name: "the guide" })).toHaveAttribute("href", "https://example.com/a_%28b%29");
+  await expect(panel.getByText("Paid; thanks!")).toBeVisible();
+  await expect(panel.getByText("Rae Reporter", { exact: true })).toBeVisible();
+  await shot(admin, "task-from-jira");
+
+  // Leaves the workspace as the later tests expect it.
+  await admin.goto(`/w/${slug}/b/PIER/settings`);
+  await admin.getByLabel("Type PIER to confirm").fill("PIER");
+  await admin.getByRole("button", { name: "Delete board" }).click();
+  await expect(admin).toHaveURL(new RegExp(`${board}$`));
+});
+
 test("an import interrupted part-way continues where it stopped", async () => {
   await admin.goto(`/w/${slug}/import`);
-  await admin.getByLabel("Plane export file").setInputFiles("tests/fixtures/plane-export.json");
+  await admin.getByLabel("Export file").setInputFiles("tests/fixtures/plane-export.json");
   // A refused start leaves everything editable.
   await admin.getByLabel("Key", { exact: true }).fill("WEB");
   await admin.getByRole("button", { name: "Import 3 tasks" }).click();

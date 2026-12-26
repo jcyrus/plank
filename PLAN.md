@@ -1,7 +1,7 @@
 # Plank: implementation plan
 
-**Status:** approved by Cyrus on 2026-12-26. Slices 1 and 2 are done. Slice 3 is built except the Jira importer, which
-waits for a sample export.
+**Status:** approved by Cyrus on 2026-12-26. Slices 1 and 2 are done. Slice 3 is built and awaits
+approval.
 **Date:** 2026-12-26
 
 Plank is a lean, open-source Kanban app that replaces Plane and Jira for agency clients: private
@@ -197,7 +197,7 @@ one Jira CSV and one Plane JSON export before importer work starts.** The rest o
 - Email is sent after the change commits. Failures never block the change and are retried.
 
 ### Importers
-Plane is built, checked against a real project. Two things were learned from it:
+Both were checked against real exports. What they showed:
 - Plane's own JSON export has no descriptions, so `pnpm plank:export-plane` reads them through Plane's API.
 - Many tasks have several assignees. Everyone matched to a member is assigned; anyone left unmatched is named in
   the description.
@@ -218,10 +218,11 @@ Both formats convert to one validated `ImportBundle`, then share the same previe
 | Assignees | Suggested by email or full name, then confirmed or changed in the preview |
 | Comments, if in the export | Comments with the original author name and date, marked as imported and not editable |
 | Task key | Number kept when the board has the same key |
-| Epic, type, module | Optional labels |
+| Epic, type, module | Labels, if chosen in the preview |
 | Sprint, cycle, estimate, parent, custom fields | Dropped and reported in the preview |
 
-Jira needs specific handling for repeated column headers, site-specific date formats and wiki markup.
+Jira's CSV repeats column headers, writes dates in each site's own format and holds wiki markup, which is converted to
+Markdown. It names people without their email. Its times have no zone and are read in the browser's.
 The limit is 10,000 tasks per import.
 
 ### Maintenance

@@ -49,7 +49,7 @@ export function ListView({ columns, cards, composingIn, onCompose }: Props) {
                       <span className="flex w-4 text-muted-foreground">
                         <PriorityIcon priority={card.priority} />
                       </span>
-                      <span className="flex w-14 shrink-0 justify-end">
+                      <span className="flex w-16 shrink-0 justify-end">
                         <Assignees ids={card.assigneeIds} people={people} />
                       </span>
                     </button>

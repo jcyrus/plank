@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PRIORITIES, type Priority } from "@/lib/roles";
-import { fit, type ImportBundle, ImportFileError, MAX_TASKS, type SourcePerson, type SourceTask } from "./bundle";
+import { countPeople, fit, type ImportBundle, ImportFileError, MAX_TASKS, type SourceTask, tally, tooManyTasks } from "./bundle";
 
 const text = z.string().nullish().transform((value) => value ?? "");
 const names = z.array(z.string()).nullish().transform((value) => value ?? []);
@@ -96,22 +96,6 @@ const paragraphs = (...parts: string[]): string => parts.filter(Boolean).join("\
 /** Looks up a list by an ID from the file, which could be any text, even "__proto__". */
 const own = <T>(lists: Record<string, T[]>, id: string): T[] => (Object.hasOwn(lists, id) ? lists[id]! : []);
 
-/** Counts things that are left behind, and lists the ones that occurred. */
-function tally() {
-  const counts = new Map<string, number>();
-  return {
-    add: (what: string, amount: number | boolean = 1) => counts.set(what, (counts.get(what) ?? 0) + Number(amount)),
-    list: () => [...counts].filter(([, count]) => count > 0).map(([what, count]) => `${what}: ${count.toLocaleString("en")}`),
-  };
-}
-function countPeople(tasks: SourceTask[], find: (id: string) => Omit<SourcePerson, "id" | "tasks">): SourcePerson[] {
-  const counts = new Map<string, number>();
-  for (const id of tasks.flatMap(({ assignees }) => assignees)) counts.set(id, (counts.get(id) ?? 0) + 1);
-  return [...counts]
-    .map(([id, count]) => ({ id, ...find(id), tasks: count }))
-    .sort((a, b) => b.tasks - a.tasks || a.name.localeCompare(b.name));
-}
-
 function fromExport(rows: z.output<typeof exportedRow>[]): ImportBundle {
   const dropped = tally();
   const kept = rows.filter(({ is_draft }) => !is_draft);
@@ -136,7 +120,7 @@ function fromExport(rows: z.output<typeof exportedRow>[]): ImportBundle {
         archived: Boolean(row.archived_at),
         createdAt: timestamp(row.created_at),
         labels: row.labels,
-        modules: row.modules,
+        extras: row.modules,
         comments: row.comments
           .map((comment) => ({ author: comment.created_by.trim(), body: comment.comment, createdAt: timestamp(comment.created_at) }))
           .filter(({ body }) => body.trim()),
@@ -152,6 +136,7 @@ function fromExport(rows: z.output<typeof exportedRow>[]): ImportBundle {
     statuses: [...new Set(tasks.map(({ status }) => status))].sort((a, b) => place(a) - place(b)),
     people: countPeople(tasks, (id) => ({ name: id, email: null })),
     tasks,
+    extras: "modules",
     dropped: dropped.list(),
     warnings: [
       "Plane's own export leaves out task descriptions. To keep them, make the file with the export command in Plank's README instead.",
@@ -196,7 +181,7 @@ async function fromApi(file: z.output<typeof apiFile>, onProgress?: (done: numbe
       archived: Boolean(issue.archived_at),
       createdAt: timestamp(issue.created_at),
       labels: issue.labels.flatMap((id) => labels.get(id) ?? []),
-      modules: [],
+      extras: [],
       comments: own(file.comments, issue.id)
         .map((comment) => ({
           author: people.get(comment.actor || comment.created_by)?.name ?? "",
@@ -221,6 +206,7 @@ async function fromApi(file: z.output<typeof apiFile>, onProgress?: (done: numbe
     statuses: [...new Set([...(used.has(NO_STATUS) ? [NO_STATUS] : []), ...order.filter((name) => used.has(name))])],
     people: countPeople(tasks, (id) => people.get(id) ?? { name: `Former member ${id.slice(0, 4)}`, email: null }),
     tasks,
+    extras: "modules",
     dropped: [...dropped.list(), "Attached files, cycles, modules and relations, which this file does not include"],
     warnings: [],
   };
@@ -236,7 +222,7 @@ export async function readPlane(content: string, onProgress?: (done: number) => 
     throw new ImportFileError("That file is not valid JSON. Choose the .json file Plane exported, unzipped.");
   }
   const count = Array.isArray(json) ? json.length : ((json as { issues?: unknown[] } | null)?.issues?.length ?? 0);
-  if (count > MAX_TASKS) throw new ImportFileError(`That file has more than ${MAX_TASKS.toLocaleString("en")} tasks, the most one import can hold.`);
+  if (count > MAX_TASKS) throw tooManyTasks();
 
   if (Array.isArray(json)) {
     if (!json.length) throw new ImportFileError("That export has no tasks in it.");

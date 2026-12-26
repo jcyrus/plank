@@ -55,12 +55,12 @@ export function Avatar({ person }: { person: Person }) {
 
 const SHOWN = 3;
 
-/** Overlapping initials for everyone on a task, shortened when there are many. */
+/** Initials for everyone on a task, shortened when there are many. */
 export function Assignees({ ids, people }: { ids: string[]; people: Person[] }) {
   const assigned = people.filter(({ id }) => ids.includes(id));
   const extra = assigned.slice(assigned.length > SHOWN ? SHOWN - 1 : SHOWN);
   return (
-    <span className="flex shrink-0 -space-x-1 *:ring-2 *:ring-card">
+    <span className="flex shrink-0 gap-0.5">
       {assigned.slice(0, assigned.length - extra.length).map((person) => (
         <Avatar key={person.id} person={person} />
       ))}

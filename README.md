@@ -3,7 +3,7 @@
 Private Kanban boards for client work. One instance, one isolated workspace per client, no per-seat fees.
 
 Plank is in development. Workspaces, members, roles, boards, tasks, comments, file attachments,
-search, notifications and Plane imports work today. Jira imports come next. [PLAN.md](PLAN.md) has the full scope.
+search, notifications, and Plane and Jira imports work today. [PLAN.md](PLAN.md) has the full scope.
 
 ## Run it locally
 
@@ -124,6 +124,16 @@ PLANE_API_KEY=... pnpm plank:export-plane --project https://plane.example.com/te
 ```
 
 The file holds everything in the project, so delete it once imported. Uploaded files and images are not copied.
+
+## Moving from Jira
+
+Import the same way, choosing a CSV file. In Jira, search for the project's issues, order them by key, then export
+with **Export CSV (all fields)**. Your Jira language must be English. Jira limits how many issues one file can hold,
+so export a larger project in parts and import each part to the same board.
+
+Descriptions and comments are converted from Jira's formatting. Jira's file has no email addresses, so people are
+matched by full name. Times are read in your browser's time zone, because Jira writes them in yours. Attached files,
+time entries and links between tasks are not copied; the preview lists everything left out.
 
 ## How isolation works
 

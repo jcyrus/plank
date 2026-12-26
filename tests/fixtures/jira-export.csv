@@ -1,0 +1,9 @@
+Summary,Issue key,Issue id,Issue Type,Status,Project key,Project name,Project type,Priority,Assignee,Assignee Id,Reporter,Reporter Id,Created,Due date,Labels,Labels,Description,Watchers,Watchers Id,Log Work,Outward issue link (Blocks),Inward issue link (Blocks),Attachment,Custom field (Rank),Custom field (Region),Comment,Comment,Parent,Parent key,Parent summary,Status Category
+Send the invoice,PIER-2,102,Task,Shipped,PIER,Pier Cafe,software,Highest,Mia Member,70:mia,Rae Reporter,70:rae,05/Jan/26 9:07 AM,,billing,Office,"h2. Steps
+
+* Open *Billing*
+** Press {{Send|All}}
+See [the guide|https://example.com/a_(b)|smart-link], [~accountid:70:rae] said ""yes""",,,,PIER-3,,05/Jan/26 9:08 AM;70:rae;scan.png;https://example.com/scan.png,0|b:,North,06/Jan/26 12:30 AM;70:rae;Paid; thanks!,07/Jan/26 1:00 PM;70:gone;!scan.png|width=200!,,,,Done
+Order beans,PIER-3,103,Bug,On hold,PIER,Pier Cafe,software,Medium,Sam Supplier,70:sam,Rae Reporter,70:rae,06/Jan/26 1:15 PM,31/Jan/26 12:00 AM,,,,,,,,PIER-2,,0|a:,,,,102,PIER-1,Opening week,To Do
+Old idea,PIER-4,104,Task,Closed,PIER,Pier Cafe,software,Odd,,,Rae Reporter,70:rae,07/Jan/26 1:15 PM,,,,,,,,,,,0|c:,,,,,,,Done
+Older idea,PIER-5,105,Task,Shipped,PIER,Pier Cafe,software,Low,,,Rae Reporter,70:rae,08/Jan/26 1:15 PM,,,,,,,,,,,0|d:,,,,,,,Done
