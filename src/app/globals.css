@@ -1,26 +1,115 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "./shadcn.css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  --font-sans: var(--font-archivo);
+  --font-heading: var(--font-archivo);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+:root {
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #14222c;
+  --card: #ffffff;
+  --card-foreground: #14222c;
+  --popover: #ffffff;
+  --popover-foreground: #14222c;
+  --primary: #0d5470;
+  --primary-foreground: #ffffff;
+  --secondary: #e6ecef;
+  --secondary-foreground: #14222c;
+  --muted: #eef2f4;
+  --muted-foreground: #566774;
+  --accent: #e3eaee;
+  --accent-foreground: #14222c;
+  --destructive: #b3311f;
+  --border: #d6dee3;
+  --input: #a9b7c0;
+  --ring: #2a86a8;
+  --sidebar: #eef2f4;
+  --flag-field: #ffffff;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #111b22;
+  --foreground: #e2eaee;
+  --card: #17242d;
+  --card-foreground: #e2eaee;
+  --popover: #1b2a34;
+  --popover-foreground: #e2eaee;
+  --primary: #7cc4de;
+  --primary-foreground: #0b1a22;
+  --secondary: #22333e;
+  --secondary-foreground: #e2eaee;
+  --muted: #1b2a34;
+  --muted-foreground: #96a8b4;
+  --accent: #253844;
+  --accent-foreground: #e2eaee;
+  --destructive: #f08a78;
+  --border: #283a46;
+  --input: #4c6170;
+  --ring: #5fb2d1;
+  --sidebar: #0c151b;
+  --flag-field: #f1f5f7;
+}
+
+/* Workspace colours, used by the signal flag. */
+[data-accent="harbor"] { --flag: #17698a; }
+[data-accent="kelp"] { --flag: #2f7a55; }
+[data-accent="signal"] { --flag: #c5402a; }
+[data-accent="brass"] { --flag: #b07c14; }
+[data-accent="plum"] { --flag: #80497d; }
+[data-accent="slate"] { --flag: #566a7b; }
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background font-sans text-sm text-foreground antialiased;
+  }
+  h1 {
+    /* Archivo's width axis gives headings a painted-hull look. */
+    font-stretch: 112%;
+    @apply text-lg font-semibold tracking-tight;
+  }
+  h2 {
+    @apply text-sm font-semibold;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

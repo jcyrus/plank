@@ -1,0 +1,154 @@
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
+import type { Tx, WorkspaceContext } from "@/lib/db/tenant";
+import { invitations, memberships, users } from "@/lib/db/schema";
+import { type Accent, WORKSPACE_ROLES, type WorkspaceRole } from "@/lib/roles";
+import { createToken, hashToken } from "@/lib/tokens";
+import { constraintOf, UserError } from "./errors";
+import { requireAdmin } from "./workspaces";
+
+const INVITATION_DAYS = 7;
+const role = z.enum(WORKSPACE_ROLES, "Choose a role.");
+
+export const inviteInput = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email address.")),
+  role,
+});
+export const changeRoleInput = z.object({ userId: z.uuid(), role });
+export const removeMemberInput = z.object({ userId: z.uuid() });
+export const revokeInvitationInput = z.object({ invitationId: z.uuid() });
+
+export interface Member {
+  id: string;
+  name: string;
+  email: string;
+  role: WorkspaceRole;
+}
+export interface PendingInvitation {
+  id: string;
+  email: string;
+  role: WorkspaceRole;
+  expired: boolean;
+}
+export interface InvitationPreview {
+  workspaceName: string;
+  workspaceSlug: string;
+  accent: Accent;
+  email: string;
+  role: WorkspaceRole;
+}
+
+export function listMembers({ db, workspace }: WorkspaceContext): Promise<Member[]> {
+  return db
+    .select({ id: users.id, name: users.name, email: users.email, role: memberships.role })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(eq(memberships.workspaceId, workspace.id))
+    .orderBy(asc(memberships.role), asc(sql`lower(${users.name})`), asc(users.email));
+}
+
+/** Empty for anyone but admins. */
+export function listInvitations({ db, workspace }: WorkspaceContext): Promise<PendingInvitation[]> {
+  return db
+    .select({
+      id: invitations.id,
+      email: invitations.email,
+      role: invitations.role,
+      expired: sql<boolean>`${invitations.expiresAt} <= now()`,
+    })
+    .from(invitations)
+    .where(and(eq(invitations.workspaceId, workspace.id), isNull(invitations.acceptedAt)))
+    .orderBy(asc(invitations.email));
+}
+
+/** Replaces any pending invitation for the address. Returns the token, which is not stored. */
+export async function inviteMember(ctx: WorkspaceContext, input: z.infer<typeof inviteInput>): Promise<string> {
+  requireAdmin(ctx);
+  const { db, workspace, userId } = ctx;
+  const existing = await db
+    .select({ id: users.id })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(and(eq(memberships.workspaceId, workspace.id), eq(users.email, input.email)));
+  if (existing.length) throw new UserError(`${input.email} is already in this workspace.`);
+
+  await db
+    .delete(invitations)
+    .where(
+      and(
+        eq(invitations.workspaceId, workspace.id),
+        eq(invitations.email, input.email),
+        isNull(invitations.acceptedAt),
+      ),
+    );
+  const token = createToken();
+  await db.insert(invitations).values({
+    workspaceId: workspace.id,
+    email: input.email,
+    role: input.role,
+    tokenHash: hashToken(token),
+    expiresAt: new Date(Date.now() + INVITATION_DAYS * 86_400_000),
+    invitedBy: userId,
+  });
+  return token;
+}
+
+export async function revokeInvitation(
+  ctx: WorkspaceContext,
+  input: z.infer<typeof revokeInvitationInput>,
+): Promise<void> {
+  requireAdmin(ctx);
+  await ctx.db
+    .delete(invitations)
+    .where(
+      and(
+        eq(invitations.workspaceId, ctx.workspace.id),
+        eq(invitations.id, input.invitationId),
+        isNull(invitations.acceptedAt),
+      ),
+    );
+}
+
+export async function changeRole(ctx: WorkspaceContext, input: z.infer<typeof changeRoleInput>): Promise<void> {
+  requireAdmin(ctx);
+  const changed = await ctx.db
+    .update(memberships)
+    .set({ role: input.role })
+    .where(and(eq(memberships.workspaceId, ctx.workspace.id), eq(memberships.userId, input.userId)))
+    .returning({ userId: memberships.userId });
+  if (!changed.length) throw new UserError("That person is no longer in this workspace.");
+}
+
+export async function removeMember(ctx: WorkspaceContext, input: z.infer<typeof removeMemberInput>): Promise<void> {
+  requireAdmin(ctx);
+  await ctx.db
+    .delete(memberships)
+    .where(and(eq(memberships.workspaceId, ctx.workspace.id), eq(memberships.userId, input.userId)));
+}
+
+export function membershipError(error: unknown): unknown {
+  switch (constraintOf(error)) {
+    case "memberships_keep_last_admin":
+      return new UserError("A workspace needs at least one admin. Make someone else an admin first.");
+    case "invitations_one_pending_idx":
+      return new UserError("Someone just invited that address. Refresh to see it.");
+    default:
+      return error;
+  }
+}
+
+export async function previewInvitation(db: Tx, token: string): Promise<InvitationPreview | null> {
+  const { rows } = await db.execute<InvitationPreview & Record<string, unknown>>(
+    sql`select workspace_name as "workspaceName", workspace_slug as "workspaceSlug", workspace_accent as accent, email, role
+        from app.preview_invitation(${hashToken(token)})`,
+  );
+  return rows[0] ?? null;
+}
+
+/** Returns the joined workspace's slug, or null if this user cannot use the token. */
+export async function acceptInvitation(db: Tx, token: string): Promise<string | null> {
+  const { rows } = await db.execute<{ slug: string | null }>(
+    sql`select app.accept_invitation(${hashToken(token)}) as slug`,
+  );
+  return rows[0]?.slug ?? null;
+}

@@ -1,0 +1,128 @@
+"use client";
+
+import { CheckIcon, ChevronsUpDownIcon, PlusIcon, SettingsIcon, UsersIcon } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useTheme } from "next-themes";
+import { SignalFlag } from "@/components/common/signal-flag";
+import { signOut } from "@/components/common/sign-out-button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import type { Accent } from "@/lib/roles";
+import { cn } from "@/lib/utils";
+
+interface WorkspaceLink {
+  slug: string;
+  name: string;
+  accent: Accent;
+}
+interface Props {
+  current: WorkspaceLink;
+  workspaces: WorkspaceLink[];
+  isAdmin: boolean;
+  canCreate: boolean;
+  user: { name: string; email: string };
+}
+
+const trigger =
+  "flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-accent";
+
+export function Sidebar({ current, workspaces, isAdmin, canCreate, user }: Props) {
+  const pathname = usePathname();
+  const { theme, setTheme } = useTheme();
+  const base = `/w/${current.slug}`;
+  const links = [
+    { href: `${base}/members`, label: "Members", icon: UsersIcon },
+    ...(isAdmin ? [{ href: `${base}/settings`, label: "Settings", icon: SettingsIcon }] : []),
+  ];
+
+  return (
+    <div className="flex items-center gap-1 border-b bg-sidebar p-2 md:sticky md:top-0 md:h-dvh md:flex-col md:items-stretch md:border-r md:border-b-0">
+      <DropdownMenu>
+        <DropdownMenuTrigger className={trigger} aria-label={`Switch workspace, current: ${current.name}`}>
+          <SignalFlag slug={current.slug} accent={current.accent} />
+          <span className="truncate font-semibold max-md:max-w-28">{current.name}</span>
+          <ChevronsUpDownIcon className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-60">
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
+            {workspaces.map((workspace) => (
+              <DropdownMenuItem key={workspace.slug} render={<Link href={`/w/${workspace.slug}`} />}>
+                <SignalFlag slug={workspace.slug} accent={workspace.accent} />
+                <span className="truncate">{workspace.name}</span>
+                {workspace.slug === current.slug && <CheckIcon className="ml-auto" aria-label="Current" />}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuGroup>
+          {canCreate && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem render={<Link href="/workspaces/new" />}>
+                <PlusIcon /> New workspace
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <nav aria-label="Workspace" className="flex gap-0.5 md:mt-2 md:flex-col">
+        {links.map(({ href, label, icon: Icon }) => {
+          const active = pathname === href;
+          return (
+            <Link
+              key={href}
+              href={href}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                "flex items-center gap-2 rounded-md px-2 py-1.5 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50",
+                active && "bg-accent font-medium text-foreground",
+              )}
+            >
+              <Icon className="size-4" />
+              <span className="max-sm:sr-only">{label}</span>
+            </Link>
+          );
+        })}
+      </nav>
+
+      <DropdownMenu>
+        <DropdownMenuTrigger className={cn(trigger, "ml-auto md:mt-auto md:ml-0")} aria-label="Your account">
+          <span
+            aria-hidden
+            className="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground"
+          >
+            {[...user.name][0]?.toUpperCase()}
+          </span>
+          <span className="truncate max-md:hidden">{user.name}</span>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-56">
+          <DropdownMenuGroup>
+            <DropdownMenuLabel className="truncate">{user.email}</DropdownMenuLabel>
+            <DropdownMenuItem render={<Link href={`/welcome?next=${encodeURIComponent(pathname)}`} />}>
+              Change your name
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
+            <DropdownMenuLabel>Appearance</DropdownMenuLabel>
+            <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="system">Match system</DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => void signOut()}>Sign out</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}

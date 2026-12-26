@@ -1,8 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Every page is per-user, so component caching stays off: nothing to gain, tenant data to leak.
-  output: "standalone",
+  // Component caching stays off: every page is per-user, so it would only risk leaking tenant data.
+  // The Dockerfile sets this; Vercel and `pnpm start` do not need it.
+  output: process.env.BUILD_STANDALONE ? "standalone" : undefined,
   poweredByHeader: false,
   turbopack: {
     rules: {
