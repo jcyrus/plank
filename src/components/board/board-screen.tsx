@@ -211,7 +211,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
                 type="button"
                 aria-pressed={view === option}
                 onClick={() => setView(option)}
-                className="rounded-sm px-2 py-0.5 text-xs text-muted-foreground capitalize outline-none focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-accent aria-pressed:font-medium aria-pressed:text-foreground"
+                className="rounded-sm px-2 py-1 text-xs text-muted-foreground capitalize transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-accent aria-pressed:font-medium aria-pressed:text-foreground"
               >
                 {option}
               </button>

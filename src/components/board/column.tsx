@@ -59,7 +59,7 @@ export function Column({ column, cards, total, otherColumns, composing, onCompos
       // Full height, so a task can also be dropped in the space under a short column.
       className={cn("h-full w-72 shrink-0", isDragging && "opacity-50")}
     >
-      <div className="flex max-h-full flex-col rounded-lg bg-muted">
+      <div className="flex max-h-full flex-col rounded-lg bg-column">
       <div className="flex h-10 shrink-0 items-center gap-1 pr-1.5 pl-3">
         {renaming ? (
           <RenameColumn column={column} onClose={() => setRenaming(false)} />

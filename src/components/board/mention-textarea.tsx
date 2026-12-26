@@ -97,7 +97,7 @@ export function MentionTextarea({ value, onValueChange, people, onMention, onKey
               // Keeps focus in the text, so blur does not close the menu first.
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => pick(person)}
-              className={cn("cursor-default truncate rounded-sm px-2 py-1", i === index && "bg-accent")}
+              className={cn("cursor-pointer truncate rounded-sm px-2 py-1", i === index && "bg-accent")}
             >
               {person.name}
             </li>

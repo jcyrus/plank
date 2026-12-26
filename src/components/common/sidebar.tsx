@@ -8,6 +8,7 @@ import { useRefreshOnFocus } from "@/hooks/use-refresh-on-focus";
 import type { ReactNode } from "react";
 import { CommandMenu } from "./command-menu";
 import { SignalFlag } from "@/components/common/signal-flag";
+import { ThemeToggle } from "@/components/common/theme-toggle";
 import { signOut } from "@/components/common/sign-out-button";
 import {
   DropdownMenu,
@@ -39,7 +40,7 @@ interface Props {
 }
 
 const trigger =
-  "flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-accent";
+  "flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-accent";
 
 function NavLink({ href, active, children }: { href: string; active: boolean; children: ReactNode }) {
   return (
@@ -47,7 +48,7 @@ function NavLink({ href, active, children }: { href: string; active: boolean; ch
       href={href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-muted-foreground -outline-offset-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+        "flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-muted-foreground -outline-offset-2 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
         active && "bg-accent font-medium text-foreground",
       )}
     >
@@ -132,34 +133,37 @@ export function Sidebar({ current, workspaces, isAdmin, canCreate, user, boards,
         ))}
       </nav>
 
-      <DropdownMenu>
-        <DropdownMenuTrigger className={cn(trigger, "ml-auto md:mt-auto md:ml-0")} aria-label="Your account">
-          <span
-            aria-hidden
-            className="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground"
-          >
-            {[...user.name][0]?.toUpperCase()}
-          </span>
-          <span className="truncate max-md:hidden">{user.name}</span>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-56">
-          <DropdownMenuGroup>
-            <DropdownMenuLabel className="truncate">{user.email}</DropdownMenuLabel>
-            <DropdownMenuItem render={<Link href={`/welcome?next=${encodeURIComponent(pathname)}`} />}>
-              Change your name
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
-            <DropdownMenuLabel>Appearance</DropdownMenuLabel>
-            <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="system">Match system</DropdownMenuRadioItem>
-          </DropdownMenuRadioGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => void signOut()}>Sign out</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <div className="ml-auto flex items-center gap-1 md:mt-auto md:ml-0">
+        <DropdownMenu>
+          <DropdownMenuTrigger className={cn(trigger, "md:flex-1")} aria-label="Your account">
+            <span
+              aria-hidden
+              className="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground"
+            >
+              {[...user.name][0]?.toUpperCase()}
+            </span>
+            <span className="truncate max-md:hidden">{user.name}</span>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-56">
+            <DropdownMenuGroup>
+              <DropdownMenuLabel className="truncate">{user.email}</DropdownMenuLabel>
+              <DropdownMenuItem render={<Link href={`/welcome?next=${encodeURIComponent(pathname)}`} />}>
+                Change your name
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
+              <DropdownMenuLabel>Appearance</DropdownMenuLabel>
+              <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="system">Match system</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => void signOut()}>Sign out</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <ThemeToggle className="text-muted-foreground max-md:hidden" />
+      </div>
     </div>
   );
 }

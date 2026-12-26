@@ -82,6 +82,7 @@ export function TaskPanel(props: Props) {
     if (dirty) drafts.current.add(name);
     else drafts.current.delete(name);
   };
+  const panel = useRef<HTMLDivElement>(null);
   const taskId = task.id;
   useEffect(() => {
     // Best effort: if it fails, the notification simply stays unread.
@@ -118,7 +119,11 @@ export function TaskPanel(props: Props) {
   const attached = labels.filter(({ id }) => shown.labelIds.includes(id));
   return (
     <Sheet open onOpenChange={(open) => !open && requestClose()}>
-      <SheetContent className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
+      <SheetContent
+        ref={panel}
+        // Not the title field: focusing that looks as if editing has begun.
+        initialFocus={panel}
+        className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
         <div data-saving={pending || undefined} className="grid gap-5 p-5">
           <div className="grid gap-1 pr-8">
             <p className="text-xs text-muted-foreground tabular-nums">

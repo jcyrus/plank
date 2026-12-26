@@ -14,8 +14,10 @@ export function CardFace({ card, lifted }: { card: TaskCard; lifted?: boolean })
   return (
     <span
       className={cn(
-        "grid w-full gap-1.5 rounded-md border bg-card px-2.5 py-2 text-left hover:border-input",
-        lifted && "border-input shadow-lg",
+        "grid w-full gap-1.5 rounded-md border bg-card px-2.5 py-2 text-left transition-[translate,border-color,background-color] duration-150 ease-out",
+        lifted
+          ? "cursor-grabbing border-primary shadow-lg"
+          : "group-hover/card:border-primary group-active/card:bg-accent motion-safe:group-hover/card:-translate-y-px motion-safe:group-active/card:translate-y-0",
       )}
     >
       <span className="leading-snug wrap-anywhere">{card.title}</span>
@@ -61,7 +63,7 @@ export function SortableCard({ card, columnId }: { card: TaskCard; columnId: str
         data-task={card.id}
         {...(canEdit ? { ...attributes, ...listeners } : {})}
         onClick={(event) => openTask(card.number, event)}
-        className="block w-full touch-manipulation rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/60"
+        className="group/card block w-full touch-manipulation rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/60"
       >
         <CardFace card={card} />
       </button>

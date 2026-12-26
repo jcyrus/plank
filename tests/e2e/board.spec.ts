@@ -454,6 +454,40 @@ test("other workspaces and signed-out visitors get no files or results", async (
   expect(await run.json()).toMatchObject({ expiredUploads: 0, emails: { failed: 0 }, files: { failed: 0 } });
 });
 
+test("the theme can be switched from the sidebar and from search", async () => {
+  await member.goto(board);
+  const html = member.locator("html");
+  await expect(card(member, "Write copy")).toHaveCSS("cursor", "pointer");
+  await expect(html).toHaveClass(/light/);
+  await member.getByRole("button", { name: "Switch between light and dark" }).click();
+  await expect(html).toHaveClass(/dark/);
+  await member.reload();
+  await expect(html).toHaveClass(/dark/);
+  await card(member, "Write copy").hover();
+  await shot(member, "board-dark");
+
+  const search = member.getByRole("combobox", { name: "Search tasks and boards" });
+  await shortcut(member, "ControlOrMeta+k", search);
+  await search.fill("match system");
+  await search.press("Enter");
+  await expect(search).toHaveCount(0);
+  await expect(html).toHaveClass(/light/);
+});
+
+test("opening a task does not put the cursor in its title", async () => {
+  await member.goto(board);
+  const panel = member.getByRole("dialog");
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    await member.emulateMedia({ reducedMotion });
+    await card(member, "Write copy").click();
+    await expect(panel).toBeFocused();
+    await expect(panel).toHaveCSS("translate", "none");
+    await member.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+  }
+  await member.emulateMedia({ reducedMotion: null });
+});
+
 test("a viewer reads everything and has no controls", async () => {
   await viewer.goto(board);
   await expect(card(viewer, "Fix the header")).toBeVisible();
@@ -475,6 +509,10 @@ test("a viewer reads everything and has no controls", async () => {
   await expect(panel).toHaveCount(0);
   expect(await viewer.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await shot(viewer, "board-viewer-mobile-dark");
+  await viewer.getByRole("button", { name: "list", exact: true }).click();
+  await expect(card(viewer, "Fix the header")).toBeVisible();
+  expect(await viewer.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await shot(viewer, "list-viewer-mobile-dark");
   expect((await viewer.goto(`${board}/settings`))?.status()).toBe(404);
 });
 

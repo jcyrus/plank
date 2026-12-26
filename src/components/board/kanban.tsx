@@ -18,6 +18,7 @@ import { PlusIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { createColumnAction } from "@/app/w/[slug]/b/actions";
 import { Button } from "@/components/ui/button";
+import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import type { BoardColumn, TaskCard } from "@/services/boards";
 import { useBoard } from "./board-context";
 import { Column } from "./column";
@@ -43,6 +44,9 @@ interface Props {
 /** Task IDs by column, as arranged so far by the drag in progress. */
 type Layout = Map<string, string[]>;
 
+/** The card glides from where it was let go to its place. */
+const DROP = { duration: 180, easing: "cubic-bezier(0.2, 0, 0, 1)" };
+
 const neighbours = (ids: string[], id: string): Drop => {
   const index = ids.indexOf(id);
   return { id, aboveId: ids[index - 1] ?? null, belowId: ids[index + 1] ?? null };
@@ -51,6 +55,7 @@ const neighbours = (ids: string[], id: string): Drop => {
 export function Kanban({ columns, cards, totals, composingIn, onCompose, onMoveTask, onMoveColumn }: Props) {
   const { slug, boardId, isAdmin } = useBoard();
   const dndId = useId();
+  const reducedMotion = useReducedMotion();
   const [layout, setLayout] = useState<Layout | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [addingColumn, setAddingColumn] = useState(false);
@@ -159,7 +164,10 @@ export function Kanban({ columns, cards, totals, composingIn, onCompose, onMoveT
               key={column.id}
               column={column}
               cards={(shown.get(column.id) ?? []).flatMap((id) => byId.get(id) ?? [])}
-              total={totals.get(column.id) ?? 0}
+              // Counts the task being dragged where it is now, not where it came from.
+              total={
+                (totals.get(column.id) ?? 0) + (shown.get(column.id)?.length ?? 0) - (saved.get(column.id)?.length ?? 0)
+              }
               otherColumns={columns.filter(({ id }) => id !== column.id)}
               composing={composingIn === column.id}
               onCompose={(open) => onCompose(open ? column.id : null)}
@@ -183,7 +191,7 @@ export function Kanban({ columns, cards, totals, composingIn, onCompose, onMoveT
           </div>
         )}
       </div>
-      <DragOverlay dropAnimation={null}>{active && <CardFace card={active} lifted />}</DragOverlay>
+      <DragOverlay dropAnimation={reducedMotion ? null : DROP}>{active && <CardFace card={active} lifted />}</DragOverlay>
     </DndContext>
   );
 }
