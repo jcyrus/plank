@@ -18,12 +18,13 @@ async function ensureRole(client: Client, url: string, expectedRole: string): Pr
   );
 }
 
-export async function migrateDatabase(urls: { owner: string; app: string; auth: string }): Promise<void> {
+export async function migrateDatabase(urls: Record<"owner" | "app" | "auth" | "worker", string>): Promise<void> {
   const client = new Client({ connectionString: urls.owner });
   await client.connect();
   try {
     await ensureRole(client, urls.app, "plank_app");
     await ensureRole(client, urls.auth, "plank_auth");
+    await ensureRole(client, urls.worker, "plank_worker");
     await migrate(drizzle(client), { migrationsFolder: path.resolve("drizzle") });
   } finally {
     await client.end();

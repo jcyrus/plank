@@ -3,6 +3,7 @@ import { Sidebar } from "@/components/common/sidebar";
 import { requireUser } from "@/lib/auth/session";
 import { loadWorkspace } from "@/lib/workspace-page";
 import { listBoards } from "@/services/boards";
+import { countUnread } from "@/services/notifications";
 import { isOperator, listWorkspaces } from "@/services/workspaces";
 
 export async function generateMetadata({ params }: LayoutProps<"/w/[slug]">): Promise<Metadata> {
@@ -20,6 +21,7 @@ export default async function WorkspaceLayout({ children, params }: LayoutProps<
     workspaces: await listWorkspaces(ctx.db, user.id),
     canCreate: await isOperator(ctx.db),
     boards: await listBoards(ctx),
+    unread: await countUnread(ctx),
   }));
   return (
     <div className="grid min-h-dvh grid-cols-1 grid-rows-[auto_1fr] md:grid-cols-[14rem_1fr] md:grid-rows-1">

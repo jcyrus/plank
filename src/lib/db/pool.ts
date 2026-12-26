@@ -13,6 +13,7 @@ function createPool(connectionString: string): Pool {
 interface Pools {
   app: Pool;
   auth: Pool;
+  worker: Pool;
   checked?: Promise<void>;
 }
 // Survives dev-server reloads, which would otherwise leak pools.
@@ -22,18 +23,21 @@ function pools(): Pools {
   return (store.plankPools ??= {
     app: createPool(env().DATABASE_URL),
     auth: createPool(env().AUTH_DATABASE_URL),
+    worker: createPool(env().WORKER_DATABASE_URL),
   });
 }
 
 export const appPool = (): Pool => pools().app;
 export const authPool = (): Pool => pools().auth;
+export const workerPool = (): Pool => pools().worker;
 
-/** Resolves once both connections are proven to be subject to RLS. Failures are retried. */
+/** Resolves once every connection is proven to be subject to RLS. Failures are retried. */
 export function databaseReady(): Promise<void> {
   const current = pools();
   current.checked ??= Promise.all([
     assertRestrictedRole(current.app, "plank_app"),
     assertRestrictedRole(current.auth, "plank_auth"),
+    assertRestrictedRole(current.worker, "plank_worker"),
   ]).then(
     () => undefined,
     (error: unknown) => {

@@ -109,7 +109,7 @@ async function populate(): Promise<{ task: string; label: string; comment: strin
   await run("admin", (ctx) => createLabel(ctx, { name: "Bug", color: "signal" }));
   const label = (await run("admin", listLabels))[0]!.id;
   await run("member", (ctx) => setLabels(ctx, { taskId: task!.id, labelIds: [label] }));
-  await run("member", (ctx) => addComment(ctx, { taskId: task!.id, body: "Hello" }));
+  await run("member", (ctx) => addComment(ctx, { taskId: task!.id, body: "Hello", mentions: [] }));
   return { task: task!.id, label, comment: (await owner.query("select id from comments")).rows[0].id };
 }
 
@@ -199,10 +199,10 @@ describe("roles", () => {
       (ctx) => createTask(ctx, { columnId: cols[0]!, title: "x" }),
       (ctx) => moveTask(ctx, { taskId: task, columnId: cols[1]!, aboveId: null, belowId: null }),
       (ctx) => editTask(ctx, { taskId: task, title: "x" }),
-      (ctx) => editDescription(ctx, { taskId: task, description: "x", version: 1 }),
+      (ctx) => editDescription(ctx, { taskId: task, description: "x", version: 1, mentions: [] }),
       (ctx) => setLabels(ctx, { taskId: task, labelIds: [label] }),
       (ctx) => archiveTask(ctx, { taskId: task }),
-      (ctx) => addComment(ctx, { taskId: task, body: "x" }),
+      (ctx) => addComment(ctx, { taskId: task, body: "x", mentions: [] }),
       (ctx) => deleteComment(ctx, { commentId: comment }),
       (ctx) => createColumn(ctx, { boardId: board, name: "x" }),
     ];
@@ -227,12 +227,12 @@ describe("roles", () => {
 
   it("protects comments by author, and admins may only delete them", async () => {
     const { comment } = await populate();
-    await expect(run("admin", (ctx) => editComment(ctx, { commentId: comment, body: "Forged" }))).rejects.toThrow("only your own");
+    await expect(run("admin", (ctx) => editComment(ctx, { commentId: comment, body: "Forged", mentions: [] }))).rejects.toThrow("only your own");
     await raw("admin", wsA, async (c) => expect((await c.query("update comments set body = 'x'")).rowCount).toBe(0));
     await expect(
       raw("admin", wsA, (c) => c.query("insert into comments (workspace_id, task_id, author_id, body) select workspace_id, task_id, author_id, 'x' from comments")),
     ).rejects.toMatchObject(DENIED);
-    await run("member", (ctx) => editComment(ctx, { commentId: comment, body: "Edited" }));
+    await run("member", (ctx) => editComment(ctx, { commentId: comment, body: "Edited", mentions: [] }));
     expect((await run("viewer", (ctx) => loadTask(ctx, board, 1)))?.comments[0]).toMatchObject({ body: "Edited", edited: true });
     await run("admin", (ctx) => deleteComment(ctx, { commentId: comment }));
     expect((await owner.query("select 1 from comments")).rowCount).toBe(0);
@@ -327,7 +327,7 @@ describe("tasks", () => {
   it("refuses a stale description and keeps the newer one", async () => {
     const [task] = await add("Task");
     const save = (who: Who, description: string, version: number) =>
-      run(who, (ctx) => editDescription(ctx, { taskId: task!.id, description, version }));
+      run(who, (ctx) => editDescription(ctx, { taskId: task!.id, description, version, mentions: [] }));
     expect(await save("member", "First", 1)).toBe(true);
     expect(await save("admin", "Stale", 1)).toBe(false);
     expect(await run("viewer", (ctx) => loadTask(ctx, board, 1))).toMatchObject({ description: "First", descriptionVersion: 2 });

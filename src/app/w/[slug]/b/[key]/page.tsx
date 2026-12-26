@@ -4,8 +4,11 @@ import { BoardScreen } from "@/components/board/board-screen";
 import { Markdown } from "@/components/board/markdown";
 import { TaskPanel } from "@/components/board/task-panel";
 import { requireUser } from "@/lib/auth/session";
+import { uploadLimit } from "@/lib/storage";
 import { loadWorkspace } from "@/lib/workspace-page";
+import { listAttachments } from "@/services/attachments";
 import { findBoard, listCards, listColumns, listLabels, listPeople } from "@/services/boards";
+import { countUnread } from "@/services/notifications";
 import { loadTask } from "@/services/tasks";
 
 type Props = PageProps<"/w/[slug]/b/[key]">;
@@ -33,13 +36,16 @@ export default async function BoardPage({ params, searchParams }: Props) {
     const board = await findBoard(ctx, key);
     if (!board) return null;
     const number = taskNumber(taskKey, board.key);
+    const task = number === null ? null : await loadTask(ctx, board.id, number);
     return {
       board,
       columns: await listColumns(ctx, board.id),
       cards: await listCards(ctx, board.id),
       labels: await listLabels(ctx),
       people: await listPeople(ctx),
-      task: number === null ? null : await loadTask(ctx, board.id, number),
+      task,
+      files: task ? await listAttachments(ctx, task.id) : [],
+      hasUnread: task ? (await countUnread(ctx, task.id)) > 0 : false,
       canEdit: ctx.role !== "viewer",
       isAdmin: ctx.role === "admin",
     };
@@ -57,6 +63,9 @@ export default async function BoardPage({ params, searchParams }: Props) {
         {...shared}
         boardKey={board.key}
         task={task}
+        files={data.files}
+        uploadLimit={uploadLimit()}
+        hasUnread={data.hasUnread}
         description={<Markdown id="description">{task.description}</Markdown>}
         comments={comments.map((comment) => ({ ...comment, rendered: <Markdown id={comment.id}>{comment.body}</Markdown> }))}
       />

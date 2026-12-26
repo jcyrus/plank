@@ -6,3 +6,6 @@ export type Accent = (typeof ACCENTS)[number];
 
 export const PRIORITIES = ["none", "low", "medium", "high", "urgent"] as const;
 export type Priority = (typeof PRIORITIES)[number];
+
+export const NOTIFICATION_KINDS = ["assigned", "mentioned"] as const;
+export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];

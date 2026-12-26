@@ -1,0 +1,6 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "maintenance": { "schedule": "0 3 * * *", "path": "/api/maintenance", "requestMethod": "POST" }
+  }
+}

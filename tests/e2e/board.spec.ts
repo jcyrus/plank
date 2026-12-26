@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
 import { email, OPERATOR, run, shot, signIn } from "./helpers";
 
@@ -22,6 +23,8 @@ async function drag(page: Page, from: Locator, to: Locator, part = 0.5): Promise
   await page.mouse.move(b.x + b.width / 2, b.y + b.height * part, { steps: 12 });
   await page.waitForTimeout(100);
   await page.mouse.up();
+  // For 50 ms after a drop, the drag library ignores clicks.
+  await page.waitForTimeout(60);
 }
 /** Space, then the short gap any person leaves: the drag library starts listening for arrows a moment later. */
 async function pickUp(page: Page, title: string): Promise<void> {
@@ -313,6 +316,107 @@ test("filters and the list view share one address", async () => {
   await expect(member).toHaveURL(/view=list$/);
 });
 
+test("files are attached, downloaded and deleted", async () => {
+  await member.goto(`${board}?task=WEB-1`);
+  const files = member.getByRole("dialog").getByRole("region", { name: "Attachments" });
+  const input = files.getByLabel("Files to attach");
+  await input.setInputFiles([
+    { name: "brief.html", mimeType: "text/html", buffer: Buffer.from("<script>alert(1)</script>") },
+    { name: "huge.bin", mimeType: "application/zip", buffer: Buffer.alloc(1024 * 1024 + 1) },
+    { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("notes") },
+  ]);
+  await expect(files.getByText("huge.bin: Files can be up to 1 MB.")).toBeVisible();
+  await expect(files.getByRole("listitem")).toHaveCount(2);
+  await shot(member, "attachments");
+  const [download] = await Promise.all([
+    member.waitForEvent("download"),
+    files.getByRole("link", { name: "brief.html" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("brief.html");
+  expect(await readFile(await download.path(), "utf8")).toBe("<script>alert(1)</script>");
+
+  await files.getByRole("button", { name: "Delete notes.txt" }).click();
+  await files.getByRole("button", { name: "Delete file" }).click();
+  await expect(files.getByRole("listitem")).toHaveCount(1);
+
+  // An interrupted upload says so and leaves nothing behind.
+  await member.route("http://localhost:54330/**", (route) => route.abort());
+  await input.setInputFiles({ name: "lost.txt", mimeType: "text/plain", buffer: Buffer.from("lost") });
+  await expect(files.getByText(/^lost.txt: The upload was interrupted/)).toBeVisible();
+  await member.unroute("http://localhost:54330/**");
+  await expect(files.getByRole("listitem")).toHaveCount(1);
+});
+
+test("a mention reaches the inbox and email, and opening the task clears it", async () => {
+  await member.goto(`${board}?task=WEB-2`);
+  const panel = member.getByRole("dialog");
+  const field = panel.getByLabel("Add a comment");
+  await field.pressSequentially("Please check @oli");
+  const menu = panel.getByRole("listbox", { name: "People to mention" });
+  await expect(menu.getByRole("option", { name: "Olive Operator" })).toBeVisible();
+  // Escape closes the menu only.
+  await field.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  await field.pressSequentially("v");
+  await shot(member, "mention");
+  await field.press("Enter");
+  await expect(field).toHaveValue("Please check @Olive Operator ");
+  await panel.getByRole("button", { name: "Comment", exact: true }).click();
+  await expect(panel.getByText("Please check @Olive Operator")).toBeVisible();
+
+  const text = await email(OPERATOR, /mentioned in WEB-2/);
+  expect(text).toContain("Mia Member mentioned you in Deck");
+  expect(text).toContain(`${board}?task=WEB-2`);
+  await admin.goto(`/w/${slug}/inbox`);
+  await expect(admin.getByRole("link", { name: "Inbox 1 unread" })).toBeVisible();
+  await shot(admin, "inbox");
+  await admin.getByRole("link", { name: /Unread: .*mentioned you in WEB-2/ }).click();
+  await expect(admin.getByRole("dialog").getByText("Please check @Olive Operator")).toBeVisible();
+  await expect(admin.getByText("1 unread")).toHaveCount(0);
+  await admin.goto(`/w/${slug}/inbox`);
+  await expect(admin.getByRole("link", { name: /mentioned you in WEB-2/ })).toBeVisible();
+  await expect(admin.getByText("Unread:")).toHaveCount(0);
+});
+
+test("search opens from the keyboard and finds tasks and boards", async () => {
+  await member.goto(`/w/${slug}/members`);
+  await member.keyboard.press("ControlOrMeta+k");
+  const search = member.getByRole("combobox", { name: "Search tasks and boards" });
+  await search.fill("copy");
+  await expect(member.getByRole("option", { name: /Write copy/ })).toBeVisible();
+  await shot(member, "search");
+  await search.press("Enter");
+  await expect(member).toHaveURL(/task=WEB-2/);
+  await expect(member.getByRole("dialog").getByLabel("Title")).toHaveValue("Write copy");
+  await member.goto(`/w/${slug}/members`);
+  await member.keyboard.press("ControlOrMeta+k");
+  await search.fill("zzz");
+  await expect(member.getByText('Nothing matches "zzz".')).toBeVisible();
+  await search.fill("website");
+  await search.press("Enter");
+  await expect(member).toHaveURL(new RegExp(`${board}$`));
+});
+
+test("other workspaces and signed-out visitors get no files or results", async ({ browser, request }) => {
+  await member.goto(`${board}?task=WEB-1`);
+  const href = (await member.getByRole("link", { name: "brief.html" }).getAttribute("href"))!;
+  const outsider = await browser.newContext();
+  const page = await outsider.newPage();
+  // Signed out: nothing is found, and a file link leads to sign-in.
+  expect((await page.request.get(`/w/${slug}/search?q=copy`)).status()).toBe(401);
+  await page.goto(href);
+  await expect(page).toHaveURL(/\/login/);
+  await outsider.close();
+  expect((await member.request.get(`/w/acme-co/search?q=a`)).status()).toBe(404);
+  expect((await member.request.get(href.replace(slug, "acme-co"))).status()).toBe(404);
+
+  expect((await request.post("/api/maintenance")).status()).toBe(401);
+  expect((await request.post("/api/maintenance", { headers: { Authorization: "Bearer wrong" } })).status()).toBe(401);
+  const run = await request.post("/api/maintenance", { headers: { Authorization: "Bearer end-to-end-cron-secret" } });
+  expect(await run.json()).toMatchObject({ expiredUploads: 0, emails: { failed: 0 }, files: { failed: 0 } });
+});
+
 test("a viewer reads everything and has no controls", async () => {
   await viewer.goto(board);
   await expect(card(viewer, "Fix the header")).toBeVisible();
@@ -324,6 +428,7 @@ test("a viewer reads everything and has no controls", async () => {
   await card(viewer, "Fix the header").click();
   const panel = viewer.getByRole("dialog");
   await expect(panel.getByText("Looks good")).toBeVisible();
+  await expect(panel.getByRole("link", { name: "brief.html" })).toBeVisible();
   await expect(panel.locator(":is(input, textarea, select):enabled")).toHaveCount(0);
   await expect(panel.getByRole("button")).toHaveCount(1);
   await viewer.setViewportSize({ width: 390, height: 844 });

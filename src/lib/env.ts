@@ -11,17 +11,33 @@ const schema = z
     AUTH_SECRET: z.string().min(32, "must be at least 32 characters"),
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     AUTH_DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+    WORKER_DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     SMTP_URL: z.url({ protocol: /^smtps?$/ }),
     MAIL_FROM: z.string().min(3),
     GOOGLE_CLIENT_ID: optional,
     GOOGLE_CLIENT_SECRET: optional,
     CLIENT_IP_HEADER: optional,
+    CRON_SECRET: optional.refine((value) => !value || value.length >= 16, "must be at least 16 characters"),
+    S3_ENDPOINT: optional.refine((value) => !value || /^https?:\/\//.test(value), "must be an http(s) URL"),
+    S3_BUCKET: optional,
+    S3_ACCESS_KEY_ID: optional,
+    S3_SECRET_ACCESS_KEY: optional,
+    S3_REGION: z.string().optional().transform((value) => value || "auto"),
+    // A single S3 upload cannot exceed 5 GB.
+    MAX_UPLOAD_MB: z.string().optional().transform((value) => Number(value || "50")).pipe(z.number().int().min(1).max(5000)),
   })
   .refine((env) => !env.GOOGLE_CLIENT_ID === !env.GOOGLE_CLIENT_SECRET, {
     message: "Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither",
   })
+  .refine(
+    (env) => new Set([env.S3_ENDPOINT, env.S3_BUCKET, env.S3_ACCESS_KEY_ID, env.S3_SECRET_ACCESS_KEY].map(Boolean)).size === 1,
+    { message: "Set all of S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or none" },
+  )
   .refine((env) => !env.APP_URL.startsWith("https:") || !env.AUTH_SECRET.startsWith("local-development"), {
     message: "AUTH_SECRET is the public example value; generate one with: openssl rand -base64 32",
+  })
+  .refine((env) => !env.APP_URL.startsWith("https:") || !env.CRON_SECRET?.startsWith("local-development"), {
+    message: "CRON_SECRET is the public example value; generate one with: openssl rand -base64 32",
   });
 
 export type Env = z.infer<typeof schema>;

@@ -11,6 +11,8 @@ export interface ActionState {
   link?: string;
   /** Someone else saved first, and this change was not applied. */
   conflict?: boolean;
+  /** Where the browser should send the file. */
+  upload?: { id: string; url: string };
 }
 
 /** Validates input and turns failures into messages people can act on. */

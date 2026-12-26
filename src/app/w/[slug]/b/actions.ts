@@ -40,7 +40,14 @@ export async function moveBoardAction(slug: string, input: z.input<typeof boards
 }
 
 export async function deleteBoardAction(slug: string, _: ActionState, form: FormData): Promise<ActionState> {
-  const state = await workspaceAction(slug, boards.deleteBoardInput, Object.fromEntries(form), boards.deleteBoard);
+  const state = await workspaceAction(
+    slug,
+    boards.deleteBoardInput,
+    Object.fromEntries(form),
+    boards.deleteBoard,
+    undefined,
+    true,
+  );
   if (!state.error) redirect(`/w/${encodeURIComponent(slug)}`);
   return state;
 }
@@ -103,15 +110,20 @@ export async function moveTaskAction(slug: string, input: z.input<typeof tasks.m
 }
 
 export async function editTaskAction(slug: string, input: z.input<typeof tasks.editTaskInput>): Promise<ActionState> {
-  return workspaceAction(slug, tasks.editTaskInput, input, tasks.editTask, tasks.taskError);
+  return workspaceAction(slug, tasks.editTaskInput, input, tasks.editTask, tasks.taskError, true);
 }
 
 export async function editDescriptionAction(
   slug: string,
   input: z.input<typeof tasks.editDescriptionInput>,
 ): Promise<ActionState> {
-  return workspaceAction(slug, tasks.editDescriptionInput, input, async (ctx, parsed) =>
-    (await tasks.editDescription(ctx, parsed)) ? {} : { conflict: true },
+  return workspaceAction(
+    slug,
+    tasks.editDescriptionInput,
+    input,
+    async (ctx, parsed) => ((await tasks.editDescription(ctx, parsed)) ? {} : { conflict: true }),
+    undefined,
+    true,
   );
 }
 
@@ -128,21 +140,21 @@ export async function restoreTaskAction(slug: string, input: z.input<typeof task
 }
 
 export async function deleteTaskAction(slug: string, input: z.input<typeof tasks.taskInput>): Promise<ActionState> {
-  return workspaceAction(slug, tasks.taskInput, input, tasks.deleteTask);
+  return workspaceAction(slug, tasks.taskInput, input, tasks.deleteTask, undefined, true);
 }
 
 export async function addCommentAction(
   slug: string,
   input: z.input<typeof tasks.newCommentInput>,
 ): Promise<ActionState> {
-  return workspaceAction(slug, tasks.newCommentInput, input, tasks.addComment, tasks.taskError);
+  return workspaceAction(slug, tasks.newCommentInput, input, tasks.addComment, tasks.taskError, true);
 }
 
 export async function editCommentAction(
   slug: string,
   input: z.input<typeof tasks.editCommentInput>,
 ): Promise<ActionState> {
-  return workspaceAction(slug, tasks.editCommentInput, input, tasks.editComment);
+  return workspaceAction(slug, tasks.editCommentInput, input, tasks.editComment, undefined, true);
 }
 
 export async function deleteCommentAction(

@@ -1,10 +1,12 @@
 "use client";
 
-import { CheckIcon, ChevronsUpDownIcon, KanbanIcon, PlusIcon, SettingsIcon, UsersIcon } from "lucide-react";
+import { InboxIcon, type LucideIcon, CheckIcon, ChevronsUpDownIcon, KanbanIcon, PlusIcon, SettingsIcon, UsersIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
+import { useRefreshOnFocus } from "@/hooks/use-refresh-on-focus";
 import type { ReactNode } from "react";
+import { CommandMenu } from "./command-menu";
 import { SignalFlag } from "@/components/common/signal-flag";
 import { signOut } from "@/components/common/sign-out-button";
 import {
@@ -33,6 +35,7 @@ interface Props {
   canCreate: boolean;
   user: { name: string; email: string };
   boards: { key: string; name: string }[];
+  unread: number;
 }
 
 const trigger =
@@ -53,11 +56,13 @@ function NavLink({ href, active, children }: { href: string; active: boolean; ch
   );
 }
 
-export function Sidebar({ current, workspaces, isAdmin, canCreate, user, boards }: Props) {
+export function Sidebar({ current, workspaces, isAdmin, canCreate, user, boards, unread }: Props) {
   const pathname = usePathname();
   const { theme, setTheme } = useTheme();
   const base = `/w/${current.slug}`;
-  const links = [
+  useRefreshOnFocus();
+  const links: { href: string; label: string; icon: LucideIcon; count?: number }[] = [
+    { href: `${base}/inbox`, label: "Inbox", icon: InboxIcon, count: unread },
     { href: `${base}/members`, label: "Members", icon: UsersIcon },
     ...(isAdmin ? [{ href: `${base}/settings`, label: "Settings", icon: SettingsIcon }] : []),
   ];
@@ -92,6 +97,8 @@ export function Sidebar({ current, workspaces, isAdmin, canCreate, user, boards 
         </DropdownMenuContent>
       </DropdownMenu>
 
+      <CommandMenu slug={current.slug} boards={boards} isAdmin={isAdmin} />
+
       <nav aria-label="Boards" className="flex min-h-0 min-w-0 gap-0.5 overflow-auto md:mt-2 md:flex-col">
         {boards.map(({ key, name }) => {
           const href = `${base}/b/${key}`;
@@ -111,10 +118,16 @@ export function Sidebar({ current, workspaces, isAdmin, canCreate, user, boards 
       </nav>
 
       <nav aria-label="Workspace" className="flex gap-0.5 md:mt-2 md:flex-col md:border-t md:pt-2">
-        {links.map(({ href, label, icon: Icon }) => (
+        {links.map(({ href, label, icon: Icon, count }) => (
           <NavLink key={href} href={href} active={pathname === href}>
             <Icon className="size-4 shrink-0" />
             <span className="max-md:sr-only">{label}</span>
+            {count ? (
+              <span className="ml-auto rounded-full bg-primary px-1.5 text-[11px] leading-4 font-semibold text-primary-foreground">
+                {count > 99 ? "99+" : count}
+                <span className="sr-only"> unread</span>
+              </span>
+            ) : null}
           </NavLink>
         ))}
       </nav>

@@ -20,7 +20,12 @@ async function main(): Promise<void> {
     "drop database if exists plank_e2e with (force)",
     "create database plank_e2e",
   );
-  await migrateDatabase({ owner: url("plank_owner"), app: url("plank_app"), auth: url("plank_auth") });
+  await migrateDatabase({
+    owner: url("plank_owner"),
+    app: url("plank_app"),
+    auth: url("plank_auth"),
+    worker: url("plank_worker"),
+  });
   await run(
     url("plank_owner"),
     `with person as (insert into users (email, email_verified) values ('${OPERATOR}', true) returning id)

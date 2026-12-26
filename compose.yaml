@@ -17,5 +17,22 @@ services:
   mailpit:
     image: axllent/mailpit:v1.27
     ports: ["127.0.0.1:1026:1025", "127.0.0.1:8026:8025"]
+  # An S3 gateway over a local folder. Each top-level folder is a bucket.
+  storage:
+    image: versity/versitygw:v1.12.0
+    entrypoint: ["sh", "-c", "mkdir -p /data/plank && exec versitygw --health /health posix /data"]
+    environment:
+      ROOT_ACCESS_KEY: plank
+      ROOT_SECRET_KEY: plank-local-storage
+      VGW_REGION: auto
+      VGW_CORS_ALLOW_ORIGIN: "*"
+    ports: ["127.0.0.1:54330:7070"]
+    volumes: ["storage:/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:7070/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
 volumes:
   postgres:
+  storage:

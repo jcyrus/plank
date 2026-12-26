@@ -15,6 +15,7 @@ import {
   restoreTaskAction,
   setLabelsAction,
 } from "@/app/w/[slug]/b/actions";
+import { markReadAction } from "@/app/w/[slug]/inbox/actions";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -38,8 +39,11 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { useMutation } from "@/hooks/use-mutation";
 import { PRIORITIES, type Priority } from "@/lib/roles";
+import type { Attachment } from "@/services/attachments";
 import type { BoardColumn, Label, Person } from "@/services/boards";
 import type { Comment, TaskDetail } from "@/services/tasks";
+import { Attachments } from "./attachments";
+import { MentionTextarea } from "./mention-textarea";
 import { DueDate, ErrorBanner, LabelChip, LocalTime, PRIORITY_NAMES } from "./task-bits";
 
 export type RenderedComment = Comment & { rendered: ReactNode };
@@ -51,6 +55,10 @@ interface Props {
   /** Markdown is rendered on the server and handed over ready to show. */
   description: ReactNode;
   comments: RenderedComment[];
+  files: Attachment[];
+  uploadLimit: number | null;
+  /** Someone notified this person about the task, and they have not seen it yet. */
+  hasUnread: boolean;
   columns: BoardColumn[];
   labels: Label[];
   people: Person[];
@@ -60,7 +68,9 @@ interface Props {
 }
 
 export function TaskPanel(props: Props) {
-  const { slug, boardKey, task, description, comments, columns, labels, people, userId, canEdit, isAdmin } = props;
+  const { slug, boardKey, task, description, comments, files, uploadLimit, hasUnread } = props;
+  const { columns, labels, people, userId, canEdit, isAdmin } = props;
+  const others = people.filter(({ id }) => id !== userId);
   const router = useRouter();
   const { mutate, pending, error, dismiss } = useMutation();
   const [shown, patch] = useOptimistic(task, (current, change: Partial<typeof task>) => ({ ...current, ...change }));
@@ -71,6 +81,10 @@ export function TaskPanel(props: Props) {
     else drafts.current.delete(name);
   };
   const taskId = task.id;
+  useEffect(() => {
+    // Best effort: if it fails, the notification simply stays unread.
+    if (hasUnread) void markReadAction(slug, { taskId }).catch(() => undefined);
+  }, [hasUnread, slug, taskId]);
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (drafts.current.size) event.preventDefault();
@@ -244,7 +258,19 @@ export function TaskPanel(props: Props) {
             task={task}
             rendered={description}
             canEdit={canEdit}
+            people={others}
             onDraft={(dirty) => setDraft("description", dirty)}
+          />
+
+          <Attachments
+            slug={slug}
+            taskId={taskId}
+            files={files}
+            userId={userId}
+            canEdit={canEdit}
+            isAdmin={isAdmin}
+            limit={uploadLimit}
+            onBusy={(busy) => setDraft("upload", busy)}
           />
 
           <section className="grid gap-4 border-t pt-4" aria-label="Comments">
@@ -256,6 +282,7 @@ export function TaskPanel(props: Props) {
                     key={comment.id}
                     slug={slug}
                     comment={comment}
+                    people={others}
                     canEdit={canEdit && comment.authorId === userId}
                     canDelete={isAdmin || (canEdit && comment.authorId === userId)}
                     onDraft={(dirty) => setDraft(comment.id, dirty)}
@@ -267,7 +294,8 @@ export function TaskPanel(props: Props) {
               <CommentEditor
                 label="Add a comment"
                 submit="Comment"
-                action={(body) => addCommentAction(slug, { taskId, body })}
+                people={others}
+                action={(body, mentions) => addCommentAction(slug, { taskId, body, mentions })}
                 onDraft={(dirty) => setDraft("comment", dirty)}
               />
             ) : (
@@ -398,18 +426,21 @@ function Description({
   task,
   rendered,
   canEdit,
+  people,
   onDraft,
 }: {
   slug: string;
   task: Omit<TaskDetail, "comments">;
   rendered: ReactNode;
   canEdit: boolean;
+  people: Person[];
   onDraft: (dirty: boolean) => void;
 }) {
   // The version editing began from. A background refresh must not move it, or a stale save would pass.
   const [editing, setEditing] = useState<{ version: number } | null>(null);
   const [draft, setDraft] = useState("");
   const [conflict, setConflict] = useState(false);
+  const mentions = useRef(new Set<string>());
   const { mutate, pending, error } = useMutation();
 
   function stop() {
@@ -418,7 +449,7 @@ function Description({
     onDraft(false);
   }
   function save(version: number) {
-    mutate(() => editDescriptionAction(slug, { taskId: task.id, description: draft, version }), {
+    mutate(() => editDescriptionAction(slug, { taskId: task.id, description: draft, version, mentions: [...mentions.current] }), {
       onSuccess: (state) => (state.conflict ? setConflict(true) : stop()),
     });
   }
@@ -434,6 +465,7 @@ function Description({
               size="sm"
               aria-label="Edit description"
               onClick={() => {
+                mentions.current.clear();
                 setDraft(task.description);
                 setEditing({ version: task.descriptionVersion });
               }}
@@ -460,14 +492,16 @@ function Description({
           <p>Copy anything you need into your text below, then save it over theirs, or cancel to keep theirs.</p>
         </div>
       )}
-      <Textarea
+      <MentionTextarea
         autoFocus
         aria-label="Description"
         rows={10}
+        people={people}
+        onMention={(id) => mentions.current.add(id)}
         value={draft}
-        onChange={(event) => {
-          setDraft(event.target.value);
-          onDraft(event.target.value !== task.description);
+        onValueChange={(value) => {
+          setDraft(value);
+          onDraft(value !== task.description);
         }}
       />
       {error && (
@@ -496,6 +530,7 @@ function CommentEditor({
   label,
   submit,
   initial = "",
+  people,
   action,
   onDraft,
   onDone,
@@ -503,13 +538,16 @@ function CommentEditor({
   label: string;
   submit: string;
   initial?: string;
+  people: Person[];
   action: Parameters<typeof useCommentSave>[0];
   onDraft: (dirty: boolean) => void;
   onDone?: () => void;
 }) {
   const [body, setBody] = useState(initial);
+  const mentions = useRef(new Set<string>());
   const { save, pending, error } = useCommentSave(action, () => {
     setBody("");
+    mentions.current.clear();
     onDraft(false);
     onDone?.();
   });
@@ -518,24 +556,26 @@ function CommentEditor({
       className="grid gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        save(body);
+        save(body, mentions.current);
       }}
       onKeyDown={(event) => {
         if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
           event.preventDefault();
-          save(body);
+          save(body, mentions.current);
         }
       }}
     >
-      <Textarea
+      <MentionTextarea
         aria-label={label}
         placeholder={label}
         rows={3}
         autoFocus={Boolean(onDone)}
+        people={people}
+        onMention={(id) => mentions.current.add(id)}
         value={body}
-        onChange={(event) => {
-          setBody(event.target.value);
-          onDraft(event.target.value.trim() !== initial.trim());
+        onValueChange={(value) => {
+          setBody(value);
+          onDraft(value.trim() !== initial.trim());
         }}
       />
       {error && (
@@ -565,13 +605,16 @@ function CommentEditor({
   );
 }
 
-function useCommentSave(action: (body: string) => ReturnType<typeof addCommentAction>, onSaved: () => void) {
+function useCommentSave(
+  action: (body: string, mentions: string[]) => ReturnType<typeof addCommentAction>,
+  onSaved: () => void,
+) {
   const { mutate, pending, error } = useMutation();
   return {
     pending,
     error,
-    save(body: string) {
-      if (body.trim() && !pending) mutate(() => action(body), { onSuccess: onSaved });
+    save(body: string, mentions: Set<string>) {
+      if (body.trim() && !pending) mutate(() => action(body, [...mentions]), { onSuccess: onSaved });
     },
   };
 }
@@ -579,12 +622,14 @@ function useCommentSave(action: (body: string) => ReturnType<typeof addCommentAc
 function CommentItem({
   slug,
   comment,
+  people,
   canEdit,
   canDelete,
   onDraft,
 }: {
   slug: string;
   comment: RenderedComment;
+  people: Person[];
   canEdit: boolean;
   canDelete: boolean;
   onDraft: (dirty: boolean) => void;
@@ -617,7 +662,8 @@ function CommentItem({
           label="Edit comment"
           submit="Save comment"
           initial={comment.body}
-          action={(body) => editCommentAction(slug, { commentId: comment.id, body })}
+          people={people}
+          action={(body, mentions) => editCommentAction(slug, { commentId: comment.id, body, mentions })}
           onDraft={onDraft}
           onDone={() => setMode("read")}
         />

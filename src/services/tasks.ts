@@ -6,6 +6,7 @@ import { boards, columns, comments, labels, taskLabels, tasks, users } from "@/l
 import { PRIORITIES, type Priority } from "@/lib/roles";
 import { columnBoard } from "./boards";
 import { constraintOf, UserError } from "./errors";
+import { mentionsInput, notifyMentions } from "./notifications";
 import { labelsKey, positionFor, takeTurns } from "./ordering";
 
 const title = z.string().trim().min(1, "Enter a title.").max(500, "Use 500 characters or fewer.");
@@ -30,11 +31,12 @@ export const editDescriptionInput = z.object({
   description: z.string().max(100_000, "Use 100,000 characters or fewer."),
   /** The version the edit started from. */
   version: z.int().positive(),
+  mentions: mentionsInput,
 });
 export const setLabelsInput = z.object({ taskId: z.uuid(), labelIds: z.array(z.uuid()).max(50) });
 export const taskInput = z.object({ taskId: z.uuid() });
-export const newCommentInput = z.object({ taskId: z.uuid(), body: commentBody });
-export const editCommentInput = z.object({ commentId: z.uuid(), body: commentBody });
+export const newCommentInput = z.object({ taskId: z.uuid(), body: commentBody, mentions: mentionsInput });
+export const editCommentInput = z.object({ commentId: z.uuid(), body: commentBody, mentions: mentionsInput });
 export const deleteCommentInput = z.object({ commentId: z.uuid() });
 
 export interface Comment {
@@ -170,7 +172,7 @@ export async function editTask(
 /** Returns false, saving nothing, if someone changed the description after this edit began. */
 export async function editDescription(
   ctx: WorkspaceContext,
-  { taskId, description, version }: z.infer<typeof editDescriptionInput>,
+  { taskId, description, version, mentions }: z.infer<typeof editDescriptionInput>,
 ): Promise<boolean> {
   requireEditor(ctx);
   const saved = await ctx.db
@@ -178,7 +180,10 @@ export async function editDescription(
     .set({ description, descriptionVersion: version + 1 })
     .where(and(thisTask(ctx, taskId), eq(tasks.descriptionVersion, version)))
     .returning({ id: tasks.id });
-  if (saved.length) return true;
+  if (saved.length) {
+    await notifyMentions(ctx, { taskId, commentId: null, text: description, userIds: mentions });
+    return true;
+  }
   const [exists] = await ctx.db.select({ id: tasks.id }).from(tasks).where(thisTask(ctx, taskId));
   if (!exists) throw new UserError(GONE);
   return false;
@@ -231,7 +236,12 @@ export async function deleteTask(ctx: WorkspaceContext, input: z.infer<typeof ta
 
 export async function addComment(ctx: WorkspaceContext, input: z.infer<typeof newCommentInput>): Promise<void> {
   requireEditor(ctx);
-  await ctx.db.insert(comments).values({ ...input, workspaceId: ctx.workspace.id, authorId: ctx.userId });
+  const { mentions, ...values } = input;
+  const [comment] = await ctx.db
+    .insert(comments)
+    .values({ ...values, workspaceId: ctx.workspace.id, authorId: ctx.userId })
+    .returning({ id: comments.id });
+  await notifyMentions(ctx, { taskId: input.taskId, commentId: comment!.id, text: input.body, userIds: mentions });
 }
 
 export async function editComment(ctx: WorkspaceContext, input: z.infer<typeof editCommentInput>): Promise<void> {
@@ -246,8 +256,10 @@ export async function editComment(ctx: WorkspaceContext, input: z.infer<typeof e
         eq(comments.authorId, ctx.userId),
       ),
     )
-    .returning({ id: comments.id });
-  if (!changed.length) throw new UserError("You can edit only your own comments.");
+    .returning({ taskId: comments.taskId });
+  if (!changed[0]) throw new UserError("You can edit only your own comments.");
+  const { taskId } = changed[0];
+  await notifyMentions(ctx, { taskId, commentId: input.commentId, text: input.body, userIds: input.mentions });
 }
 
 export async function deleteComment(ctx: WorkspaceContext, input: z.infer<typeof deleteCommentInput>): Promise<void> {

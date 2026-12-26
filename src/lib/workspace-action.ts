@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import type { z } from "zod";
 import { type ActionState, runAction } from "./action";
 import { requireUser } from "./auth/session";
+import { deliverSoon } from "./maintenance";
 import { withWorkspace, type WorkspaceContext } from "./db/tenant";
 
 /**
@@ -15,6 +16,8 @@ export async function workspaceAction<S extends z.ZodType>(
   input: unknown,
   run: (ctx: WorkspaceContext, input: z.output<S>) => Promise<ActionState | void>,
   translate?: (error: unknown) => unknown,
+  /** Set when the change may have queued email or file deletions. */
+  delivers = false,
 ): Promise<ActionState> {
   const user = await requireUser();
   return runAction(
@@ -22,6 +25,7 @@ export async function workspaceAction<S extends z.ZodType>(
     input,
     async (parsed) => {
       const result = await withWorkspace(user.id, slug, (ctx) => run(ctx, parsed));
+      if (delivers) deliverSoon();
       revalidatePath("/w/[slug]", "layout");
       return result ?? {};
     },

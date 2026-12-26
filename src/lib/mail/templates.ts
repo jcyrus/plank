@@ -1,3 +1,5 @@
+import type { NotificationKind } from "../roles";
+
 export interface Message {
   subject: string;
   text: string;
@@ -42,6 +44,35 @@ export function invitationEmail(input: { workspace: string; inviter: { name: str
       `<p style="margin:0">${escapeHtml(inviter)} invited you to the <strong>${escapeHtml(workspace)}</strong> workspace on Plank.</p>
 <p style="margin:8px 0 0;color:#566774">This invitation expires in 7 days.</p>`,
       { label: "Accept invitation", url: input.url },
+    ),
+  };
+}
+
+export function notificationEmail(
+  appUrl: string,
+  input: {
+    kind: NotificationKind;
+    actor_name: string;
+    workspace_name: string;
+    workspace_slug: string;
+    board_key: string;
+    task_number: number;
+    task_title: string;
+  },
+): Message {
+  const key = `${input.board_key}-${input.task_number}`;
+  const did = input.kind === "assigned" ? "assigned you a task" : "mentioned you";
+  const actor = singleLine(input.actor_name);
+  const title = singleLine(input.task_title);
+  const workspace = singleLine(input.workspace_name);
+  const url = `${appUrl}/w/${input.workspace_slug}/b/${input.board_key}?task=${key}`;
+  return {
+    subject: input.kind === "assigned" ? `${key} was assigned to you` : `You were mentioned in ${key}`,
+    text: `${actor} ${did} in ${workspace}.\n\n${key}: ${title}\n${url}`,
+    html: layout(
+      `<p style="margin:0">${escapeHtml(actor)} ${did} in ${escapeHtml(workspace)}.</p>
+<p style="margin:12px 0 0"><span style="color:#566774">${escapeHtml(key)}</span> <strong>${escapeHtml(title)}</strong></p>`,
+      { label: "Open task", url },
     ),
   };
 }

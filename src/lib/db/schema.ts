@@ -17,7 +17,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { ACCENTS, PRIORITIES, WORKSPACE_ROLES } from "../roles";
+import { ACCENTS, NOTIFICATION_KINDS, PRIORITIES, WORKSPACE_ROLES } from "../roles";
 
 /*
  * Tables only. Grants, RLS policies, functions and triggers are SQL migrations in /drizzle.
@@ -348,7 +348,107 @@ export const comments = pgTable(
       columns: [t.workspaceId, t.taskId],
       foreignColumns: [tasks.workspaceId, tasks.id],
     }).onDelete("cascade"),
+    // Lets a notification name a comment together with its task.
+    unique("comments_workspace_id_task_id_id_key").on(t.workspaceId, t.taskId, t.id),
     index("comments_task_idx").on(t.workspaceId, t.taskId, t.createdAt),
     check("comments_body_length", sql`char_length(${t.body}) between 1 and 20000`),
+  ],
+).enableRLS();
+
+// ---- Files ----
+
+/** The stored object's key is always `{workspace_id}/{id}`, so it is not repeated here. */
+export const attachments = pgTable(
+  "attachments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId(),
+    taskId: uuid("task_id").notNull(),
+    uploadedBy: uuid("uploaded_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    name: text("name").notNull(),
+    size: bigint("size", { mode: "number" }).notNull(),
+    createdAt: createdAt(),
+    /** Set once storage confirms the upload. Until then only the uploader sees the row. */
+    readyAt: at("ready_at"),
+  },
+  (t) => [
+    foreignKey({
+      name: "attachments_task_fk",
+      columns: [t.workspaceId, t.taskId],
+      foreignColumns: [tasks.workspaceId, tasks.id],
+    }).onDelete("cascade"),
+    index("attachments_task_idx").on(t.workspaceId, t.taskId, t.createdAt),
+    index("attachments_abandoned_idx")
+      .on(t.createdAt)
+      .where(sql`${t.readyAt} is null`),
+    check("attachments_name_length", sql`char_length(${t.name}) between 1 and 255`),
+    check("attachments_size_positive", sql`${t.size} > 0`),
+  ],
+).enableRLS();
+
+/**
+ * Stored objects to delete, queued by a trigger however the attachment went away. No foreign key: the
+ * queue has to outlive the workspace. Only the worker's functions touch it.
+ */
+export const storageDeletions = pgTable(
+  "storage_deletions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id").notNull(),
+    objectKey: text("object_key").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    dueAt: at("due_at").notNull().defaultNow(),
+  },
+  (t) => [index("storage_deletions_due_idx").on(t.dueAt)],
+).enableRLS();
+
+// ---- Notifications ----
+
+export const notificationKind = pgEnum("notification_kind", NOTIFICATION_KINDS);
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId(),
+    /** References memberships, so leaving a workspace clears its inbox. */
+    recipientId: uuid("recipient_id").notNull(),
+    actorId: uuid("actor_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    kind: notificationKind("kind").notNull(),
+    taskId: uuid("task_id").notNull(),
+    /** The comment holding a mention; null for a mention in a description. */
+    commentId: uuid("comment_id"),
+    createdAt: createdAt(),
+    readAt: at("read_at"),
+    emailedAt: at("emailed_at"),
+    emailAttempts: integer("email_attempts").notNull().default(0),
+    emailDueAt: at("email_due_at").notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "notifications_recipient_fk",
+      columns: [t.workspaceId, t.recipientId],
+      foreignColumns: [memberships.workspaceId, memberships.userId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "notifications_task_fk",
+      columns: [t.workspaceId, t.taskId],
+      foreignColumns: [tasks.workspaceId, tasks.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "notifications_comment_fk",
+      columns: [t.workspaceId, t.taskId, t.commentId],
+      foreignColumns: [comments.workspaceId, comments.taskId, comments.id],
+    }).onDelete("cascade"),
+    check("notifications_not_to_self", sql`${t.recipientId} <> ${t.actorId}`),
+    index("notifications_inbox_idx").on(t.workspaceId, t.recipientId, t.createdAt),
+    index("notifications_task_idx").on(t.workspaceId, t.taskId),
+    index("notifications_email_idx")
+      .on(t.emailDueAt)
+      .where(sql`${t.emailedAt} is null and ${t.readAt} is null`),
   ],
 ).enableRLS();

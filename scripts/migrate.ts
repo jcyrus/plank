@@ -6,6 +6,7 @@ async function main(): Promise<void> {
     owner: requireEnv("MIGRATION_DATABASE_URL"),
     app: requireEnv("DATABASE_URL"),
     auth: requireEnv("AUTH_DATABASE_URL"),
+    worker: requireEnv("WORKER_DATABASE_URL"),
   });
   console.log("Database is up to date.");
 }

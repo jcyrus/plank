@@ -9,7 +9,6 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsClient } from "@/hooks/use-is-client";
 import { useMutation } from "@/hooks/use-mutation";
-import { useRefreshOnFocus } from "@/hooks/use-refresh-on-focus";
 import { matches, readFilters, writeFilters } from "@/lib/filters";
 import { moveItem } from "@/lib/move-item";
 import { cn } from "@/lib/utils";
@@ -37,6 +36,7 @@ interface Props {
 }
 
 const SHORTCUTS = [
+  ["Ctrl K or ⌘K", "Search tasks and boards"],
   ["C", "New task"],
   ["Arrow keys", "Go between tasks"],
   ["Enter", "Open the task"],
@@ -56,7 +56,6 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
   const [composingIn, setComposingIn] = useState<string | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const { mutate, pending, error, dismiss } = useMutation();
-  useRefreshOnFocus();
 
   const [shownCards, moveCardNow] = useOptimistic(cards, (current, move: { columnId: string; drop: Drop }) => {
     const moved = current.find(({ id }) => id === move.drop.id);
