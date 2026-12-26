@@ -15,6 +15,7 @@ import {
   restoreTaskAction,
   setLabelsAction,
 } from "@/app/w/[slug]/b/actions";
+import { onLeave } from "@/lib/leave";
 import { markReadAction } from "@/app/w/[slug]/inbox/actions";
 import {
   AlertDialog,
@@ -93,6 +94,13 @@ export function TaskPanel(props: Props) {
     return () => window.removeEventListener("beforeunload", warn);
   }, []);
 
+  function mayDiscard() {
+    if (!drafts.current.size) return true;
+    const uploading = drafts.current.has("upload") && drafts.current.size === 1;
+    return window.confirm(uploading ? "A file is still uploading. Leave this task anyway?" : "Discard your unsaved text?");
+  }
+  useEffect(() => onLeave(mayDiscard), []);
+
   function close() {
     const query = new URLSearchParams(window.location.search);
     query.delete("task");
@@ -100,7 +108,7 @@ export function TaskPanel(props: Props) {
     router.push(rest ? `${window.location.pathname}?${rest}` : window.location.pathname, { scroll: false });
   }
   function requestClose() {
-    if (!drafts.current.size || window.confirm("Discard your unsaved text?")) close();
+    if (mayDiscard()) close();
   }
   function edit(change: { title?: string; priority?: Priority; assigneeId?: string | null; dueDate?: string | null }, onSuccess?: () => void) {
     mutate(() => editTaskAction(slug, { taskId, ...change }), { optimistic: () => patch(change), onSuccess });

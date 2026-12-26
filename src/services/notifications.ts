@@ -61,6 +61,10 @@ export async function markRead(ctx: WorkspaceContext, { taskId }: z.infer<typeof
     .where(and(mine(ctx), isNull(notifications.readAt), taskId ? eq(notifications.taskId, taskId) : undefined));
 }
 
+/** Whether the text has "@name" as a whole, so "@Annabel" does not count as "@Ann". */
+const names = (text: string, name: string): boolean =>
+  text.split(`@${name}`).slice(1).some((rest) => !/^[\p{L}\p{N}]/u.test(rest));
+
 /** Notifies the people picked, if they are members and their names are still in the text. */
 export async function notifyMentions(
   ctx: WorkspaceContext,
@@ -78,7 +82,7 @@ export async function notifyMentions(
         ne(memberships.userId, ctx.userId),
       ),
     );
-  for (const { id } of people.filter(({ name }) => name && text.includes(`@${name}`))) {
+  for (const { id } of people.filter(({ name }) => name && names(text, name))) {
     // Written out because plank_app may insert only these columns.
     await ctx.db.execute(sql`
       insert into notifications (workspace_id, recipient_id, actor_id, kind, task_id, comment_id)

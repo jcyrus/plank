@@ -49,7 +49,7 @@ export function MentionTextarea({ value, onValueChange, people, onMention, onKey
     if (matches.length) {
       const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
       if (step) setActive((index + step + matches.length) % matches.length);
-      else if ((event.key === "Enter" && !event.metaKey && !event.ctrlKey) || event.key === "Tab") pick(matches[index]!);
+      else if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) pick(matches[index]!);
       else if (event.key === "Escape") setCaret(null);
       else return onKeyDown?.(event);
       event.preventDefault();
@@ -67,6 +67,7 @@ export function MentionTextarea({ value, onValueChange, people, onMention, onKey
         ref={field}
         value={value}
         aria-autocomplete="list"
+        aria-haspopup="listbox"
         aria-controls={matches.length ? id : undefined}
         aria-activedescendant={matches.length ? `${id}-${index}` : undefined}
         onChange={(event) => {
@@ -77,6 +78,9 @@ export function MentionTextarea({ value, onValueChange, people, onMention, onKey
         onKeyDown={handleKeyDown}
         onBlur={() => setCaret(null)}
       />
+      <span role="status" className="sr-only">
+        {matches.length > 0 && `${matches[index]!.name}, ${index + 1} of ${matches.length}. Press Enter to mention.`}
+      </span>
       {matches.length > 0 && (
         <ul
           id={id}

@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { WorkspaceContext } from "@/lib/db/tenant";
 import { attachments, users } from "@/lib/db/schema";
@@ -23,6 +23,8 @@ export interface Attachment {
   uploader: string;
   createdAt: Date;
 }
+/** Unfinished uploads per person and workspace. Abandoned ones clear after a day. */
+const MAX_WAITING = 20;
 type Run = <T>(fn: (ctx: WorkspaceContext) => Promise<T>) => Promise<T>;
 
 const keyFor = ({ workspace }: WorkspaceContext, id: string): string => `${workspace.id}/${id}`;
@@ -56,6 +58,13 @@ export async function startUpload(
   if (ctx.role === "viewer") throw new UserError("Viewers can download files but not attach them.");
   if (limit === null) throw new UserError("File attachments are not set up on this Plank.");
   if (size > limit) throw new UserError(`Files can be up to ${formatLimit(limit)}.`);
+  const [waiting] = await ctx.db
+    .select({ total: count() })
+    .from(attachments)
+    .where(
+      and(eq(attachments.workspaceId, ctx.workspace.id), eq(attachments.uploadedBy, ctx.userId), isNull(attachments.readyAt)),
+    );
+  if (waiting!.total >= MAX_WAITING) throw new UserError("Too many of your uploads are unfinished. Try again tomorrow.");
   // Written out because plank_app may insert only these columns.
   const { rows } = await ctx.db.execute<{ id: string }>(sql`
     insert into attachments (workspace_id, task_id, uploaded_by, name, size)

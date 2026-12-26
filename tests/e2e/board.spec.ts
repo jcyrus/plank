@@ -389,6 +389,20 @@ test("search opens from the keyboard and finds tasks and boards", async () => {
   await search.press("Enter");
   await expect(member).toHaveURL(/task=WEB-2/);
   await expect(member.getByRole("dialog").getByLabel("Title")).toHaveValue("Write copy");
+
+  // Leaving through search asks before dropping unsaved text.
+  const comment = member.getByRole("dialog").getByLabel("Add a comment");
+  await comment.fill("Half a thought");
+  member.once("dialog", (dialog) => void dialog.dismiss());
+  await member.keyboard.press("ControlOrMeta+k");
+  await search.fill("fonts");
+  await search.press("Enter");
+  await search.press("Escape");
+  await expect(search).toHaveCount(0);
+  await expect(comment).toHaveValue("Half a thought");
+  await expect(member).toHaveURL(/task=WEB-2/);
+  await comment.fill("");
+
   await member.goto(`/w/${slug}/members`);
   await member.keyboard.press("ControlOrMeta+k");
   await search.fill("zzz");

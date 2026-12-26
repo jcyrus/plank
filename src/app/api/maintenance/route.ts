@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { env } from "@/lib/env";
 import { runMaintenance } from "@/lib/maintenance";
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 const digest = (value: string): Buffer => createHash("sha256").update(value).digest();
 

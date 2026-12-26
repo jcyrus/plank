@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useIsClient } from "@/hooks/use-is-client";
+import { mayLeave } from "@/lib/leave";
 import { cn } from "@/lib/utils";
 import type { FoundTask } from "@/services/search";
 
@@ -111,7 +112,7 @@ export function CommandMenu({ slug, boards, isAdmin }: Props) {
     setResults({ query: "", tasks: [] });
   }
   function run(command: Command | undefined) {
-    if (!command) return;
+    if (!command || !mayLeave()) return;
     change(false);
     router.push(command.href);
   }
@@ -135,63 +136,66 @@ export function CommandMenu({ slug, boards, isAdmin }: Props) {
           {isClient && (/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘K" : "Ctrl K")}
         </kbd>
       </button>
-      <Dialog open={open} onOpenChange={change}>
-        <DialogContent showCloseButton={false} className="top-[15%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-lg">
-          <DialogTitle className="sr-only">Search</DialogTitle>
-          <input
-            autoFocus
-            role="combobox"
-            aria-label="Search tasks and boards"
-            aria-expanded
-            aria-controls={id}
-            aria-activedescendant={commands.length ? `${id}-${index}` : undefined}
-            placeholder="Search tasks by title or key, or go to a board"
-            value={text}
-            maxLength={200}
-            onChange={(event) => {
-              setText(event.target.value);
-              setActive(0);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                move(event.key === "ArrowDown" ? 1 : -1);
-              }
-              if (event.key !== "Enter") return;
-              // Never open a match for older text: wait for the results, then open the first.
-              if (settled) run(commands[index]);
-              else submitted.current = query;
-            }}
-            className="w-full border-b bg-transparent px-4 py-3 text-base outline-none placeholder:text-muted-foreground md:text-sm"
-          />
-          <ul ref={list} id={id} role="listbox" aria-label="Results" className="max-h-80 overflow-y-auto p-1.5">
-            {commands.map((command, i) => (
-              <li key={`${command.group}-${command.id}`} role="presentation">
-                {command.group !== commands[i - 1]?.group && (
-                  <div aria-hidden className="px-2.5 pt-2 pb-1 text-xs text-muted-foreground">
-                    {command.group}
+      {/* Removed at once on closing. Left to fade out, it could be reused behind a task, hidden from screen readers. */}
+      {open && (
+        <Dialog open onOpenChange={change}>
+          <DialogContent showCloseButton={false} className="top-[15%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-lg">
+            <DialogTitle className="sr-only">Search</DialogTitle>
+            <input
+              autoFocus
+              role="combobox"
+              aria-label="Search tasks and boards"
+              aria-expanded={commands.length > 0}
+              aria-controls={id}
+              aria-activedescendant={commands.length ? `${id}-${index}` : undefined}
+              placeholder="Search tasks by title or key, or go to a board"
+              value={text}
+              maxLength={200}
+              onChange={(event) => {
+                setText(event.target.value);
+                setActive(0);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                  event.preventDefault();
+                  move(event.key === "ArrowDown" ? 1 : -1);
+                }
+                if (event.key !== "Enter") return;
+                // Never open a match for older text: wait for the results, then open the first.
+                if (settled) run(commands[index]);
+                else submitted.current = query;
+              }}
+              className="w-full border-b bg-transparent px-4 py-3 text-base outline-none placeholder:text-muted-foreground md:text-sm"
+            />
+            <ul ref={list} id={id} role="listbox" aria-label="Results" className="max-h-80 overflow-y-auto p-1.5">
+              {commands.map((command, i) => (
+                <li key={`${command.group}-${command.id}`} role="presentation">
+                  {command.group !== commands[i - 1]?.group && (
+                    <div aria-hidden className="px-2.5 pt-2 pb-1 text-xs text-muted-foreground">
+                      {command.group}
+                    </div>
+                  )}
+                  <div
+                    id={`${id}-${i}`}
+                    role="option"
+                    aria-selected={i === index}
+                    onMouseMove={() => i !== index && setActive(i)}
+                    onClick={() => run(command)}
+                    className={cn("flex cursor-default items-center gap-3 rounded-md px-2.5 py-1.5", i === index && "bg-accent")}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{command.label}</span>
+                    {command.hint && <span className="shrink-0 text-xs text-muted-foreground">{command.hint}</span>}
                   </div>
-                )}
-                <div
-                  id={`${id}-${i}`}
-                  role="option"
-                  aria-selected={i === index}
-                  onMouseMove={() => i !== index && setActive(i)}
-                  onClick={() => run(command)}
-                  className={cn("flex cursor-default items-center gap-3 rounded-md px-2.5 py-1.5", i === index && "bg-accent")}
-                >
-                  <span className="min-w-0 flex-1 truncate">{command.label}</span>
-                  {command.hint && <span className="shrink-0 text-xs text-muted-foreground">{command.hint}</span>}
-                </div>
-              </li>
-            ))}
-          </ul>
-          <p role="status" className="px-4 pb-3 text-muted-foreground empty:hidden">
-            {query && settled && results.failed && "Search is not responding. Try again in a moment."}
-            {query && settled && !results.failed && !commands.length && `Nothing matches "${query}".`}
-          </p>
-        </DialogContent>
-      </Dialog>
+                </li>
+              ))}
+            </ul>
+            <p role="status" className="px-4 pb-3 text-muted-foreground empty:hidden">
+              {query && settled && results.failed && "Search is not responding. Try again in a moment."}
+              {query && settled && !results.failed && !commands.length && `Nothing matches "${query}".`}
+            </p>
+          </DialogContent>
+        </Dialog>
+      )}
     </>
   );
 }

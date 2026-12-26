@@ -188,6 +188,7 @@ one Jira CSV and one Plane JSON export before importer work starts.** The rest o
   under row-level security. Matching 10,000 tasks directly took about 9 ms.)
 
 ### Notifications
+- Notification email goes out at once. Failed email is retried for 7 days unless the notification is read first.
 - In-app inbox for assignments and mentions, visible only to the recipient.
 - Mentions store user IDs, and only workspace members can be mentioned.
 - No notification for your own actions.

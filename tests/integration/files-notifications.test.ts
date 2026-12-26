@@ -70,7 +70,7 @@ async function addTask(who: Who, title: string): Promise<string> {
   });
 }
 const put = (url: string, body: string, type = "application/octet-stream") =>
-  fetch(url, { method: "PUT", body, headers: { "Content-Type": type } });
+  fetch(url, { method: "PUT", body, headers: { "Content-Type": type, "If-None-Match": "*" } });
 
 async function attach(who: Who, taskId: string, name: string, body: string): Promise<{ id: string; key: string }> {
   const file = await run(who, (ctx) => startUpload(ctx, { taskId, name, size: body.length }, LIMIT));
@@ -161,6 +161,23 @@ describe("attachments", () => {
     expect(await expired.text()).toMatch(/expired/i);
   });
 
+  it("never lets a checked file be replaced", async () => {
+    const { key } = await run("member", (ctx) => startUpload(ctx, { taskId: task, name: "a", size: 5 }, LIMIT));
+    const url = await uploadUrl(key, 5);
+    expect((await put(url, "first")).status).toBe(200);
+    expect((await put(url, "other")).status).toBe(412);
+    const unconditional = { method: "PUT", body: "other", headers: { "Content-Type": "application/octet-stream" } };
+    expect((await fetch(url, unconditional)).status).toBe(403);
+    expect(await (await fetch(await downloadUrl(key, "a"))).text()).toBe("first");
+  });
+
+  it("limits unfinished uploads per person", async () => {
+    const start = (who: Who) => run(who, (ctx) => startUpload(ctx, { taskId: task, name: "a", size: 5 }, LIMIT));
+    for (let i = 0; i < 20; i++) await start("member");
+    await expect(start("member")).rejects.toThrow("unfinished");
+    await start("admin");
+  });
+
   it("removes a file that did not arrive or arrived the wrong size", async () => {
     for (const actual of [null, 4]) {
       const { id } = await run("member", (ctx) => startUpload(ctx, { taskId: task, name: "a", size: 5 }, LIMIT));
@@ -219,6 +236,13 @@ describe("attachments", () => {
     await run("admin", async (ctx) => deleteBoard(ctx, { boardId: (await findBoard(ctx, "WEB"))!.id, confirmation: "WEB" }));
 
     const sendEmail = async () => undefined;
+    // Their upload links may still work, so nothing is deleted yet.
+    expect((await deliver({ db: worker, sendEmail, deleteFile: deleteObject }, 5000)).files.done).toBe(0);
+    const due = await owner.query<{ ok: boolean }>(
+      "select bool_and(due_at between now() + interval '55 minutes' and now() + interval '1 hour') as ok from storage_deletions",
+    );
+    expect(due.rows).toEqual([{ ok: true }]);
+    await owner.query("update storage_deletions set due_at = now()");
     // Storage is down: everything stays queued.
     const down = await deliver({ db: worker, sendEmail, deleteFile: () => Promise.reject(new Error("down")) }, 5000);
     expect(down.files).toEqual({ done: 0, failed: 3 });
@@ -260,6 +284,7 @@ describe("notifications", () => {
   it("tells people picked and still named in the text, and only members", async () => {
     await comment("member", "@Ada and @Vic, look. Not Otto.", [ids.admin, ids.viewer, ids.other, ids.member]);
     await comment("member", "I removed the name", [ids.admin]);
+    await comment("member", "@Adam is someone else", [ids.admin]);
     expect(await inbox("admin")).toHaveLength(1);
     expect(await inbox("viewer")).toMatchObject([{ kind: "mentioned", actor: "Mia" }]);
     expect(await inbox("member")).toEqual([]);
@@ -343,6 +368,20 @@ describe("notifications", () => {
 
     await assign("admin", ids.member);
     await run("member", (ctx) => markRead(ctx, {}));
+    expect(await worker.claimEmails(10)).toEqual([]);
+  });
+
+  it("keeps retrying email for a week, at least daily", async () => {
+    await assign("member", ids.admin);
+    for (let i = 0; i < 12; i++) {
+      expect(await worker.claimEmails(10)).toHaveLength(1);
+      const { rows } = await owner.query<{ ok: boolean }>(
+        "select email_due_at <= now() + interval '1 day' and email_due_at > now() as ok from notifications",
+      );
+      expect(rows).toEqual([{ ok: true }]);
+      await owner.query("update notifications set email_due_at = now()");
+    }
+    await owner.query("update notifications set created_at = now() - interval '8 days'");
     expect(await worker.claimEmails(10)).toEqual([]);
   });
 

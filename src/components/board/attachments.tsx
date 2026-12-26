@@ -20,6 +20,7 @@ function send(url: string, file: File, onProgress: (percent: number) => void): P
     const request = new XMLHttpRequest();
     request.open("PUT", url);
     request.setRequestHeader("Content-Type", "application/octet-stream");
+    request.setRequestHeader("If-None-Match", "*");
     request.upload.onprogress = ({ loaded, total }) => onProgress(Math.round((loaded / total) * 100));
     request.onload = () => resolve(request.status >= 200 && request.status < 300);
     request.onerror = () => resolve(false);

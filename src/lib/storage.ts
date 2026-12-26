@@ -45,7 +45,8 @@ async function signedUrl(
  */
 export const uploadUrl = (key: string, size: number): Promise<string> =>
   signedUrl("PUT", key, UPLOAD_SECONDS, {
-    headers: { "content-length": String(size), "content-type": "application/octet-stream" },
+    // The last one refuses a second upload, which would replace a file already checked.
+    headers: { "content-length": String(size), "content-type": "application/octet-stream", "if-none-match": "*" },
   });
 
 /** Always saves to disk under the original name. An uploaded page never opens in a tab. */

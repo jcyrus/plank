@@ -54,7 +54,7 @@ credentials that can read, write and delete objects in that bucket only. Leave t
 Browsers upload straight to the bucket, so it needs a CORS rule. On R2, with your own `APP_URL`:
 
 ```json
-[{ "AllowedOrigins": ["https://plank.example.com"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600 }]
+[{ "AllowedOrigins": ["https://plank.example.com"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type", "if-none-match"], "MaxAgeSeconds": 3600 }]
 ```
 
 ### Daily maintenance
