@@ -1,12 +1,16 @@
 import type { BetterAuthOptions } from "better-auth";
 import { getIP } from "@better-auth/core/utils/ip";
+import { cimd } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
+import { mcp } from "@better-auth/mcp";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
-import { emailOTP } from "better-auth/plugins";
+import { emailOTP, jwt } from "better-auth/plugins";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import * as schema from "../db/schema";
 import { hashToken } from "../tokens";
+import { ASSISTANT_SCOPES, assistantsSupported, mcpAddress } from "./assistants";
 
 export interface AuthDeps {
   pool: Pool;
@@ -32,6 +36,39 @@ export const AUTH_PATHS = new Set([
   "/callback/google",
   "/sign-out",
 ]);
+
+/** Also reachable where outside assistants can connect. */
+export const ASSISTANT_AUTH_PATHS = new Set([
+  "/jwks",
+  "/oauth2/authorize",
+  "/oauth2/consent",
+  "/oauth2/register",
+  "/oauth2/revoke",
+  "/oauth2/token",
+]);
+
+/** Lets people connect Claude, ChatGPT or Gemini by signing in to Plank. */
+const assistantPlugins = (appUrl: string) => [
+  // Signs access tokens. Browser sessions never need one.
+  jwt({ disableSettingJwtHeader: true }),
+  mcp({
+    resource: mcpAddress(appUrl),
+    loginPage: "/login",
+    consentPage: "/connect",
+    scopes: [...ASSISTANT_SCOPES],
+    // Short, because a signed token cannot be taken back.
+    accessTokenExpiresIn: FIFTEEN_MINUTES,
+    grantTypes: ["authorization_code", "refresh_token"],
+    // Assistants introduce themselves, as nobody has arranged it with them. It gives them no access.
+    allowDynamicClientRegistration: true,
+    allowUnauthenticatedClientRegistration: true,
+    // Gemini CLI returns to this computer without saying that it is an app rather than a website.
+    clientRegistrationDefaultApplicationType: "infer",
+    // Everyone using a hosted assistant may arrive from the same few addresses.
+    rateLimit: { token: { window: 60, max: 300 }, register: { window: 60, max: 20 } },
+  }),
+  cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
+];
 
 const NO_TOKENS = {
   accessToken: null,
@@ -84,6 +121,14 @@ export function authOptions(deps: AuthDeps) {
         account: schema.accounts,
         verification: schema.verifications,
         rateLimit: schema.rateLimits,
+        jwks: schema.jwks,
+        oauthClient: schema.oauthClients,
+        oauthResource: schema.oauthResources,
+        oauthClientResource: schema.oauthClientResources,
+        oauthRefreshToken: schema.oauthRefreshTokens,
+        oauthAccessToken: schema.oauthAccessTokens,
+        oauthConsent: schema.oauthConsents,
+        oauthClientAssertion: schema.oauthClientAssertions,
       },
     }),
     advanced: {
@@ -151,6 +196,7 @@ export function authOptions(deps: AuthDeps) {
           if (await canSignIn(email)) await deps.sendCode(email, otp);
         },
       }),
+      ...(assistantsSupported(deps.appUrl) ? assistantPlugins(deps.appUrl) : []),
     ],
   } satisfies BetterAuthOptions;
 }

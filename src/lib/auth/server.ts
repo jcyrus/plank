@@ -1,10 +1,12 @@
 import "server-only";
+import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { after } from "next/server";
 import { authPool, databaseReady } from "../db/pool";
 import { env } from "../env";
 import { sendMailLogged } from "../mail/send";
 import { signInCodeEmail } from "../mail/templates";
+import { assistantsSupported } from "./assistants";
 import { authOptions } from "./options";
 
 function createAuth() {
@@ -32,4 +34,15 @@ let instance: ReturnType<typeof createAuth> | undefined;
 export async function getAuth(): Promise<ReturnType<typeof createAuth>> {
   await databaseReady();
   return (instance ??= createAuth());
+}
+
+/** The assistant asking to connect, or null unless Plank signed this request in the last few minutes. */
+export async function requestingAssistant(request: URLSearchParams): Promise<{ name: string | null } | null> {
+  const { APP_URL, AUTH_SECRET } = env();
+  if (!assistantsSupported(APP_URL) || !(await verifyOAuthQueryParams(request.toString(), AUTH_SECRET))) return null;
+  await databaseReady();
+  const { rows } = await authPool().query<{ name: string | null }>("select name from oauth_clients where client_id = $1", [
+    request.get("client_id"),
+  ]);
+  return rows[0] ?? null;
 }

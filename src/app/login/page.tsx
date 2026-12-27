@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Gate } from "@/components/common/gate";
+import { resumeAuthorization } from "@/lib/auth/assistants";
 import { getUser } from "@/lib/auth/session";
 import { env } from "@/lib/env";
 import { safePath } from "@/lib/safe-path";
@@ -9,8 +10,9 @@ import { LoginForm } from "./login-form";
 export const metadata: Metadata = { title: "Sign in" };
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
-  const { next, error } = await searchParams;
-  const destination = safePath(typeof next === "string" ? next : null);
+  const params = await searchParams;
+  const { next, error } = params;
+  const destination = resumeAuthorization(params) ?? safePath(typeof next === "string" ? next : null);
   if (await getUser()) redirect(destination);
   return (
     <Gate>
