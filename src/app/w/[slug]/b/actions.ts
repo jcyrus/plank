@@ -5,6 +5,7 @@ import type { z } from "zod";
 import type { ActionState } from "@/lib/action";
 import { workspaceAction } from "@/lib/workspace-action";
 import * as boards from "@/services/boards";
+import * as taskEdits from "@/services/task-edits";
 import * as tasks from "@/services/tasks";
 
 /*
@@ -111,6 +112,21 @@ export async function moveTaskAction(slug: string, input: z.input<typeof tasks.m
 
 export async function editTaskAction(slug: string, input: z.input<typeof tasks.editTaskInput>): Promise<ActionState> {
   return workspaceAction(slug, tasks.editTaskInput, input, tasks.editTask, tasks.taskError);
+}
+
+export async function editTasksAction(slug: string, input: z.input<typeof taskEdits.editTasksInput>): Promise<ActionState> {
+  return workspaceAction(
+    slug,
+    taskEdits.editTasksInput,
+    input,
+    async (ctx, parsed) => {
+      const skipped = await taskEdits.editTasks(ctx, parsed);
+      if (!skipped) return;
+      return { success: `Undone, except for ${skipped === 1 ? "1 task" : `${skipped} tasks`} changed or deleted since.` };
+    },
+    tasks.taskError,
+    true,
+  );
 }
 
 export async function editDescriptionAction(

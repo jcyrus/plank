@@ -16,6 +16,8 @@ export interface UndoNotice {
   text: string;
   /** Whether it can still be undone. Otherwise it just was. */
   offer: boolean;
+  /** Says more than what was undone, so it stays long enough to read. */
+  detail?: boolean;
 }
 
 const KEPT = 20;
@@ -49,6 +51,7 @@ export function useUndo() {
     setNotice({ text: `Undone: ${entry.text}`, offer: false });
     mutate(entry.run, {
       optimistic: entry.optimistic,
+      onSuccess: ({ success }) => success && setNotice({ text: success, offer: false, detail: true }),
       explain: (message) => `Not undone: ${entry.text}. ${message}`,
       onError(state) {
         setNotice(null);

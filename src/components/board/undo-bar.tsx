@@ -22,7 +22,7 @@ export function UndoBar({ className }: { className?: string }) {
         else hide();
       }, delay);
     };
-    later(notice.offer ? 7000 : 2500);
+    later(notice.offer || notice.detail ? 7000 : 2500);
     return () => clearTimeout(timer);
   }, [notice, hide]);
 

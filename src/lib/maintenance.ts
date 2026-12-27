@@ -12,7 +12,7 @@ async function delivery(): Promise<Delivery & { db: WorkerDb }> {
   await databaseReady();
   return {
     db: createWorkerDb(workerPool()),
-    sendEmail: (email) => sendMail(email.email, notificationEmail(env().APP_URL, email)),
+    sendEmail: (emails) => sendMail(emails[0]!.email, notificationEmail(env().APP_URL, emails)),
     deleteFile: storageEnabled() ? deleteObject : null,
   };
 }

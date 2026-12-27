@@ -48,6 +48,21 @@ describe("Resend", () => {
   });
 });
 
+it("writes one email about many assigned tasks, and keeps titles harmless", async () => {
+  const { notificationEmail } = await import("@/lib/mail/templates");
+  const about = Array.from({ length: 12 }, (_, index) => ({
+    kind: "assigned" as const, actor_name: "Mia", workspace_name: "Deck", workspace_slug: "deck", board_key: "WEB",
+    task_number: index + 1, task_title: "<b>Copy</b>",
+  }));
+  const one = notificationEmail("https://plank.example.com", about.slice(0, 1));
+  expect(one.subject).toBe("WEB-1 was assigned to you");
+  expect(one.text).toBe("Mia assigned you a task in Deck.\n\nWEB-1: <b>Copy</b>\nhttps://plank.example.com/w/deck/b/WEB?task=WEB-1");
+  const many = notificationEmail("https://plank.example.com", about);
+  expect(many.subject).toBe("12 tasks were assigned to you");
+  expect(many.text).toContain("WEB-10: <b>Copy</b>\nand 2 more\nhttps://plank.example.com/w/deck/b/WEB?view=list");
+  expect(many.html).not.toContain("<b>Copy");
+});
+
 it.each([
   ["neither", "", ""],
   ["both", "re_test", "smtp://localhost:1026"],
