@@ -106,7 +106,7 @@ describe("importing", () => {
     await run("admin", (ctx) => assign(ctx, { taskId: seven.id, userId: ids.viewer, assigned: true }));
     expect((await owner.query("select 1 from notifications")).rowCount).toBe(1);
     // New tasks carry on after the highest number.
-    expect(await run("member", (ctx) => createTask(ctx, { columnId: started.columns.Todo!, title: "New" }))).toBe("SHOP-8");
+    expect(await run("member", (ctx) => createTask(ctx, { columnId: started.columns.Todo!, title: "New" }))).toMatchObject({ key: "SHOP-8" });
   });
 
   it("can repeat a batch or a whole file without duplicates, even at the same time", async () => {

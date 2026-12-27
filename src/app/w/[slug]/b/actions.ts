@@ -110,7 +110,7 @@ export async function createTaskAction(slug: string, input: z.input<typeof tasks
     slug,
     tasks.newTaskInput,
     input,
-    async (ctx, parsed) => ({ success: `${await tasks.createTask(ctx, parsed)} added.` }),
+    async (ctx, parsed) => ({ success: `${(await tasks.createTask(ctx, parsed)).key} added.` }),
     tasks.taskError,
   );
 }
