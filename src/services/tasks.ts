@@ -1,9 +1,9 @@
 import { requireEditor, effectiveRole } from "./access";
-import { and, asc, eq, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { generateKeyBetween } from "fractional-indexing";
 import { z } from "zod";
 import type { WorkspaceContext } from "@/lib/db/tenant";
-import { boards, columns, comments, labels, taskAssignees, taskLabels, tasks, users } from "@/lib/db/schema";
+import { boards, columns, comments, labels, memberships, taskAssignees, taskLabels, tasks, users } from "@/lib/db/schema";
 import { PRIORITIES, type Priority } from "@/lib/roles";
 import { columnBoard } from "./boards";
 import { constraintOf, UserError } from "./errors";
@@ -13,7 +13,18 @@ import { labelsKey, positionFor, takeTurns } from "./ordering";
 const title = z.string().trim().min(1, "Enter a title.").max(500, "Use 500 characters or fewer.");
 const commentBody = z.string().trim().min(1, "Write a comment first.").max(20_000, "Use 20,000 characters or fewer.");
 
+const description = z.string().max(100_000, "Use 100,000 characters or fewer.");
+const dueDate = z.iso.date("Enter a valid date.").nullable();
+
 export const newTaskInput = z.object({ columnId: z.uuid(), title });
+/** A new task with everything filled in at once. */
+export const detailedTaskInput = newTaskInput.extend({
+  description: description.optional(),
+  priority: z.enum(PRIORITIES).optional(),
+  dueDate: dueDate.optional(),
+  labelIds: z.array(z.uuid()).max(50, "Use 50 labels or fewer.").optional(),
+  assigneeIds: z.array(z.uuid()).max(50, "Assign 50 people or fewer.").optional(),
+});
 export const moveTaskInput = z.object({
   taskId: z.uuid(),
   columnId: z.uuid(),
@@ -25,7 +36,7 @@ export const moveTaskInput = z.object({
 const taskFields = z.object({
   title: title.optional(),
   priority: z.enum(PRIORITIES).optional(),
-  dueDate: z.iso.date("Enter a valid date.").nullable().optional(),
+  dueDate: dueDate.optional(),
 });
 export const editTaskInput = taskFields.extend({
   taskId: z.uuid(),
@@ -34,7 +45,7 @@ export const editTaskInput = taskFields.extend({
 });
 export const editDescriptionInput = z.object({
   taskId: z.uuid(),
-  description: z.string().max(100_000, "Use 100,000 characters or fewer."),
+  description,
   /** The version the edit started from. */
   version: z.int().positive(),
   mentions: mentionsInput,
@@ -145,9 +156,23 @@ const liveTasks = ({ db, workspace }: WorkspaceContext, columnId: string) =>
     .where(and(eq(tasks.workspaceId, workspace.id), eq(tasks.columnId, columnId), isNull(tasks.archivedAt)))
     .orderBy(asc(tasks.position));
 
-/** Adds a task to the end of a column and returns its key, such as WEB-42. */
-export async function createTask(ctx: WorkspaceContext, input: z.infer<typeof newTaskInput>): Promise<string> {
+export interface CreatedTask {
+  /** Such as WEB-42. */
+  key: string;
+  boardKey: string;
+  number: number;
+}
+
+/**
+ * Adds a task to the end of a column. Fails before adding anything if a label or person cannot be used,
+ * so nobody is told about a task that is missing part of what they asked for.
+ */
+export async function createTask(
+  ctx: WorkspaceContext,
+  { labelIds: chosenLabels = [], assigneeIds: chosenPeople = [], ...input }: z.infer<typeof detailedTaskInput>,
+): Promise<CreatedTask> {
   const workspaceId = ctx.workspace.id;
+  const [labelIds, assigneeIds] = [[...new Set(chosenLabels)], [...new Set(chosenPeople)]];
   const [column] = await ctx.db
     .select({ boardId: columns.boardId, key: boards.key })
     .from(columns)
@@ -156,6 +181,8 @@ export async function createTask(ctx: WorkspaceContext, input: z.infer<typeof ne
   if (!column) throw new UserError("That column no longer exists. Refresh to see the current board.");
   await requireEditor(ctx, sql`app.board_role(${column.boardId})`);
   await takeTurns(ctx.db, column.boardId);
+  await checkPeople(ctx, column.boardId, assigneeIds);
+  await checkLabels(ctx, labelIds);
   const last = (await liveTasks(ctx, input.columnId)).at(-1);
   const [task] = await ctx.db
     .insert(tasks)
@@ -166,8 +193,37 @@ export async function createTask(ctx: WorkspaceContext, input: z.infer<typeof ne
       position: generateKeyBetween(last?.position ?? null, null),
       createdBy: ctx.userId,
     })
-    .returning({ number: tasks.number });
-  return `${column.key}-${task!.number}`;
+    .returning({ id: tasks.id, number: tasks.number });
+  const { id: taskId, number } = task!;
+  if (assigneeIds.length) await ctx.db.insert(taskAssignees).values(assigneeIds.map((userId) => ({ workspaceId, taskId, userId })));
+  if (labelIds.length) await ctx.db.insert(taskLabels).values(labelIds.map((labelId) => ({ workspaceId, taskId, labelId })));
+  return { key: `${column.key}-${number}`, boardKey: column.key, number };
+}
+
+async function checkPeople({ db, workspace }: WorkspaceContext, boardId: string, userIds: string[]): Promise<void> {
+  if (!userIds.length) return;
+  const allowed = await db
+    .select({ id: memberships.userId })
+    .from(memberships)
+    .where(
+      and(
+        eq(memberships.workspaceId, workspace.id),
+        inArray(memberships.userId, userIds),
+        sql`app.board_person(${boardId}, ${memberships.userId})`,
+      ),
+    );
+  if (allowed.length !== userIds.length) throw new UserError("Someone you chose cannot access this board.");
+}
+
+/** Also keeps the labels from being deleted meanwhile. Take the board's turn first, as imports and bulk edits do. */
+async function checkLabels({ db, workspace }: WorkspaceContext, labelIds: string[]): Promise<void> {
+  if (!labelIds.length) return;
+  await takeTurns(db, labelsKey(workspace.id));
+  const found = await db
+    .select({ id: labels.id })
+    .from(labels)
+    .where(and(eq(labels.workspaceId, workspace.id), inArray(labels.id, labelIds)));
+  if (found.length !== labelIds.length) throw new UserError("A label you chose no longer exists.");
 }
 
 /** Changes one row, whatever the size of the column. */

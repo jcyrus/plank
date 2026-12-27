@@ -28,6 +28,7 @@ import {
   assign,
   createTask,
   deleteComment,
+  detailedTaskInput,
   deleteTask,
   editComment,
   editDescription,
@@ -106,6 +107,101 @@ beforeEach(async () => {
   cols = (await run("admin", (ctx) => listColumns(ctx, board))).map((c) => c.id);
 });
 afterAll(() => Promise.all([owner.end(), app.end()]));
+
+describe("creating a task with details", () => {
+  const label = async (who: Who, name: string) => {
+    await run(who, (ctx) => createLabel(ctx, { name, color: "kelp" }));
+    return (await run(who, (ctx) => listLabels(ctx))).find((l) => l.name === name)!.id;
+  };
+  const rows = async (table: string) => (await owner.query(`select 1 from ${table}`)).rowCount;
+  const nothingAdded = async () => {
+    for (const table of ["tasks", "task_labels", "task_assignees", "notifications"]) expect(await rows(table), table).toBe(0);
+  };
+
+  it("saves everything at once and tells the people assigned", async () => {
+    const bug = await label("admin", "Bug");
+    const created = await run("member", (ctx) =>
+      createTask(ctx, {
+        columnId: cols[1]!,
+        title: "Checkout is cut off",
+        description: "On **small** phones",
+        priority: "high",
+        dueDate: "2027-01-08",
+        labelIds: [bug, bug],
+        assigneeIds: [ids.admin, ids.member, ids.admin],
+      }),
+    );
+    expect(created).toEqual({ key: "WEB-1", boardKey: "WEB", number: 1 });
+    const task = await run("member", (ctx) => loadTask(ctx, board, 1));
+    expect(task).toMatchObject({
+      columnId: cols[1],
+      title: "Checkout is cut off",
+      description: "On **small** phones",
+      priority: "high",
+      dueDate: "2027-01-08",
+      labelIds: [bug],
+    });
+    expect(task!.assigneeIds.toSorted()).toEqual([ids.admin, ids.member].toSorted());
+    // Not the person who made it, though they are assigned too.
+    const told = await owner.query("select recipient_id, actor_id, kind from notifications");
+    expect(told.rows).toEqual([{ recipient_id: ids.admin, actor_id: ids.member, kind: "assigned" }]);
+  });
+
+  it("adds nothing if a label or person cannot be used", async () => {
+    const bug = await label("admin", "Bug");
+    const foreign = await label("other", "Theirs");
+    const make = (details: object) => run("member", (ctx) => createTask(ctx, { columnId: cols[0]!, title: "x", ...details }));
+    await expect(make({ labelIds: [bug, foreign], assigneeIds: [ids.admin] })).rejects.toThrow("A label you chose no longer exists.");
+    await nothingAdded();
+    await expect(make({ labelIds: [bug], assigneeIds: [ids.admin, ids.other] })).rejects.toThrow("cannot access this board");
+    await nothingAdded();
+    // A member of the workspace, but not of this board.
+    await run("admin", (ctx) => setVisibility(ctx, { boardId: board, visibility: "restricted" }));
+    await run("admin", (ctx) => setBoardMember(ctx, { boardId: board, userId: ids.member, role: "member" }));
+    await expect(make({ assigneeIds: [ids.viewer] })).rejects.toThrow("cannot access this board");
+    await nothingAdded();
+  });
+
+  it("is refused to viewers, and to people outside a restricted board", async () => {
+    const make = (who: Who) => run(who, (ctx) => createTask(ctx, { columnId: cols[0]!, title: "x", priority: "low" }));
+    await expect(make("viewer")).rejects.toThrow(UserError);
+    await expect(make("other")).rejects.toThrow(UserError);
+    await run("admin", (ctx) => setVisibility(ctx, { boardId: board, visibility: "restricted" }));
+    await expect(make("member")).rejects.toThrow(UserError);
+    await nothingAdded();
+  });
+
+  it("adds nothing even if the caller handles the refusal and carries on", async () => {
+    const refused = await run("member", (ctx) =>
+      createTask(ctx, { columnId: cols[0]!, title: "x", labelIds: [ids.member], assigneeIds: [ids.admin] }).catch((e: unknown) => e),
+    );
+    expect(refused).toBeInstanceOf(UserError);
+    await nothingAdded();
+  });
+
+  it("does not deadlock with bulk label changes, or with deleting the label", async () => {
+    const bug = await label("admin", "Bug");
+    const [task] = await add("Existing");
+    const make = () => run("member", (ctx) => createTask(ctx, { columnId: cols[0]!, title: "x", labelIds: [bug] }));
+    const relabel = (on: boolean) =>
+      run("member", (ctx) => editTasks(ctx, { boardId: board, edits: [{ taskIds: [task!.id], change: { labelId: bug, on } }] }));
+    await Promise.all([make(), relabel(true), make(), relabel(false), make(), relabel(true), make(), relabel(false)]);
+    expect(await rows("tasks")).toBe(5);
+
+    const results = await Promise.allSettled([make(), run("admin", (ctx) => deleteLabel(ctx, { labelId: bug })), make()]);
+    for (const result of results) if (result.status === "rejected") expect(result.reason).toBeInstanceOf(UserError);
+    expect(results[1]!.status).toBe("fulfilled");
+    expect(await rows("task_labels")).toBe(0);
+  });
+
+  it("checks each detail", () => {
+    const valid = { columnId: cols[0]!, title: "x" };
+    expect(detailedTaskInput.safeParse(valid).success).toBe(true);
+    for (const bad of [{ title: " " }, { priority: "soon" }, { dueDate: "8 January" }, { description: "x".repeat(100_001) }, { labelIds: ["Bug"] }]) {
+      expect(detailedTaskInput.safeParse({ ...valid, ...bad }).success, JSON.stringify(bad).slice(0, 40)).toBe(false);
+    }
+  });
+});
 
 const TABLES = ["boards", "columns", "tasks", "labels", "task_labels", "task_assignees", "comments"];
 
@@ -307,9 +403,10 @@ describe("ordering", () => {
   });
 
   it("gives simultaneous new tasks distinct numbers and places", async () => {
-    const keys = await Promise.all(
+    const created = await Promise.all(
       Array.from({ length: 8 }, (_, i) => run("member", (ctx) => createTask(ctx, { columnId: cols[0]!, title: `n${i}` }))),
     );
+    const keys = created.map(({ key }) => key);
     expect(new Set(keys).size).toBe(8);
     expect(keys).toContain("WEB-8");
     expect(await titles(cols[0]!)).toHaveLength(8);
