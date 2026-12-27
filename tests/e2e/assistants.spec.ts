@@ -120,6 +120,15 @@ test("an assistant finds out how to connect, and introduces itself", async ({ re
   expect(resource).toMatchObject({ resource: `${origin}/api/mcp`, authorization_servers: [`${origin}/api/auth`] });
   const server = await (await request.get("/.well-known/oauth-authorization-server/api/auth")).json();
   expect(server).toMatchObject({ code_challenge_methods_supported: ["S256"], client_id_metadata_document_supported: true });
+  // The approval page sends the browser to this address, so it must never be a script.
+  for (const address of ["javascript:alert(1)", "JavaScript://localhost/%0Aalert(1)", "data:text/html,x", "file:///etc/hosts", "http://evil.test/cb"]) {
+    for (const application_type of [undefined, "native"]) {
+      const unsafe = await request.post(server.registration_endpoint, {
+        data: { redirect_uris: [address], grant_types: ["authorization_code"], response_types: ["code"], token_endpoint_auth_method: "none", application_type },
+      });
+      expect(unsafe.status(), `${address} ${application_type}`).toBe(400);
+    }
+  }
   // As Gemini CLI does it, without saying that it is an app.
   const registered = await request.post(server.registration_endpoint, {
     data: { client_name: "Test Assistant", redirect_uris: [RETURN], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none", scope: "" },
