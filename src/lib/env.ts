@@ -18,6 +18,10 @@ const schema = z
     GOOGLE_CLIENT_ID: optional,
     GOOGLE_CLIENT_SECRET: optional,
     CLIENT_IP_HEADER: optional,
+    AI_PROVIDER: optional.pipe(z.enum(["anthropic", "openai", "google"]).optional()),
+    AI_API_KEY: optional,
+    AI_MODEL: optional,
+    AI_BASE_URL: optional.refine((value) => !value || /^https?:\/\//.test(value), "must be an http(s) URL"),
     CRON_SECRET: optional.refine((value) => !value || value.length >= 16, "must be at least 16 characters"),
     S3_ENDPOINT: optional.refine((value) => !value || /^https?:\/\//.test(value), "must be an http(s) URL"),
     S3_BUCKET: optional,
@@ -30,6 +34,9 @@ const schema = z
   .refine((env) => !env.RESEND_API_KEY !== !env.SMTP_URL, { message: "Set either RESEND_API_KEY or SMTP_URL" })
   .refine((env) => !env.GOOGLE_CLIENT_ID === !env.GOOGLE_CLIENT_SECRET, {
     message: "Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither",
+  })
+  .refine((env) => new Set([env.AI_PROVIDER, env.AI_API_KEY, env.AI_MODEL].map(Boolean)).size === 1, {
+    message: "Set all of AI_PROVIDER, AI_API_KEY and AI_MODEL, or none",
   })
   .refine(
     (env) => new Set([env.S3_ENDPOINT, env.S3_BUCKET, env.S3_ACCESS_KEY_ID, env.S3_SECRET_ACCESS_KEY].map(Boolean)).size === 1,
