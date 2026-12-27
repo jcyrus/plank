@@ -18,7 +18,7 @@ import { searchTasks } from "./search";
 
 const MAX_STEPS = 4;
 const MAX_OUTPUT = 8_000;
-/** Of the conversation. Older messages are left out first. */
+/** Of the conversation, in bytes. Older messages are left out first. */
 const MAX_HISTORY = 60_000;
 /** Room for what one round of searching adds to the next step. */
 const SEARCH_ROOM = 3_000;
@@ -147,7 +147,7 @@ function forModel(board: Board, drafts: Draft[]): string {
 
 function recent(messages: ChatInput["messages"]): ChatInput["messages"] {
   let left = MAX_HISTORY;
-  const kept = messages.filter((_, index) => (left -= messages[messages.length - 1 - index]!.text.length) >= 0).length;
+  const kept = messages.filter((_, index) => (left -= Buffer.byteLength(messages[messages.length - 1 - index]!.text)) >= 0).length;
   const last = messages.slice(-Math.max(kept, 1));
   // Providers expect the person to speak first.
   return last.slice(last.findIndex(({ role }) => role === "user"));
@@ -207,7 +207,10 @@ export async function startChat({ tenant, userId, slug, chat }: ChatDeps, input:
           isStepCount(MAX_STEPS),
           () => proposed,
           // Never starts a step that might not fit in what was held.
-          () => used.input + used.output + nextInput + MAX_OUTPUT > held.tokens,
+          ({ steps }) => {
+            const spent = steps.map(({ usage }) => (usage.inputTokens ?? firstInput) + (usage.outputTokens ?? MAX_OUTPUT));
+            return spent.reduce((sum, tokens) => sum + tokens, 0) + spent.at(-1)! + SEARCH_ROOM + MAX_OUTPUT > held.tokens;
+          },
         ],
         prepareStep: ({ stepNumber }) => (stepNumber === MAX_STEPS - 1 ? { activeTools: ["propose_tasks"] } : {}),
         tools: {

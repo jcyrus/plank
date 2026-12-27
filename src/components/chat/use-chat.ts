@@ -73,6 +73,8 @@ export function useChat(slug: string, board: string) {
   const router = useRouter();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [drafts, setDrafts] = useState<ShownDraft[]>([]);
+  /** The drafts the last answer replaced, edits by hand included. */
+  const [replaced, setReplaced] = useState<ShownDraft[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stopped, setStopped] = useState(false);
@@ -91,7 +93,7 @@ export function useChat(slug: string, board: string) {
     window.addEventListener("beforeunload", warn);
     // Opening or closing a task on this board keeps the chat.
     const stop = onLeave(
-      ({ pathname }) => pathname === window.location.pathname || window.confirm("Leave this board? Drafts you have not added will be lost."),
+      ({ pathname }) => pathname === window.location.pathname || window.confirm("Leave this board? The chat and any drafts you have not added will be lost."),
     );
     return () => {
       window.removeEventListener("beforeunload", warn);
@@ -110,12 +112,16 @@ export function useChat(slug: string, board: string) {
     setMessages(conversation);
     setError(null);
     setStopped(false);
+    setReplaced([]);
     setStatus("Thinking");
     try {
       const input: ChatInput = {
         board,
         today: today(),
-        messages: conversation.filter(({ text }) => text.trim()).map(({ role, text }) => ({ role, text })),
+        messages: conversation
+          .filter(({ text }) => text.trim())
+          .slice(-100)
+          .map(({ role, text }) => ({ role, text })),
         drafts: pending.map(plain),
       };
       await request(slug, input, controller.signal, (event) => {
@@ -124,6 +130,7 @@ export function useChat(slug: string, board: string) {
         else if (event.type === "text") show(reply.text + event.delta);
         else if (event.type === "drafts") {
           show(event.message);
+          setReplaced(pending);
           setDrafts((current) => [...current.filter((draft) => draft.added), ...event.drafts]);
         } else if (event.type === "error") setError(event.message);
         else setPercent(event.percent);
@@ -148,9 +155,9 @@ export function useChat(slug: string, board: string) {
     const { id, ...input } = plain(draft);
     try {
       const { created, error } = await addDraftAction(slug, input);
-      change(id, { adding: false, added: created, error });
+      change(id, { adding: false, added: created, error: error && `Not added. ${error}` });
     } catch {
-      change(id, { adding: false, error: "Plank could not be reached, so this was not added. Check your connection and try again." });
+      change(id, { adding: false, error: "Plank could not be reached, so this may not have been added. Look for it on the board before you try again." });
     }
   }
 
@@ -173,15 +180,23 @@ export function useChat(slug: string, board: string) {
       setStopped(true);
     },
     change,
+    canRestore: replaced.length > 0,
+    restore() {
+      setDrafts((current) => [...current.filter((draft) => draft.added), ...replaced]);
+      setReplaced([]);
+    },
     discard: (id: string) => setDrafts((current) => current.filter((draft) => draft.id !== id)),
     add: (chosen: ShownDraft[]) =>
       startAdding(async () => {
+        // Bringing earlier drafts back now could add one twice.
+        setReplaced([]);
         // In order, so that they reach the board in the order shown.
         for (const draft of chosen) await addOne(draft);
       }),
     clear() {
       setMessages([]);
       setDrafts([]);
+      setReplaced([]);
       setError(null);
       setStopped(false);
     },

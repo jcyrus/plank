@@ -89,7 +89,8 @@ board until someone adds it. This uses the operator's own API key, so it costs t
 3. A workspace admin turns on **Workspace settings → AI → Allow chat in Plank**. It is off by default.
 
 The AI service receives what people type, the names of the board and its columns, labels and people, and the titles of
-similar tasks. It never receives email addresses, unless someone types one. Plank does not store chats, only counts.
+tasks with the same key words, from any board that person can open. It never receives email addresses, unless someone
+typed one into the chat or a title. Plank does not store chats, only counts.
 
 ## Deploy
 

@@ -176,7 +176,7 @@ function LimitsForm({ limits }: { limits: AiLimits | null }) {
         <Field label="Whole instance, in thousand tokens a month" htmlFor="instance">
           <Input id="instance" name="instance" inputMode="numeric" required defaultValue={limits ? limits.instanceTokens / 1000 : ""} />
         </Field>
-        <Field label="Each person, in thousand tokens a month" htmlFor="person" hint="Across all their workspaces. At least 100.">
+        <Field label="Each person, in thousand tokens a month" htmlFor="person" hint="Across all their workspaces. At least 100. A request holds about 40 while it runs, so chat can stop shortly before 100% is used.">
           <Input id="person" name="person" inputMode="numeric" required defaultValue={limits ? limits.personTokens / 1000 : ""} />
         </Field>
         <Field label="Input price, in $ per million tokens" htmlFor="inputPrice" hint="Optional. Prices are only used for the estimate.">

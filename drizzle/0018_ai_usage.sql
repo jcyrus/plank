@@ -85,16 +85,17 @@ BEGIN
 END
 $$;--> statement-breakpoint
 
--- Replaces what was held with what was used. Takes the workspace, as the person may have left it meanwhile.
+-- Replaces what was held with what was used. Impossible figures change nothing, so the hold stays. Takes the workspace, as the person may have left it meanwhile.
 CREATE FUNCTION app.settle_ai_tokens(workspace uuid, on_day date, model text, amount bigint, input bigint, output bigint, did_fail boolean)
 RETURNS void
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
   UPDATE public.ai_usage u SET
-    reserved_tokens = greatest(u.reserved_tokens - amount, 0),
-    input_tokens = u.input_tokens + greatest(input, 0),
-    output_tokens = u.output_tokens + greatest(output, 0),
+    reserved_tokens = u.reserved_tokens - amount,
+    input_tokens = u.input_tokens + input,
+    output_tokens = u.output_tokens + output,
     failed = u.failed + did_fail::integer
   WHERE u.workspace_id = workspace AND u.user_id = app.user_id() AND u.day = on_day AND u.source = 'chat' AND u.label = model
+    AND amount BETWEEN 1 AND u.reserved_tokens AND input >= 0 AND output >= 0
 $$;--> statement-breakpoint
 
 -- Counts a task created in the active workspace, from a chat or by an outside assistant.

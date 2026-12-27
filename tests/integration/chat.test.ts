@@ -249,6 +249,13 @@ describe("limits", () => {
     const held = await hold("member", 90_000);
     await tenant.withUser(ids.member, (db) => settleTokens(db, held, { input: 10, output: 5, failed: false }));
     expect(await total()).toMatchObject({ input: 10, output: 5, held: 0 });
+    // Settling twice, or with figures that cannot be, never releases another request's hold.
+    const other = await hold("member", 50_000);
+    for (const wrong of [{ ...other, tokens: 60_000 }, { ...other, tokens: -1 }, { ...other, tokens: null as unknown as number }]) {
+      await tenant.withUser(ids.member, (db) => settleTokens(db, wrong, { input: 0, output: 0, failed: false }));
+    }
+    expect(await total()).toMatchObject({ input: 10, held: 50_000 });
+    await tenant.withUser(ids.member, (db) => settleTokens(db, other, { input: 0, output: 0, failed: false }));
     await hold("member", 90_000);
     await expect(hold("member", 90_000)).rejects.toThrow(UserError);
     await owner.query("update ai_usage set day = (date_trunc('month', now() at time zone 'utc') - interval '1 day')::date");

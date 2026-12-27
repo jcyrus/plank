@@ -22,7 +22,7 @@ export const allowChatInput = z.object({ on: z.boolean() });
 export const limitsInput = z
   .object({
     instance: tokens,
-    // One long request can hold tens of thousands while it runs.
+    // A usual request holds about 40 thousand while it runs.
     person: tokens.min(100, "Allow each person at least 100 thousand, or a long chat may not fit."),
     inputPrice: price,
     outputPrice: price,
@@ -93,7 +93,7 @@ export async function reserveTokens({ db, workspace }: WorkspaceContext, model: 
     sql`select verdict, on_day::text from app.reserve_ai_tokens(${model}, ${amount})`,
   );
   const { verdict, on_day: day } = rows[0]!;
-  if (verdict === "off") throw new UserError("Chat is turned off in this workspace.");
+  if (verdict === "off") throw new UserError("Chat is turned off here.");
   if (verdict !== "ok") {
     const whose = verdict === "person" ? "your AI allowance" : "this Plank's AI allowance";
     throw new UserError(`There is not enough of ${whose} left this month for that. It starts again on ${resetText()}.`);

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpIcon, Maximize2Icon, MessageSquarePlusIcon, Minimize2Icon, MinusIcon, PlusIcon, SquareIcon } from "lucide-react";
+import { ArrowUpIcon, Maximize2Icon, MessageSquarePlusIcon, Minimize2Icon, MinusIcon, PlusIcon, SquareIcon, Undo2Icon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useBoard } from "@/components/board/board-context";
@@ -47,6 +47,7 @@ export function ChatCard({ offer, open, onOpenChange }: Props) {
   const full = percent >= 100 || offer.instanceFull;
   const running = chat.status !== null;
   const busy = running || chat.adding;
+  const tooLong = text.trim().length > MAX_MESSAGE;
   const lastReply = chat.messages.findLastIndex(({ role }) => role === "assistant");
 
   useEffect(() => {
@@ -64,7 +65,7 @@ export function ChatCard({ offer, open, onOpenChange }: Props) {
 
   function send(): void {
     const message = text.trim();
-    if (!message || busy || full) return;
+    if (!message || busy || full || tooLong) return;
     setText("");
     chat.send(message);
     field.current?.focus();
@@ -109,6 +110,11 @@ export function ChatCard({ offer, open, onOpenChange }: Props) {
           />
         ))}
       </ul>
+      {chat.canRestore && (
+        <Button variant="ghost" size="sm" className="justify-self-start text-muted-foreground" disabled={busy} onClick={chat.restore}>
+          <Undo2Icon /> Bring back the earlier drafts
+        </Button>
+      )}
       {chat.pending.length > 1 && (
         <Button
           variant="outline"
@@ -192,11 +198,16 @@ export function ChatCard({ offer, open, onOpenChange }: Props) {
             <span className="sr-only">{role === "user" ? "You: " : "AI: "}</span>
             {text}
           </p>,
-          index === lastReply && drafts,
+          index === (lastReply < 0 ? chat.messages.length - 1 : lastReply) && drafts,
         ])}
         <p role="status" className="flex items-center gap-2 text-muted-foreground empty:hidden">
           {running && <span aria-hidden className="size-2 animate-pulse rounded-full bg-primary" />}
           {chat.status ?? (chat.stopped ? "Stopped." : null)}
+          {!running && !chat.stopped && !chat.error && lastReply >= 0 && (
+            <span className="sr-only">
+              {chat.messages[lastReply]!.text} {chat.pending.length > 0 && `Drafts to review: ${chat.pending.length}.`}
+            </span>
+          )}
         </p>
         {chat.error && (
           <div role="alert" className="grid justify-items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/[0.08] px-3.5 py-3 text-destructive">
@@ -223,12 +234,17 @@ export function ChatCard({ offer, open, onOpenChange }: Props) {
           send();
         }}
       >
+        {tooLong && (
+          <p role="alert" className="text-[12.5px] text-destructive">
+            This is {text.trim().length.toLocaleString("en-GB")} characters. Send at most {MAX_MESSAGE.toLocaleString("en-GB")} at a time.
+          </p>
+        )}
         <div className="rounded-xl border border-input bg-card focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/25">
           <textarea
             ref={field}
             aria-label="Message"
             rows={3}
-            maxLength={MAX_MESSAGE}
+            aria-invalid={tooLong || undefined}
             value={text}
             disabled={full}
             placeholder={full ? `Available again on ${offer.resets}` : chat.messages.length ? "Ask for a change, or describe more tasks" : "Describe the work"}
@@ -247,7 +263,7 @@ export function ChatCard({ offer, open, onOpenChange }: Props) {
                 <SquareIcon className="size-3 fill-current" />
               </Button>
             ) : (
-              <Button type="submit" size="icon-sm" aria-label="Send" title="Send (Enter)" disabled={busy || full || !text.trim()}>
+              <Button type="submit" size="icon-sm" aria-label="Send" title="Send (Enter)" disabled={busy || full || tooLong || !text.trim()}>
                 <ArrowUpIcon />
               </Button>
             )}

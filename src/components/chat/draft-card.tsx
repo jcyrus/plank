@@ -52,7 +52,7 @@ export function DraftCard({ draft, busy, onChange, onAdd, onDiscard }: Props) {
         <fieldset disabled={busy} className="grid gap-2.5">
           {draft.error && (
             <p role="alert" className="rounded-[9px] bg-destructive/[0.08] px-2.5 py-2 text-[12.5px] text-destructive">
-              Not added. {draft.error}
+              {draft.error}
             </p>
           )}
           {open ? (
@@ -68,7 +68,15 @@ export function DraftCard({ draft, busy, onChange, onAdd, onDiscard }: Props) {
             <>
               <p className="font-semibold wrap-anywhere">{draft.title}</p>
               {draft.description && (
-                <p className="line-clamp-6 text-[13px] wrap-anywhere whitespace-pre-wrap text-muted-foreground">{draft.description}</p>
+                // All of it can be read before it is added. Focusable, so that the keyboard can scroll it.
+                <div
+                  role="group"
+                  aria-label="Description"
+                  tabIndex={0}
+                  className="plank-scroll max-h-44 overflow-y-auto rounded-[5px] text-[13px] wrap-anywhere whitespace-pre-wrap text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
+                >
+                  {draft.description}
+                </div>
               )}
               <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
                 <span className="rounded-full bg-foreground/[0.06] px-2 py-0.5 font-medium">{column?.name ?? "No column"}</span>

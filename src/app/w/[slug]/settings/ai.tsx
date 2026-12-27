@@ -34,7 +34,7 @@ export function AiSettings({ slug, assistants, chat, service }: Props) {
           name="Allow chat in Plank"
           on={chat}
           send={(on) => allowChatAction(slug, { on })}
-          leaves={`what people type into the chat, the names of the board and its columns, labels and people, and the titles of similar tasks. It goes to ${service}, chosen and paid for by whoever runs this Plank. Plank does not save chats.`}
+          leaves={`what people type into the chat, the names of the board and its columns, labels and people, and the titles of tasks with the same key words, from any board that person can open. It goes to ${service}, chosen and paid for by whoever runs this Plank. Plank does not save chats.`}
         >
           People who can edit a board can describe work and get draft tasks. Nothing is added until they review it.
         </Choice>

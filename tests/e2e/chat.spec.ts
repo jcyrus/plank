@@ -11,6 +11,7 @@ let member: Page;
 let viewer: Page;
 
 const panel = (page: Page) => page.getByRole("dialog", { name: "Create with AI" });
+const reply = (page: Page, text: string) => panel(page).locator("[data-message]", { hasText: text });
 const draft = (page: Page, title: string) => panel(page).getByRole("article", { name: `Draft: ${title}` });
 const card = (page: Page, title: string) => page.locator("[data-task]", { hasText: title });
 async function say(page: Page, text: string): Promise<void> {
@@ -101,7 +102,7 @@ test("someone drafts, edits and adds tasks", async () => {
   await shortcut(member, "a", panel(member));
   await shot(member, "chat-start");
   await say(member, "Fix the footer, the pricing page and the opening hours");
-  await expect(panel(member).getByText("I drafted three tasks.")).toBeVisible();
+  await expect(reply(member, "I drafted three tasks.")).toBeVisible();
   const footer = draft(member, "Fix the broken footer links");
   await expect(footer.getByText(/WEB-1 looks similar/)).toBeVisible();
   await expect(footer.getByText("No one called Marco is on this board.")).toBeVisible();
@@ -118,8 +119,11 @@ test("someone drafts, edits and adds tasks", async () => {
   await expect(panel(member).getByRole("article")).toHaveCount(2);
 
   await say(member, "Make them urgent");
-  await expect(panel(member).getByText("Both are urgent now.")).toBeVisible();
+  await expect(reply(member, "Both are urgent now.")).toBeVisible();
   await expect(panel(member).getByRole("article")).toHaveCount(2);
+  await expect(repair.getByTitle("Urgent")).toBeVisible();
+  await panel(member).getByRole("button", { name: "Bring back the earlier drafts" }).click();
+  await expect(repair.getByTitle("High")).toBeVisible();
   // The edits by hand were sent along, and kept.
   await expect(repair.getByText("In progress")).toBeVisible();
   await repair.getByRole("button", { name: "Add Repair the footer" }).click();
@@ -152,11 +156,13 @@ test("drafts survive minimising, and leaving asks first", async () => {
 
 test("a question, a stop and a failure each leave the board alone", async () => {
   await shortcut(member, "a", panel(member));
+  await say(member, "x".repeat(20_001));
+  await expect(panel(member).getByRole("alert")).toContainText("This is 20,001 characters.");
   await say(member, "Something vague");
   // What the model writes is text, never markup.
-  await expect(panel(member).getByText("Which page is <b>this</b> about?")).toBeVisible();
+  await expect(reply(member, "Which page is <b>this</b> about?")).toBeVisible();
   await say(member, "Answer slowly");
-  await expect(panel(member).getByText("Let me think")).toBeVisible();
+  await expect(reply(member, "Let me think")).toBeVisible();
   await panel(member).getByRole("button", { name: "Stop" }).click();
   await expect(panel(member).getByText("Stopped.")).toBeVisible();
   await say(member, "Please fail");
