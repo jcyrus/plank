@@ -94,11 +94,11 @@ export function Avatar({ person, className }: { person: Person; className?: stri
 const SHOWN = 3;
 
 /** Initials for everyone on a task, shortened when there are many. */
-export function Assignees({ ids, people }: { ids: string[]; people: Person[] }) {
+export function Assignees({ ids, people, stacked }: { ids: string[]; people: Person[]; stacked?: boolean }) {
   const assigned = people.filter(({ id }) => ids.includes(id));
   const extra = assigned.slice(assigned.length > SHOWN ? SHOWN - 1 : SHOWN);
   return (
-    <span className="flex shrink-0 gap-1">
+    <span className={cn("flex shrink-0", stacked ? "-space-x-0.5 *:ring-2 *:ring-card" : "gap-1")}>
       {assigned.slice(0, assigned.length - extra.length).map((person) => (
         <Avatar key={person.id} person={person} />
       ))}

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, LinkIcon, Maximize2Icon, Minimize2Icon } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useEffect, useOptimistic, useRef, useState } from "react";
 import {
   addCommentAction,
@@ -70,7 +70,7 @@ export interface LoadedTask {
 }
 
 export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTask | null }) {
-  const { slug, boardKey, columns, labels, people, userId, canEdit, isAdmin, closeTask, remember } = useBoard();
+  const { slug, boardKey, columns, labels, people, userId, canEdit, isAdmin, closeTask, remember, heading, full, setFull, copyLink } = useBoard();
   const hasUnread = loaded?.hasUnread ?? false;
   const others = people.filter(({ id }) => id !== userId);
   const { mutate, pending, error, dismiss } = useMutation();
@@ -116,8 +116,33 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
         <span className="inline-flex items-center rounded-[6px] bg-foreground/[0.06] px-2 py-0.5 font-mono text-[11.5px] font-medium text-muted-foreground tabular-nums">
           {boardKey}-{task.number}
         </span>
+        <span className="ml-auto flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            title="Copy link (L)"
+            className="text-muted-foreground hover:text-foreground"
+            onClick={() => copyLink(shown)}
+          >
+            <LinkIcon /> Copy link
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={full ? "Shrink to side panel" : "Open full view"}
+            title={full ? "Shrink to side panel (F)" : "Open full view (F)"}
+            // The address is still catching up, and would undo it.
+            disabled={Boolean(heading)}
+            // Below this the panel already fills the screen.
+            className="text-muted-foreground hover:text-foreground max-sm:hidden"
+            onClick={() => setFull(!full)}
+          >
+            {full ? <Minimize2Icon /> : <Maximize2Icon />}
+          </Button>
+        </span>
       </div>
-      <div className="grid flex-1 content-start gap-5 p-5">
+      <div className="grid flex-1 grid-cols-[minmax(0,1fr)] content-start gap-5 p-5 lg:group-data-full/task:mx-auto lg:group-data-full/task:w-full lg:group-data-full/task:max-w-[72rem] lg:group-data-full/task:grid-cols-[minmax(0,1fr)_22rem] lg:group-data-full/task:grid-rows-[auto_1fr] lg:group-data-full/task:gap-x-8 lg:group-data-full/task:p-8">
+      <div className="grid content-start gap-5">
       <div className="grid gap-1">
         <SheetTitle className="sr-only">{shown.title}</SheetTitle>
         {canEdit ? (
@@ -141,8 +166,9 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
           )}
         </div>
       )}
+      </div>
 
-      <dl className="grid grid-cols-[6.5rem_1fr] items-center gap-x-2 gap-y-2.5 rounded-xl border border-border/75 bg-column/60 p-3.5 [&_dt]:text-[12.5px] [&_dt]:font-medium [&_dt]:text-muted-foreground">
+      <dl className="lg:group-data-full/task:sticky lg:group-data-full/task:top-20 lg:group-data-full/task:col-start-2 lg:group-data-full/task:row-span-2 lg:group-data-full/task:row-start-1 lg:group-data-full/task:self-start lg:group-data-full/task:grid-cols-[5.5rem_minmax(0,1fr)] grid grid-cols-[6.5rem_1fr] items-center gap-x-2 gap-y-2.5 rounded-xl border border-border/75 bg-column/60 p-3.5 [&_dt]:text-[12.5px] [&_dt]:font-medium [&_dt]:text-muted-foreground">
         <dt id="field-column">Column</dt>
         <dd>
           {canEdit && !task.archived ? (
@@ -259,6 +285,7 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
         </dd>
       </dl>
 
+      <div className="grid content-start gap-5">
       {loaded ? (
         <>
           <Description
@@ -323,6 +350,7 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
           )}
         </div>
       )}
+      </div>
       </div>
     </div>
   );

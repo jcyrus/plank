@@ -14,7 +14,7 @@ export interface UndoEntry {
 }
 export interface UndoNotice {
   text: string;
-  /** Whether it can still be undone. Otherwise it just was. */
+  /** Whether it can be undone. */
   offer: boolean;
   /** Says more than what was undone, so it stays long enough to read. */
   detail?: boolean;
@@ -44,6 +44,9 @@ export function useUndo() {
     dismiss();
   }, [dismiss]);
 
+  /** Says something that is not a change, and leaves what can be undone alone. */
+  const tell = useCallback((text: string) => setNotice({ text, offer: false }), []);
+
   function undo(): UndoEntry | undefined {
     const entry = entries.current.at(-1);
     if (!entry) return;
@@ -63,5 +66,5 @@ export function useUndo() {
     });
     return entry;
   }
-  return { notice, error, pending, remember, undo, hide };
+  return { notice, error, pending, remember, undo, hide, tell };
 }

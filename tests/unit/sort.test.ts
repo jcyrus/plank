@@ -3,7 +3,7 @@ import { nextSort, readSort, type Sort, sortCards, writeSort } from "@/lib/sort"
 import type { BoardColumn, Person, TaskCard } from "@/services/boards";
 
 const card = (id: string, values: Partial<TaskCard> = {}): TaskCard => ({
-  id, number: 1, title: id, columnId: "todo", priority: "none", assigneeIds: [], dueDate: null, labelIds: [], comments: 0, ...values,
+  id, number: 1, title: id, columnId: "todo", priority: "none", assigneeIds: [], dueDate: null, labelIds: [], comments: 0, attachments: 0, hasDescription: false, ...values,
 });
 const columns = [{ id: "todo" }, { id: "done" }] as BoardColumn[];
 const people = [{ id: "u1", name: "Zoe" }, { id: "u2", name: "adam" }] as Person[];

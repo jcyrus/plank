@@ -18,6 +18,7 @@ import { PlusIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { createColumnAction } from "@/app/w/[slug]/b/actions";
 import { Button } from "@/components/ui/button";
+import { useDragScroll } from "@/hooks/use-drag-scroll";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import type { BoardColumn } from "@/services/boards";
 import { type ShownCard, useBoard } from "./board-context";
@@ -61,6 +62,7 @@ export function Kanban(props: Props) {
   const { slug, boardId, isAdmin } = useBoard();
   const dndId = useId();
   const reducedMotion = useReducedMotion();
+  const dragScroll = useDragScroll<HTMLDivElement>();
   const [layout, setLayout] = useState<Layout | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [addingColumn, setAddingColumn] = useState(false);
@@ -165,7 +167,11 @@ export function Kanban(props: Props) {
       }}
     >
       {/* relative: keeps screen-reader text, which is absolutely positioned, inside the scroll area. */}
-      <div className="plank-scroll scroll-fade-x relative -mx-4 flex min-h-0 flex-1 items-start gap-3.5 overflow-x-auto px-4 pb-3 scroll-fade-4 md:-mx-6 md:px-6">
+      <div
+        {...dragScroll}
+        data-board-scroll
+        className="data-pullable:cursor-grab data-pulling:cursor-grabbing data-pulling:select-none plank-scroll scroll-fade-x relative -mx-4 flex min-h-0 flex-1 items-start gap-3.5 overflow-x-auto px-4 pb-3 scroll-fade-4 md:-mx-6 md:px-6"
+      >
         <SortableContext items={columns.map(({ id }) => id)} strategy={horizontalListSortingStrategy}>
           {columns.map((column, index) => (
             <Column

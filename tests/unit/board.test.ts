@@ -14,6 +14,8 @@ const card = (change: Partial<TaskCard> = {}): TaskCard => ({
   dueDate: null,
   labelIds: [],
   comments: 0,
+  attachments: 0,
+  hasDescription: false,
   ...change,
 });
 const none: Filters = { assignees: [], labels: [], priorities: [], due: null };

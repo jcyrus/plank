@@ -27,8 +27,8 @@ export default function BoardLoading() {
                 key={card}
                 className={`grid content-between rounded-[11px] bg-card px-3 py-2.5 shadow-(--card-shadow) ${height}`}
               >
-                <Skeleton className="h-3.5 w-4/5" />
                 <Skeleton className="h-3 w-14" />
+                <Skeleton className="h-3.5 w-4/5" />
               </div>
             ))}
           </div>

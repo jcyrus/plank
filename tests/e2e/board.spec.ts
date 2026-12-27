@@ -315,7 +315,7 @@ test("a description is written as it will look", async () => {
   await member.keyboard.type("Ship");
   await member.keyboard.press("Enter");
   await member.keyboard.press("Enter");
-  await panel.getByRole("button", { name: "Link" }).click();
+  await panel.getByRole("button", { name: "Link", exact: true }).click();
   await panel.getByLabel("Link address").fill("javascript:alert(1)");
   await panel.getByLabel("Link address").press("Enter");
   await expect(panel.getByText("That address cannot be linked.")).toBeVisible();
@@ -1042,6 +1042,135 @@ test("a task opens and closes without waiting for the server", async () => {
   await expect(member).not.toHaveURL(/task=WEB-2/);
 });
 
+test("a task fills the window and shrinks back without losing what is typed", async () => {
+  await member.goto(`${board}?view=board`);
+  const panel = member.getByRole("dialog");
+  const width = async () => (await panel.boundingBox())!.width;
+  await card(member, "Fix the header").hover();
+  await shot(member, "card-actions");
+  await member.getByRole("button", { name: "Open WEB-1 in full view" }).click();
+  await expect(member).toHaveURL(/full=1/);
+  await expect(panel.getByText("Looks good")).toBeVisible();
+  await expect.poll(width).toBeGreaterThan(1200);
+  // Details sit beside the description.
+  const [details, description] = [panel.getByLabel("Priority"), panel.getByRole("region", { name: "Description" })];
+  expect((await details.boundingBox())!.x).toBeGreaterThan((await description.boundingBox())!.x + 400);
+  await shot(member, "task-full");
+  await member.emulateMedia({ colorScheme: "dark" });
+  await shot(member, "task-full-dark");
+  await member.emulateMedia({ colorScheme: null });
+
+  // F and L are only letters in a text field.
+  await panel.getByLabel("Add a comment").pressSequentially("Half full");
+  await panel.getByRole("button", { name: "Edit description" }).click();
+  await editor(member).pressSequentially("fluffy ");
+  await panel.getByRole("button", { name: "Shrink to side panel" }).click();
+  await expect.poll(width).toBeLessThan(700);
+  await expect(member).not.toHaveURL(/full=1/);
+  await expect(panel.getByLabel("Add a comment")).toHaveValue("Half full");
+  await expect(editor(member)).toContainText("fluffy");
+  await panel.getByRole("button", { name: "Cancel" }).click();
+  await panel.getByLabel("Add a comment").fill("");
+  await panel.getByRole("button", { name: "Open full view" }).focus();
+  await member.keyboard.press("f");
+  await expect(member).toHaveURL(/full=1/);
+  await member.reload();
+  await expect.poll(width).toBeGreaterThan(1200);
+  await expect(panel.getByText("Looks good")).toBeVisible();
+
+  await member.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(member).toHaveURL(new RegExp(`${board}\\?view=board$`));
+  await expect(card(member, "Fix the header")).toBeFocused();
+  await member.keyboard.press("Enter");
+  await expect.poll(width).toBeLessThan(700);
+  await expect(member).toHaveURL(/task=WEB-1/);
+  await member.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+});
+
+test("a copied link opens the task in full, after signing in if need be", async ({ browser }) => {
+  await member.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await member.goto(`${board}?priority=urgent`);
+  const copied = () =>
+    member.evaluate(async () => {
+      const [item] = await navigator.clipboard.read();
+      const read = async (type: string) => (await item!.getType(type)).text();
+      return { plain: await read("text/plain"), html: await read("text/html") };
+    });
+  const link = new URL(`${board}?task=WEB-1&full=1`, member.url()).href;
+  const expected = { plain: `WEB-1 Fix the header\n${link}`, html: expect.stringContaining(">WEB-1 Fix the header</a>") as unknown };
+  const clear = () => member.evaluate(() => navigator.clipboard.writeText("nothing"));
+
+  await card(member, "Fix the header").hover();
+  await member.getByRole("button", { name: "Copy link to WEB-1" }).click();
+  await expect(member.getByText("Link to WEB-1 copied")).toBeVisible();
+  await expect.poll(() => copied().catch(() => null)).toEqual(expected);
+  await clear();
+  await card(member, "Fix the header").focus();
+  await member.keyboard.press("l");
+  await expect.poll(() => copied().catch(() => null)).toEqual(expected);
+  await clear();
+  await card(member, "Fix the header").click();
+  await member.getByRole("dialog").getByRole("button", { name: "Copy link" }).click();
+  await expect(member.getByRole("dialog").getByText("Link to WEB-1 copied")).toBeVisible();
+  await expect.poll(() => copied().catch(() => null)).toEqual(expected);
+
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const visitor = await context.newPage();
+  await visitor.goto(link);
+  await expect(visitor).toHaveURL(/\/login\?next=/);
+  const address = `member-${run}@deck.test`;
+  await visitor.getByLabel("Email").fill(address);
+  await visitor.getByRole("button", { name: "Email me a code" }).click();
+  await visitor.getByLabel("8-digit code").fill(/code is (\d{8})/.exec(await email(address, /sign-in code/))![1]!);
+  await visitor.getByRole("button", { name: "Sign in" }).click();
+  await expect(visitor).toHaveURL(link);
+  await expect(visitor.getByRole("dialog").getByLabel("Title")).toHaveValue("Fix the header");
+  expect((await visitor.getByRole("dialog").boundingBox())!.width).toBeGreaterThan(1200);
+  // Someone who is not a member gets nothing.
+  expect((await visitor.goto("/w/acme-co/b/WEB?task=WEB-1&full=1"))?.status()).toBe(404);
+  await context.close();
+});
+
+test("the board scrolls sideways by dragging its empty space", async () => {
+  await member.setViewportSize({ width: 800, height: 800 });
+  await member.goto(board);
+  const area = member.locator("[data-board-scroll]");
+  const left = () => area.evaluate((element) => element.scrollLeft);
+  const pull = async (from: { x: number; y: number }, by: number) => {
+    await member.mouse.move(from.x, from.y);
+    await member.mouse.down();
+    await member.mouse.move(from.x + by, from.y, { steps: 8 });
+    await member.mouse.up();
+  };
+  await expect(card(member, "Fix the header")).toBeVisible();
+  const box = (await area.boundingBox())!;
+  const empty = { x: box.x + 500, y: box.y + box.height - 40 };
+  await member.mouse.move(empty.x, empty.y);
+  await expect(area).toHaveCSS("cursor", "grab");
+  await pull(empty, -200);
+  expect(await left()).toBe(200);
+  await expect(area).not.toHaveAttribute("data-pulling");
+  await member.mouse.move(empty.x - 100, empty.y);
+  expect(await left()).toBe(200);
+  // By a column's heading too.
+  const heading = (await column(member, "In progress").getByRole("heading").boundingBox())!;
+  await pull({ x: heading.x + 5, y: heading.y + 5 }, 150);
+  expect(await left()).toBe(50);
+
+  // A task still moves, and the board stays.
+  await area.evaluate((element) => (element.scrollLeft = 0));
+  await drag(member, card(member, "Write copy"), column(member, "In progress"));
+  await expect(cards(member, "In progress").filter({ hasText: "Write copy" })).toHaveCount(1);
+  await saved(member);
+  await card(member, "Write copy").focus();
+  await member.keyboard.press("[");
+  await expect(cards(member, "To do").filter({ hasText: "Write copy" })).toHaveCount(1);
+  await saved(member);
+  await member.setViewportSize({ width: 1280, height: 800 });
+});
+
 test("new tasks and comments show at once, and come back if they cannot be saved", async () => {
   await member.goto(board);
   await shortcut(member, "c", member.getByLabel("Task title"));
@@ -1135,7 +1264,8 @@ test("a viewer reads everything and has no controls", async () => {
   await expect(panel.getByText("Looks good")).toBeVisible();
   await expect(panel.getByRole("link", { name: "brief.html" })).toBeVisible();
   await expect(panel.locator(":is(input, textarea, select):enabled")).toHaveCount(0);
-  await expect(panel.getByRole("button")).toHaveCount(1);
+  // Copy link, full view and close.
+  await expect(panel.getByRole("button")).toHaveCount(3);
   await viewer.setViewportSize({ width: 390, height: 844 });
   await viewer.emulateMedia({ colorScheme: "dark" });
   await shot(viewer, "task-viewer-mobile-dark");
