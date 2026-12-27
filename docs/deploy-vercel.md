@@ -125,8 +125,8 @@ In the project's settings on vercel.com:
 3. **Environment Variables:** paste the contents of `app.env`. Select **Production only** and mark them as secret.
    Check that `MIGRATION_DATABASE_URL` is not in the list.
 
-Do not connect a Git repository yet. Every push to `main` would then go live at once, possibly before its database
-migration has run. Deploying by command keeps that order in your hands and creates no preview deployments.
+Do not connect a Git repository yet, and decline if `vercel link` offers to. The first release needs its database
+tables before it goes live, so it is deployed by command. Step 10 connects GitHub afterwards.
 
 ## 7. Create the tables and go live
 
@@ -188,16 +188,59 @@ rm ~/.config/plank/plank.dump
 For a mistake within Neon's history window, restoring the project to an earlier time in Neon's console is quicker.
 Neither method covers attached files, which exist only in R2.
 
-## 10. Later releases
+## 10. Connect GitHub
 
-Take a backup as in step 9, then migrate first and deploy second:
+From here on, merging to `main` puts the new version live. Connect the repository in the project's **Settings → Git**
+on vercel.com, or from the repository folder:
 
 ```sh
-pnpm exec tsx --env-file="$HOME/.config/plank/app.env" --env-file="$HOME/.config/plank/owner.env" scripts/migrate.ts
-vercel deploy --prod
+vercel git connect
 ```
 
-`vercel rollback` returns to the previous version of the app, but does not undo a migration. If the release's migration
-removed something the old version uses, fix the problem with a new release instead.
+Then check three things:
 
-To change a setting, update `app.env` and Vercel, then deploy again. Changing `AUTH_SECRET` signs everyone out.
+1. **Settings → Git:** the production branch is `main`.
+2. **Settings → Environment Variables:** every setting from `app.env` is ticked for **Production** only. Previews run
+   code that nobody has reviewed yet, so they must never reach production data.
+3. **On GitHub, Settings → Rules → Rulesets:** `main` requires a pull request and the `verify` check to pass. Vercel
+   does not wait for GitHub's checks, so without this rule a broken change can be merged and go live.
+
+Vercel also builds a preview of every other branch you push. With no settings of its own, a preview shows only that the
+app builds: its pages do not work. To use one, give **Preview** its own values for everything in `app.env`, with a
+separate Neon branch that holds no client data, and set `APP_URL` to the exact address you open.
+
+## 11. Later releases
+
+Merging releases the app but never touches the database. First see whether the release has a migration:
+
+```sh
+git fetch origin
+git diff --stat origin/main...origin/BRANCH -- drizzle
+```
+
+**Nothing listed:** merge the pull request once its checks pass. The new version is live a minute or two later.
+
+**Files listed:** migrate before merging. The live version keeps running on the new tables until the merge is deployed,
+so a migration may add things but must not remove or rename anything that version uses. Do that in a later release.
+
+1. Take a backup as in step 9.
+2. Check out the pull request's branch and migrate from it:
+
+   ```sh
+   git switch BRANCH && git pull && pnpm install --frozen-lockfile
+   pnpm exec tsx --env-file="$HOME/.config/plank/app.env" --env-file="$HOME/.config/plank/owner.env" scripts/migrate.ts
+   ```
+
+3. When it says `Database is up to date.`, merge the pull request.
+
+After either kind, check that `curl -fsS https://plank.example.com/api/health` answers `{"status":"ok"}` and open a board.
+
+**If a release goes wrong,** `vercel rollback` returns to the previous version of the app. It does not undo a migration.
+It also stops merges from going live, so once a fix is merged, promote its deployment to turn that back on:
+
+```sh
+vercel promote DEPLOYMENT_URL
+```
+
+**To change a setting,** update `app.env` and Vercel, then redeploy the current production deployment from the
+**Deployments** page. A running deployment keeps its old settings. Changing `AUTH_SECRET` signs everyone out.
