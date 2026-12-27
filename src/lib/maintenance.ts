@@ -37,6 +37,7 @@ export function deliverSoon(): void {
 export async function runMaintenance(): Promise<{ expiredUploads: number; emails: Tally; files: Tally }> {
   const current = await delivery();
   const expiredUploads = await current.db.expireUploads();
+  await current.db.expireAssistants();
   const result = await deliver(current, 45_000);
   report(result);
   return { expiredUploads, ...result };

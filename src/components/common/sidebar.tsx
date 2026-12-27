@@ -7,6 +7,7 @@ import {
   KanbanIcon, LockIcon,
   type LucideIcon,
   PanelLeftCloseIcon,
+  PlugIcon,
   PlusIcon,
   SettingsIcon,
   UsersIcon,
@@ -79,6 +80,7 @@ export function Sidebar({ current, workspaces, isAdmin, canCreate, user, boards,
   const links: { href: string; label: string; icon: LucideIcon; count?: number }[] = [
     { href: `${base}/inbox`, label: "Inbox", icon: InboxIcon, count: unread },
     { href: `${base}/members`, label: "Members", icon: UsersIcon },
+    { href: `${base}/assistants`, label: "Assistants", icon: PlugIcon },
     ...(isAdmin ? [{ href: `${base}/settings`, label: "Settings", icon: SettingsIcon }] : []),
   ];
 

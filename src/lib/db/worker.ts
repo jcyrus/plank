@@ -23,5 +23,7 @@ export const createWorkerDb = (pool: Pool) => ({
   finishDeletion: async (id: string) => void (await pool.query("select app.finish_storage_deletion($1)", [id])),
   expireUploads: async () =>
     (await pool.query<{ expired: number }>("select app.expire_uploads() as expired")).rows[0]?.expired ?? 0,
+  /** Forgets assistants that introduced themselves but were never approved, and their expired tokens. */
+  expireAssistants: async () => void (await pool.query("select app.expire_assistants()")),
 });
 export type WorkerDb = ReturnType<typeof createWorkerDb>;

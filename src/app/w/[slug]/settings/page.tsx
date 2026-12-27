@@ -5,18 +5,21 @@ import { AccentPicker } from "@/components/common/accent-picker";
 import { ActionForm, Field } from "@/components/common/form";
 import { Input } from "@/components/ui/input";
 import { loadWorkspace } from "@/lib/workspace-page";
+import { assistantsAllowed } from "@/services/assistants";
 import { listLabels } from "@/services/boards";
 import { updateWorkspaceAction } from "../actions";
+import { AssistantSettings } from "./assistants";
 import { LabelSettings } from "./labels";
 
 export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage({ params }: PageProps<"/w/[slug]/settings">) {
   const { slug } = await params;
-  const { workspace, role, labels } = await loadWorkspace(slug, async (ctx) => ({
+  const { workspace, role, labels, assistants } = await loadWorkspace(slug, async (ctx) => ({
     workspace: ctx.workspace,
     role: ctx.role,
     labels: await listLabels(ctx),
+    assistants: await assistantsAllowed(ctx),
   }));
   if (role !== "admin") notFound();
   return (
@@ -27,6 +30,7 @@ export default async function SettingsPage({ params }: PageProps<"/w/[slug]/sett
           <a href="#general">General</a>
           <a href="#members">People</a>
           <a href="#labels">Labels</a>
+          <a href="#ai">AI</a>
         </nav>
       </header>
       <section
@@ -51,6 +55,7 @@ export default async function SettingsPage({ params }: PageProps<"/w/[slug]/sett
       <div id="labels">
         <LabelSettings slug={slug} labels={labels} />
       </div>
+      <AssistantSettings slug={slug} on={assistants} />
     </div>
   );
 }

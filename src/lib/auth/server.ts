@@ -36,13 +36,18 @@ export async function getAuth(): Promise<ReturnType<typeof createAuth>> {
   return (instance ??= createAuth());
 }
 
+export interface RequestingAssistant {
+  clientId: string;
+  name: string | null;
+  redirectUri: string;
+}
+
 /** The assistant asking to connect, or null unless Plank signed this request in the last few minutes. */
-export async function requestingAssistant(request: URLSearchParams): Promise<{ name: string | null } | null> {
+export async function requestingAssistant(request: URLSearchParams): Promise<RequestingAssistant | null> {
   const { APP_URL, AUTH_SECRET } = env();
   if (!assistantsSupported(APP_URL) || !(await verifyOAuthQueryParams(request.toString(), AUTH_SECRET))) return null;
   await databaseReady();
-  const { rows } = await authPool().query<{ name: string | null }>("select name from oauth_clients where client_id = $1", [
-    request.get("client_id"),
-  ]);
-  return rows[0] ?? null;
+  const [clientId, redirectUri] = [request.get("client_id"), request.get("redirect_uri")];
+  const { rows } = await authPool().query<{ name: string | null }>("select name from oauth_clients where client_id = $1", [clientId]);
+  return clientId && redirectUri && rows[0] ? { clientId, redirectUri, name: rows[0].name } : null;
 }

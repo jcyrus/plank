@@ -178,6 +178,8 @@ export const oauthClients = pgTable("oauth_clients", {
   dpopBoundAccessTokens: boolean("dpop_bound_access_tokens"),
   referenceId: text("reference_id"),
   metadata: jsonb("metadata"),
+  /** When someone first approved it. Plank's own column: the sign-in library does not know it. */
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
 });
 
 /** What tokens can be for: only Plank's own /api/mcp. */
@@ -316,6 +318,8 @@ export const workspaces = pgTable(
     /** Invitations created on invitationDay, maintained by a trigger that caps them. */
     invitationDay: date("invitation_day"),
     invitationCount: integer("invitation_count").notNull().default(0),
+    /** Whether people may connect outside assistants, such as Claude. Turning it off removes their connections. */
+    assistantsAllowed: boolean("assistants_allowed").notNull().default(false),
   },
   (t) => [
     check("workspaces_slug_format", sql`${t.slug} ~ '^[a-z0-9](-?[a-z0-9]){1,39}$'`),
@@ -338,6 +342,37 @@ export const memberships = pgTable(
   (t) => [
     primaryKey({ columns: [t.workspaceId, t.userId] }),
     index("memberships_user_id_idx").on(t.userId),
+  ],
+).enableRLS();
+
+/**
+ * A workspace that someone lets their assistant use. Checked on every request, because a signed access
+ * token cannot be taken back.
+ */
+export const assistantGrants = pgTable(
+  "assistant_grants",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull(),
+    clientId: oauthClientId(),
+    createdAt: createdAt(),
+    lastUsedAt: at("last_used_at"),
+    /** Requests since windowStart, which app.count_assistant_call limits. */
+    windowStart: at("window_start").notNull().defaultNow(),
+    calls: integer("calls").notNull().default(0),
+    created: integer("created").notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.userId, t.clientId] }),
+    index("assistant_grants_user_client_idx").on(t.userId, t.clientId),
+    index("assistant_grants_client_idx").on(t.clientId),
+    foreignKey({
+      name: "assistant_grants_member_fk",
+      columns: [t.workspaceId, t.userId],
+      foreignColumns: [memberships.workspaceId, memberships.userId],
+    }).onDelete("cascade"),
   ],
 ).enableRLS();
 

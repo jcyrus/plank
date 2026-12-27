@@ -10,6 +10,19 @@ export function assistantsSupported(appUrl: string): boolean {
   return protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
 }
 
+/** Where an assistant sends people back to. Unlike its name, it cannot pretend about this. */
+export function returnsTo(redirectUri: string): string {
+  if (!URL.canParse(redirectUri)) return "an unknown address";
+  const { protocol, host, hostname } = new URL(redirectUri);
+  const local = !/^https?:$/.test(protocol) || ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+  return local ? "an app on your computer" : host;
+}
+
+/** The name an assistant chose for itself, made safe to show. */
+export function assistantName(name: string | null): string {
+  return (name ?? "").replace(/\p{C}/gu, "").trim().slice(0, 60) || "Unnamed assistant";
+}
+
 export type PageQuery = Record<string, string | string[] | undefined>;
 
 export function toSearchParams(query: PageQuery): URLSearchParams {
