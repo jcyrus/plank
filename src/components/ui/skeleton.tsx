@@ -22,7 +22,7 @@ export function Loading({ label, className, children }: { label: string; classNa
 /** For pages that are a heading above a list. The heading is real, so it does not change. */
 export function ListLoading({ title }: { title: string }) {
   return (
-    <div className="grid max-w-2xl gap-6">
+    <div className="mx-auto grid w-full max-w-2xl gap-6">
       <div className="flex min-h-8 items-center">
         <h1>{title}</h1>
       </div>

@@ -11,7 +11,7 @@ export async function People({ slug }: { slug: string }) {
     isAdmin: ctx.role === "admin",
   }));
   return (
-    <div className="grid max-w-2xl gap-6">
+    <div className="grid min-w-0 gap-6">
       {isAdmin && <InviteForm slug={slug} />}
       {invitations.length > 0 && <PendingInvitations slug={slug} invitations={invitations} />}
       <Directory members={members} slug={slug} isAdmin={isAdmin} userId={user.id} />
