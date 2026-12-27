@@ -100,6 +100,7 @@ export async function notifyMentions(
       and(
         eq(memberships.workspaceId, ctx.workspace.id),
         inArray(memberships.userId, userIds),
+        sql`app.task_person(${taskId},${memberships.userId})`,
         ne(memberships.userId, ctx.userId),
       ),
     );

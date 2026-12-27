@@ -69,7 +69,7 @@ test("an operator creates a workspace, and a client joins, works within their ro
   // Signing in from the email still leads back to the invitation.
   await guest.getByRole("button", { name: "Join Acme Co" }).click();
 
-  await expect(guest.getByText("A workspace admin needs to create the first board.")).toBeVisible();
+  await expect(guest.getByText("Ask a workspace admin to create a board or give you access.")).toBeVisible();
   await guest.getByRole("link", { name: "Members" }).click();
 
   // A viewer sees people, but no controls, no settings and no other client.

@@ -14,8 +14,8 @@ import type { StartedImport } from "@/services/imports";
 
 interface Props {
   slug: string;
-  boards: { id: string; key: string; name: string; columns: { id: string; name: string }[] }[];
-  members: { id: string; name: string; email: string }[];
+  boards: { people: string[]; id: string; key: string; name: string; columns: { id: string; name: string }[] }[];
+  members: { admin: boolean; id: string; name: string; email: string }[];
 }
 interface Source {
   fileName: string;
@@ -120,7 +120,7 @@ const NOBODY = "";
 function Preview({
   slug,
   boards,
-  members,
+  members: directory,
   fileName,
   bundle,
   onReset,
@@ -142,6 +142,8 @@ function Preview({
   const [boardLink, setBoardLink] = useState<string>();
 
   const board = boards.find(({ id }) => id === target);
+  const [restricted, setRestricted] = useState(false);
+  const members = directory.filter((m) => board ? board.people.includes(m.id) : !restricted || m.admin);
   const suggested = suggestPeople(bundle.people, members);
   const personFor = (id: string): string | null => {
     // Names come from the file, so one could match something built in, such as "constructor".
@@ -230,7 +232,7 @@ function Preview({
       if (!started.current) {
         const state = await startImportAction(slug, {
           fileName,
-          board: board ? { id: board.id } : { name, key: boardKey },
+          board: board ? { id: board.id } : { name, key: boardKey, visibility: restricted ? "restricted" : "workspace" },
           statuses: bundle.statuses.map((status) => {
             const value = columnFor(status);
             return { name: status, column: value.startsWith(NEW) ? { name: value.slice(NEW.length) } : { id: value } };
@@ -317,6 +319,9 @@ function Preview({
           </NativeSelect>
           {!board && (
             <div className="flex flex-wrap items-start gap-4">
+              <label className="flex items-center gap-2"><input type="checkbox" checked={restricted} onChange={(e) => setRestricted(e.target.checked)} />
+                Restricted board · Only workspace admins until you add members
+              </label>
               <Field label="Board name" htmlFor="board-name">
                 <Input id="board-name" required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
               </Field>

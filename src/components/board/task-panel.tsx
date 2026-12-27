@@ -278,7 +278,7 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
           ) : (
             attached.length === 0 && (
               <span className="text-muted-foreground">
-                {isAdmin ? "Create labels in workspace settings" : "None"}
+                No labels in this workspace
               </span>
             )
           )}

@@ -1,3 +1,5 @@
+import {setBoardMember,setVisibility,boardRole} from "@/services/access";
+import {searchTasks} from "@/services/search";
 import type { PoolClient } from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createTenantDb, type WorkspaceContext } from "@/lib/db/context";
@@ -171,7 +173,7 @@ describe("cross-workspace isolation", () => {
       ["insert into comments (workspace_id, task_id, author_id, body) values ($1, $2, $3, 'x')", [wsB, task, ids.other], "comments_task_fk"],
     ];
     for (const [text, params, constraint] of attempts) {
-      await expect(raw("other", wsB, (c) => c.query(text, params)), text).rejects.toMatchObject({ code: "23503", constraint });
+      await expect(raw("other", wsB, (c) => c.query(text, params)), text).rejects.toMatchObject(["tasks_column_fk","task_labels_label_fk"].includes(constraint) ? {code:"23503",constraint} : DENIED);
     }
   });
 
@@ -385,7 +387,7 @@ describe("tasks", () => {
     expect((await run("viewer", (ctx) => listCards(ctx, board, true))).map((t) => t.title)).toEqual(["a"]);
     await run("member", (ctx) => restoreTask(ctx, { taskId: a!.id }));
     expect(await titles(cols[0]!)).toEqual(["b", "c", "a"]);
-    await expect(run("member", (ctx) => deleteTask(ctx, { taskId: b!.id }))).rejects.toThrow("Only workspace admins");
+    await expect(run("member", (ctx) => deleteTask(ctx, { taskId: b!.id }))).rejects.toThrow("Only board admins");
     await run("admin", (ctx) => deleteTask(ctx, { taskId: b!.id }));
     expect(await titles(cols[0]!)).toEqual(["c", "a"]);
   });
@@ -647,5 +649,72 @@ describe("removing columns and boards", () => {
   it("explains duplicate board keys", async () => {
     const error: unknown = await run("admin", (ctx) => createBoard(ctx, { name: "Again", key: "WEB" })).catch((e: unknown) => e);
     expect(boardError(error)).toBeInstanceOf(UserError);
+  });
+});
+
+
+describe("board access", () => {
+  it("resolves every role on both kinds of board", async () => {
+    for (const visibility of ["workspace", "restricted"] as const) {
+      await run("admin", (ctx) => setVisibility(ctx, { boardId: board, visibility }));
+      for (const who of ["member", "viewer"] as const) {
+        for (const role of ["admin", "viewer", "member", null] as const) {
+          await run("admin", (ctx) => setBoardMember(ctx, { boardId: board, userId: ids[who], role }));
+          expect(await run(who, (ctx) => boardRole(ctx, board))).toBe(
+            role ?? (visibility === "workspace" ? who : null),
+          );
+          expect(await run("admin", (ctx) => boardRole(ctx, board))).toBe("admin");
+          expect(await run("other", (ctx) => boardRole(ctx, board))).toBeNull();
+        }
+      }
+    }
+  });
+  it("serializes competing grants and drops them on workspace removal", async () => {
+    await Promise.all(
+      (["admin", "member"] as const).map((role) =>
+        run("admin", (ctx) => setBoardMember(ctx, { boardId: board, userId: ids.viewer, role })),
+      ),
+    );
+    expect(["admin", "member"]).toContain(await run("viewer", (ctx) => boardRole(ctx, board)));
+    await owner.query("delete from memberships where user_id=$1", [ids.viewer]);
+    await owner.query("insert into memberships(workspace_id,user_id,role) values($1,$2,'viewer')", [wsA, ids.viewer]);
+    expect(await run("viewer", (ctx) => boardRole(ctx, board))).toBe("viewer");
+  });
+  it("protects visibility, sidebar order and deletion even for a board admin using SQL", async () => {
+    await run("admin", (ctx) => setBoardMember(ctx, { boardId: board, userId: ids.viewer, role: "admin" }));
+    for (const update of ["visibility='restricted'", "position='b2'"]) {
+      await expect(
+        raw("viewer", wsA, (c) => c.query("update boards set " + update + " where id=$1", [board])),
+      ).rejects.toMatchObject(DENIED);
+    }
+    expect((await raw("viewer", wsA, (c) => c.query("delete from boards where id=$1", [board]))).rowCount).toBe(0);
+  });
+  it("delegates one board and revokes access across tasks and assignments", async () => {
+    const [task] = await add("Hidden");
+    const set = (who: Who, target: Who, role: "admin" | "member" | "viewer" | null) =>
+      run(who, (ctx) => setBoardMember(ctx, { boardId: board, userId: ids[target], role }));
+    await set("admin", "viewer", "admin");
+    await set("viewer", "member", "viewer");
+    await expect(run("member", (ctx) => createTask(ctx, { columnId: cols[0]!, title: "blocked" }))).rejects.toThrow(
+      "Viewers",
+    );
+    await expect(set("viewer", "admin", "viewer")).rejects.toThrow();
+    await expect(
+      run("viewer", (ctx) => setVisibility(ctx, { boardId: board, visibility: "restricted" })),
+    ).rejects.toThrow();
+    await run("viewer", (ctx) => createColumn(ctx, { boardId: board, name: "Review" }));
+    await run("admin", (ctx) => setVisibility(ctx, { boardId: board, visibility: "restricted" }));
+    await run("viewer", (ctx) => assign(ctx, { taskId: task!.id, userId: ids.member, assigned: true }));
+    await set("viewer", "member", null);
+    expect(await cards("member")).toEqual([]);
+    expect(await run("member", (ctx) => searchTasks(ctx, "Hidden"))).toEqual([]);
+    expect((await owner.query("select id from notifications where recipient_id=$1", [ids.member])).rowCount).toBe(0);
+    expect(await run("member", listBoards)).toEqual([]);
+    expect(await run("admin", (ctx) => boardRole(ctx, board))).toBe("admin");
+    expect((await cards())[0]!.assigneeIds).toEqual([]);
+    await set("viewer", "member", "member");
+    expect(await cards("member")).toHaveLength(1);
+    await set("admin", "viewer", null);
+    expect(await cards("viewer")).toEqual([]);
   });
 });

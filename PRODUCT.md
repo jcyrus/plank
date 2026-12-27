@@ -27,6 +27,7 @@ Primary usage is desktop web (macOS/Windows/Linux browsers), extended to mobile 
 ## Capabilities and Constraints
 
 - **Stack**: Next.js 16 (App Router, RSC), React 19, Tailwind CSS v4, Base UI primitives (`@base-ui/react`), `@dnd-kit`, TipTap 3, Drizzle ORM, PostgreSQL RLS, `better-auth`. Package manager: `pnpm` only.
+- **Board access**: Workspace-wide by default, or restricted to explicit members and workspace admins. Board roles override inherited permissions in either direction. Board admins manage access and columns. Workspace admins retain visibility and lifecycle controls.
 - **Roles**: Admin, Member, Viewer, plus instance Operators (who can create workspaces).
 - **Preserved E2E & Accessibility Contracts**: Native `<select>` controls (`<NativeSelect>`) for E2E `.selectOption()` compatibility; semantic `<dl><dt><dd>` task metadata; `<section aria-label={name}>` with pure `<h2>{name}</h2>`; `data-task`, `data-saving`, `data-row`, `data-cell`, `data-edit`, and `data-bulk-bar` hooks; visible `ThemeToggle` (`aria-label="Switch between light and dark"`); keyboard shortcuts (`⌘K`, `⌘\`, `C`, `[`, `]`, `Space`, `F`, `L`, `F2`, `X`, `E`, `⌘Z`, `Esc`, `?`).
 

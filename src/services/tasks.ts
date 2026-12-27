@@ -1,3 +1,4 @@
+import { requireEditor, effectiveRole } from "./access";
 import { and, asc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { generateKeyBetween } from "fractional-indexing";
 import { z } from "zod";
@@ -76,10 +77,6 @@ export interface TaskDetail {
 const GONE = "That task no longer exists. Refresh to see the current board.";
 const CHANGED = "It has been changed again since, so it was left as it is.";
 
-export function requireEditor({ role }: WorkspaceContext): void {
-  if (role === "viewer") throw new UserError("Viewers can read tasks but not change them.");
-}
-
 const thisTask = ({ workspace }: WorkspaceContext, taskId: string) =>
   and(eq(tasks.workspaceId, workspace.id), eq(tasks.id, taskId));
 
@@ -150,7 +147,6 @@ const liveTasks = ({ db, workspace }: WorkspaceContext, columnId: string) =>
 
 /** Adds a task to the end of a column and returns its key, such as WEB-42. */
 export async function createTask(ctx: WorkspaceContext, input: z.infer<typeof newTaskInput>): Promise<string> {
-  requireEditor(ctx);
   const workspaceId = ctx.workspace.id;
   const [column] = await ctx.db
     .select({ boardId: columns.boardId, key: boards.key })
@@ -158,6 +154,7 @@ export async function createTask(ctx: WorkspaceContext, input: z.infer<typeof ne
     .innerJoin(boards, eq(boards.id, columns.boardId))
     .where(and(eq(columns.workspaceId, workspaceId), eq(columns.id, input.columnId)));
   if (!column) throw new UserError("That column no longer exists. Refresh to see the current board.");
+  await requireEditor(ctx, sql`app.board_role(${column.boardId})`);
   await takeTurns(ctx.db, column.boardId);
   const last = (await liveTasks(ctx, input.columnId)).at(-1);
   const [task] = await ctx.db
@@ -175,7 +172,7 @@ export async function createTask(ctx: WorkspaceContext, input: z.infer<typeof ne
 
 /** Changes one row, whatever the size of the column. */
 export async function moveTask(ctx: WorkspaceContext, input: z.infer<typeof moveTaskInput>): Promise<void> {
-  requireEditor(ctx);
+  await requireEditor(ctx, sql`app.task_role(${input.taskId})`);
   await takeTurns(ctx.db, await columnBoard(ctx, input.columnId));
   const position = positionFor(await liveTasks(ctx, input.columnId), input.taskId, input);
   const { fromColumnId } = input;
@@ -191,7 +188,7 @@ export async function editTask(
   ctx: WorkspaceContext,
   { taskId, expected = {}, ...changes }: z.infer<typeof editTaskInput>,
 ): Promise<void> {
-  requireEditor(ctx);
+  await requireEditor(ctx, sql`app.task_role(${taskId})`);
   if (!Object.values(changes).some((value) => value !== undefined)) return;
   const { title, priority, dueDate } = expected;
   await updateTask(
@@ -211,7 +208,7 @@ export async function editDescription(
   ctx: WorkspaceContext,
   { taskId, description, version, mentions }: z.infer<typeof editDescriptionInput>,
 ): Promise<boolean> {
-  requireEditor(ctx);
+  await requireEditor(ctx, sql`app.task_role(${taskId})`);
   const saved = await ctx.db
     .update(tasks)
     .set({ description, descriptionVersion: version + 1 })
@@ -231,7 +228,14 @@ export async function assign(
   ctx: WorkspaceContext,
   { taskId, userId, assigned }: z.infer<typeof assignInput>,
 ): Promise<void> {
-  requireEditor(ctx);
+  await requireEditor(ctx, sql`app.task_role(${taskId})`);
+  const [task] = await ctx.db.select({ boardId: tasks.boardId }).from(tasks).where(thisTask(ctx, taskId));
+  if (!task) throw new UserError(GONE);
+  await takeTurns(ctx.db, task.boardId);
+  if (assigned) {
+    const allowed = await ctx.db.execute(sql`select 1 where app.task_person(${taskId}, ${userId})`);
+    if (!allowed.rows.length) throw new UserError("That person cannot access this board.");
+  }
   const row = { workspaceId: ctx.workspace.id, taskId, userId };
   if (assigned) await ctx.db.insert(taskAssignees).values(row).onConflictDoNothing();
   else {
@@ -245,7 +249,7 @@ export async function assign(
 
 /** Adds or removes one label, for the same reason. */
 export async function setLabel(ctx: WorkspaceContext, { taskId, labelId, on }: z.infer<typeof setLabelInput>): Promise<void> {
-  requireEditor(ctx);
+  await requireEditor(ctx, sql`app.task_role(${taskId})`);
   const { db, workspace } = ctx;
   await takeTurns(db, labelsKey(workspace.id));
   const row = { workspaceId: workspace.id, taskId, labelId };
@@ -265,13 +269,13 @@ export async function setLabel(ctx: WorkspaceContext, { taskId, labelId, on }: z
 }
 
 export async function archiveTask(ctx: WorkspaceContext, input: z.infer<typeof taskInput>): Promise<void> {
-  requireEditor(ctx);
+  await requireEditor(ctx, sql`app.task_role(${input.taskId})`);
   await updateTask(ctx, input.taskId, { archivedAt: new Date() });
 }
 
 /** Returns the task to its column: beside the tasks named, else at the end. */
 export async function restoreTask(ctx: WorkspaceContext, input: z.input<typeof restoreTaskInput>): Promise<void> {
-  requireEditor(ctx);
+  await requireEditor(ctx, sql`app.task_role(${input.taskId})`);
   const find = () =>
     ctx.db
       .select({ boardId: tasks.boardId, columnId: tasks.columnId, archivedAt: tasks.archivedAt })
@@ -290,12 +294,14 @@ export async function restoreTask(ctx: WorkspaceContext, input: z.input<typeof r
 }
 
 export async function deleteTask(ctx: WorkspaceContext, input: z.infer<typeof taskInput>): Promise<void> {
-  if (ctx.role !== "admin") throw new UserError("Only workspace admins can delete tasks. You can archive it instead.");
+  if ((await effectiveRole(ctx, sql`app.task_role(${input.taskId})`)) !== "admin") {
+    throw new UserError("Only board admins can delete tasks. You can archive it instead.");
+  }
   await ctx.db.delete(tasks).where(thisTask(ctx, input.taskId));
 }
 
 export async function addComment(ctx: WorkspaceContext, input: z.infer<typeof newCommentInput>): Promise<void> {
-  requireEditor(ctx);
+  await requireEditor(ctx, sql`app.task_role(${input.taskId})`);
   const { mentions, ...values } = input;
   const [comment] = await ctx.db
     .insert(comments)
@@ -305,7 +311,7 @@ export async function addComment(ctx: WorkspaceContext, input: z.infer<typeof ne
 }
 
 export async function editComment(ctx: WorkspaceContext, input: z.infer<typeof editCommentInput>): Promise<void> {
-  requireEditor(ctx);
+  await requireEditor(ctx, sql`(select app.task_role(task_id) from comments where id=${input.commentId})`);
   const changed = await ctx.db
     .update(comments)
     .set({ body: input.body, editedAt: new Date() })
@@ -323,16 +329,10 @@ export async function editComment(ctx: WorkspaceContext, input: z.infer<typeof e
 }
 
 export async function deleteComment(ctx: WorkspaceContext, input: z.infer<typeof deleteCommentInput>): Promise<void> {
-  requireEditor(ctx);
+  await requireEditor(ctx, sql`(select app.task_role(task_id) from comments where id=${input.commentId})`);
   const removed = await ctx.db
     .delete(comments)
-    .where(
-      and(
-        eq(comments.workspaceId, ctx.workspace.id),
-        eq(comments.id, input.commentId),
-        ctx.role === "admin" ? undefined : eq(comments.authorId, ctx.userId),
-      ),
-    )
+    .where(and(eq(comments.workspaceId, ctx.workspace.id),eq(comments.id, input.commentId)))
     .returning({ id: comments.id });
   if (!removed.length) throw new UserError("That comment is already gone, or is not yours to delete.");
 }

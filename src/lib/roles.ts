@@ -9,3 +9,4 @@ export type Priority = (typeof PRIORITIES)[number];
 
 export const NOTIFICATION_KINDS = ["assigned", "mentioned"] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+export type BoardRole = WorkspaceRole;

@@ -22,7 +22,7 @@ export default async function WorkspacePage({ params }: PageProps<"/w/[slug]">) 
         <p className="text-[13.5px] text-muted-foreground">
           {isAdmin
             ? "Create a board for a project or a stream of work. It starts with three columns, which you can change."
-            : "A workspace admin needs to create the first board."}
+            : "Ask a workspace admin to create a board or give you access."}
         </p>
         {isAdmin && (
           <div className="mt-2 flex flex-wrap justify-center gap-2">

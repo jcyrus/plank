@@ -223,7 +223,7 @@ export async function importTasks(ctx: WorkspaceContext, input: z.infer<typeof i
       : [],
   );
   const members = new Set(
-    (await db.select({ id: memberships.userId }).from(memberships).where(eq(memberships.workspaceId, workspaceId))).map(({ id }) => id),
+    (await db.select({ id: memberships.userId }).from(memberships).where(and(eq(memberships.workspaceId, workspaceId), sql`app.board_person(${boardId},${memberships.userId})`))).map(({ id }) => id),
   );
   const ends = await db
     .select({ columnId: tasks.columnId, position: sql<string>`max(${tasks.position})` })

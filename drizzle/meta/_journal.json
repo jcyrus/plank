@@ -99,6 +99,13 @@
       "when": 1798353392327,
       "tag": "0013_saved_filters",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798362075663,
+      "tag": "0014_board_roles",
+      "breakpoints": true
     }
   ]
 }

@@ -4,7 +4,7 @@ import {
   CheckIcon,
   ChevronsUpDownIcon,
   InboxIcon,
-  KanbanIcon,
+  KanbanIcon, LockIcon,
   type LucideIcon,
   PanelLeftCloseIcon,
   PlusIcon,
@@ -47,7 +47,7 @@ interface Props {
   isAdmin: boolean;
   canCreate: boolean;
   user: { name: string; email: string };
-  boards: { key: string; name: string }[];
+  boards: { visibility: string; key: string; name: string }[];
   unread: number;
 }
 
@@ -141,11 +141,12 @@ export function Sidebar({ current, workspaces, isAdmin, canCreate, user, boards,
           Boards
         </p>
         <nav aria-label="Boards" className="flex min-w-0 gap-0.5 md:flex-col">
-          {boards.map(({ key, name }) => {
+          {boards.map(({ key, name, visibility }) => {
             const href = `${base}/b/${key}`;
             return (
               <NavLink key={key} href={href} active={pathname === href || pathname.startsWith(`${href}/`)}>
                 <KanbanIcon className="size-4 shrink-0 text-muted-foreground/85 transition-colors group-hover/nav:text-foreground max-md:hidden" />
+                {visibility === "restricted" && <LockIcon aria-label="Restricted" className="size-3" />}
                 <span className="truncate max-md:max-w-24">{name}</span>
               </NavLink>
             );

@@ -203,11 +203,13 @@ const workspaceId = () =>
     .notNull()
     .references(() => workspaces.id, { onDelete: "cascade" });
 
+export const visibility = pgEnum("board_visibility", ["workspace", "restricted"]);
 export const boards = pgTable(
   "boards",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     workspaceId: workspaceId(),
+    visibility: visibility("visibility").notNull().default("workspace"),
     /** Prefix of task keys, such as WEB in WEB-42. Fixed, because people share those keys. */
     key: text("key").notNull(),
     name: text("name").notNull(),
@@ -540,5 +542,26 @@ export const notifications = pgTable(
     index("notifications_email_idx")
       .on(t.emailDueAt)
       .where(sql`${t.emailedAt} is null and ${t.readAt} is null`),
+  ],
+).enableRLS();
+
+export const boardMemberships = pgTable(
+  "board_memberships",
+  {
+    workspaceId: workspaceId(),
+    boardId: uuid("board_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    role: workspaceRole("role").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.boardId, t.userId] }),
+    foreignKey({ columns: [t.workspaceId, t.boardId], foreignColumns: [boards.workspaceId, boards.id] }).onDelete(
+      "cascade",
+    ),
+    foreignKey({
+      columns: [t.workspaceId, t.userId],
+      foreignColumns: [memberships.workspaceId, memberships.userId],
+    }).onDelete("cascade"),
+    index("board_memberships_user_idx").on(t.workspaceId, t.userId),
   ],
 ).enableRLS();

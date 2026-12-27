@@ -1,3 +1,4 @@
+import { boardRole } from "./access";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { savedFilters } from "@/lib/db/schema";
@@ -39,6 +40,7 @@ export async function listSavedFilters(ctx: WorkspaceContext, boardId: string): 
 
 /** Replaces the one with the same name, if there is one. */
 export async function saveFilter(ctx: WorkspaceContext, { boardId, name, filters }: z.infer<typeof saveFilterInput>): Promise<void> {
+  if (!(await boardRole(ctx, boardId))) throw new UserError("Board no longer available.");
   await deleteFilter(ctx, { boardId, name });
   if ((await ctx.db.$count(savedFilters, mine(ctx, boardId))) >= MOST) {
     throw new UserError(`You can save ${MOST} filters on a board. Delete one first.`);

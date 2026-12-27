@@ -195,3 +195,11 @@ export async function deleteCommentAction(
 ): Promise<ActionState> {
   return workspaceAction(slug, tasks.deleteCommentInput, input, tasks.deleteComment);
 }
+
+import * as access from "@/services/access";
+export async function setVisibilityAction(slug: string, input: z.input<typeof access.visibilityInput>) {
+  return workspaceAction(slug, access.visibilityInput, input, access.setVisibility);
+}
+export async function setBoardMemberAction(slug: string, input: z.input<typeof access.boardMemberInput>) {
+  return workspaceAction(slug, access.boardMemberInput, input, access.setBoardMember);
+}

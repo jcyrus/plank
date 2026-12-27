@@ -1,3 +1,4 @@
+import { requireEditor } from "./access";
 import { and, asc, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { WorkspaceContext } from "@/lib/db/tenant";
@@ -55,7 +56,7 @@ export async function startUpload(
   { taskId, name, size }: z.infer<typeof startUploadInput>,
   limit: number | null,
 ): Promise<{ id: string; key: string }> {
-  if (ctx.role === "viewer") throw new UserError("Viewers can download files but not attach them.");
+  await requireEditor(ctx, sql`app.task_role(${taskId})`);
   if (limit === null) throw new UserError("File attachments are not set up on this Plank.");
   if (size > limit) throw new UserError(`Files can be up to ${formatLimit(limit)}.`);
   const [waiting] = await ctx.db
@@ -115,12 +116,7 @@ export async function findAttachment(ctx: WorkspaceContext, id: string): Promise
 export async function deleteAttachment(ctx: WorkspaceContext, input: z.infer<typeof attachmentInput>): Promise<void> {
   const removed = await ctx.db
     .delete(attachments)
-    .where(
-      and(
-        thisFile(ctx, input.attachmentId),
-        ctx.role === "admin" ? undefined : eq(attachments.uploadedBy, ctx.userId),
-      ),
-    )
+    .where(thisFile(ctx, input.attachmentId))
     .returning({ id: attachments.id });
   if (!removed.length) throw new UserError("That file is already gone, or is not yours to delete.");
 }
