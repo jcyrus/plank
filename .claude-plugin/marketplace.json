@@ -1,0 +1,14 @@
+{
+  "name": "plank",
+  "description": "Connect Claude Code to a Plank instance",
+  "owner": {
+    "name": "Plank"
+  },
+  "plugins": [
+    {
+      "name": "plank",
+      "source": "./integrations/claude-code",
+      "description": "Read your Plank boards and create tasks on them."
+    }
+  ]
+}
