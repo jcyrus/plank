@@ -15,6 +15,8 @@ export interface ActionState {
   /** Where the browser should send the file. */
   upload?: { id: string; url: string };
   started?: StartedImport;
+  /** The task that was just added. */
+  created?: { key: string; number: number };
   /** How many tasks the import has added so far. */
   imported?: number;
 }

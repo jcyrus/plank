@@ -73,4 +73,6 @@ Icon shape + semantic tone + `sr-only` text:
 - **Task Cards**: Key and priority, title (three lines at most), up to three labels then `+N`, and a footer for due date, description, files, comments and overlapping avatars, left out when empty. Copy link and full view appear top right on hover or keyboard focus, hidden on touch.
 - **Task Inspector Full View**: The same sheet at full window width (`data-full`, `?full=1`); from `lg` the metadata card becomes a sticky `22rem` right column. Only classes change, so drafts survive the switch.
 - **Task Inspector Sheet**: Detached floating panel on desktop (`sm:inset-y-2 sm:right-2 sm:rounded-2xl`), sticky `glass-chrome` key header, seamless editable title, grouped inset `<dl>` metadata card, elevated TipTap toolbar, and avatar-backed comment cards.
+- **Chat Card**: Non-modal floating card, bottom right (`25.5rem` wide, larger on request, full screen under `768px`). It replaces its own pill button, which hides while the bulk bar is shown. Drafts sit in one divided, inset list under the newest reply.
+- **Usage Meters**: One thin bar, always beside its number as text. Primary, then `priority-high` from 80%, then destructive at the limit.
 - **Secondary Pages**: Inset grouped cards (`rounded-2xl border bg-card shadow-(--card-shadow) divide-y`), clean `← Board` breadcrumb pill, and composed empty states.

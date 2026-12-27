@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { Sidebar } from "@/components/common/sidebar";
 import { WorkspaceShell } from "@/components/common/workspace-shell";
+import { aiService } from "@/lib/ai";
 import { requireUser } from "@/lib/auth/session";
 import { loadWorkspace } from "@/lib/workspace-page";
+import { chatAllowed, myAllowance } from "@/services/ai-usage";
 import { listBoards } from "@/services/boards";
 import { countUnread } from "@/services/notifications";
 import { isOperator, listWorkspaces } from "@/services/workspaces";
@@ -23,6 +25,7 @@ export default async function WorkspaceLayout({ children, params }: LayoutProps<
     canCreate: await isOperator(ctx.db),
     boards: await listBoards(ctx),
     unread: await countUnread(ctx),
+    allowance: aiService() && ctx.role !== "viewer" && (await chatAllowed(ctx)) ? await myAllowance(ctx.db) : null,
   }));
   return (
     <WorkspaceShell sidebar={<Sidebar {...props} user={{ name: user.name, email: user.email }} />}>

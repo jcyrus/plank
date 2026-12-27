@@ -9,6 +9,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
   primaryKey,
@@ -320,6 +321,8 @@ export const workspaces = pgTable(
     invitationCount: integer("invitation_count").notNull().default(0),
     /** Whether people may connect outside assistants, such as Claude. Turning it off removes their connections. */
     assistantsAllowed: boolean("assistants_allowed").notNull().default(false),
+    /** Whether people may use the chat in Plank, which sends what they type to the instance's AI service. */
+    chatAllowed: boolean("chat_allowed").notNull().default(false),
   },
   (t) => [
     check("workspaces_slug_format", sql`${t.slug} ~ '^[a-z0-9](-?[a-z0-9]){1,39}$'`),
@@ -375,6 +378,58 @@ export const assistantGrants = pgTable(
     }).onDelete("cascade"),
   ],
 ).enableRLS();
+
+/**
+ * What AI was used for, added up per person and day. Holds counts only, never what was asked or answered.
+ * Written only by functions, which also enforce the limits.
+ */
+export const aiUsage = pgTable(
+  "ai_usage",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    // Not tied to the membership: what someone used still counts after they leave.
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** In UTC, as are the months that limits apply to. */
+    day: date("day").notNull(),
+    source: text("source").$type<"chat" | "assistant">().notNull(),
+    /** The model for a chat, or the name of an outside assistant. */
+    label: text("label").notNull(),
+    requests: integer("requests").notNull().default(0),
+    failed: integer("failed").notNull().default(0),
+    inputTokens: bigint("input_tokens", { mode: "number" }).notNull().default(0),
+    outputTokens: bigint("output_tokens", { mode: "number" }).notNull().default(0),
+    /** Held for requests that are still running. One that is cut off keeps it, as its real use is unknown. */
+    reservedTokens: bigint("reserved_tokens", { mode: "number" }).notNull().default(0),
+    /** Tasks created. */
+    cards: integer("cards").notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.userId, t.day, t.source, t.label] }),
+    index("ai_usage_day_user_idx").on(t.day, t.userId),
+    check("ai_usage_source_check", sql`${t.source} in ('chat', 'assistant')`),
+  ],
+).enableRLS();
+
+/** The instance's limits for chat, in one row. Without it, chat stays off. */
+export const aiSettings = pgTable(
+  "ai_settings",
+  {
+    singleton: boolean("singleton").primaryKey().default(true),
+    instanceTokens: bigint("instance_tokens", { mode: "number" }).notNull(),
+    personTokens: bigint("person_tokens", { mode: "number" }).notNull(),
+    /** US dollars per million tokens, for the estimate on the usage page. */
+    inputPrice: numeric("input_price", { precision: 10, scale: 4, mode: "number" }),
+    outputPrice: numeric("output_price", { precision: 10, scale: 4, mode: "number" }),
+  },
+  (t) => [
+    check("ai_settings_singleton_check", sql`${t.singleton}`),
+    check("ai_settings_limits_check", sql`${t.personTokens} > 0 and ${t.instanceTokens} >= ${t.personTokens}`),
+  ],
+);
 
 export const invitations = pgTable(
   "invitations",

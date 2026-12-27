@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Meter } from "@/components/common/meter";
+import { aiService } from "@/lib/ai";
 import { assistantName, assistantsSupported, mcpAddress, returnsTo } from "@/lib/auth/assistants";
 import { env } from "@/lib/env";
 import { loadWorkspace } from "@/lib/workspace-page";
+import { type Allowance, chatAllowed, monthName, myAllowance, resetText } from "@/services/ai-usage";
 import { assistantsAllowed, listConnections } from "@/services/assistants";
 import { Connections } from "./connections";
 import { Setup } from "./setup";
@@ -11,9 +14,11 @@ export const metadata: Metadata = { title: "Assistants" };
 
 export default async function AssistantsPage({ params }: PageProps<"/w/[slug]/assistants">) {
   const { slug } = await params;
-  const { allowed, connections, role, name } = await loadWorkspace(slug, async (ctx) => ({
+  const { allowed, connections, chat, allowance, role, name } = await loadWorkspace(slug, async (ctx) => ({
     allowed: await assistantsAllowed(ctx),
     connections: await listConnections(ctx),
+    chat: await chatAllowed(ctx),
+    allowance: await myAllowance(ctx.db),
     role: ctx.role,
     name: ctx.workspace.name,
   }));
@@ -25,6 +30,27 @@ export default async function AssistantsPage({ params }: PageProps<"/w/[slug]/as
         <h1>Assistants</h1>
         <p className="text-muted-foreground">Create Plank tasks from your own Claude, ChatGPT or Gemini. It runs on your plan with them.</p>
       </header>
+      {aiService() &&
+        role !== "viewer" &&
+        (chat && allowance.ready ? (
+          <Usage allowance={allowance} />
+        ) : (
+          <Notice title="Chat in Plank is off">
+            {chat ? (
+              "Whoever runs this Plank has yet to set its monthly limits."
+            ) : role === "admin" ? (
+              <>
+                Turn it on in{" "}
+                <Link href={`/w/${slug}/settings#ai`} className="font-medium text-primary-text underline-offset-4 hover:underline">
+                  workspace settings
+                </Link>
+                .
+              </>
+            ) : (
+              "A workspace admin can turn it on."
+            )}
+          </Notice>
+        ))}
       {!supported ? (
         <Notice title="Assistants need HTTPS">This Plank is not served over HTTPS, so assistants cannot connect to it.</Notice>
       ) : !allowed ? (
@@ -59,6 +85,26 @@ export default async function AssistantsPage({ params }: PageProps<"/w/[slug]/as
       )}
       {supported && allowed && <Setup address={mcpAddress(APP_URL)} viewer={role === "viewer"} />}
     </div>
+  );
+}
+
+function Usage({ allowance: { percent, instanceFull, chatCards, assistantCards } }: { allowance: Allowance }) {
+  return (
+    <section className="grid gap-3 rounded-2xl border border-border/80 bg-card p-5 shadow-(--card-shadow)">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <h2>Your AI use in {monthName(new Date().toISOString())}</h2>
+        <p className="text-[13px] text-muted-foreground">Starts again on {resetText()}</p>
+      </div>
+      <p className="text-muted-foreground">
+        <strong className="mr-1.5 text-2xl font-semibold tracking-[-0.02em] text-foreground tabular-nums">{percent}%</strong>
+        of your monthly allowance for chat in Plank, across all your workspaces
+      </p>
+      <Meter percent={percent} className="h-2" />
+      {instanceFull && percent < 100 && <p>This Plank has used its whole allowance for the month, so chat is paused for everyone.</p>}
+      <p className="text-[13px] text-muted-foreground tabular-nums">
+        Tasks created: {chatCards} from chat, {assistantCards} by your own assistants, which do not use this allowance.
+      </p>
+    </section>
   );
 }
 

@@ -1,10 +1,21 @@
 import "server-only";
 import { notFound } from "next/navigation";
 import { boardRole } from "@/services/access";
+import { chatAllowed, myAllowance, resetText } from "@/services/ai-usage";
 import { cache } from "react";
+import type { WorkspaceContext } from "@/lib/db/tenant";
 import { findBoard, listCards, listColumns, listLabels, listPeople } from "@/services/boards";
 import { listSavedFilters } from "@/services/saved-filters";
+import { aiService } from "./ai";
 import { loadWorkspace } from "./workspace-page";
+
+/** What the chat needs, or null where it is off. */
+async function loadChat(ctx: WorkspaceContext) {
+  const service = aiService();
+  if (!service || !(await chatAllowed(ctx))) return null;
+  const { ready, percent, instanceFull } = await myAllowance(ctx.db);
+  return ready ? { service, percent, instanceFull, resets: resetText() } : null;
+}
 
 /** A board and everything on it, or the not-found page. Loaded once per request. */
 export const loadBoard = cache(async (slug: string, key: string) => {
@@ -21,6 +32,7 @@ export const loadBoard = cache(async (slug: string, key: string) => {
         people: await listPeople(ctx, board.id),
         savedFilters: await listSavedFilters(ctx, board.id),
         canEdit: role !== "viewer",
+        chat: role === "viewer" ? null : await loadChat(ctx),
         isAdmin: role === "admin",
       }
     );

@@ -427,6 +427,7 @@ describe("catalog guard", () => {
     );
     expect(rows.map((r) => r.name)).toEqual([
       "accounts",
+      "ai_settings",
       "instance_operators",
       "jwks",
       "oauth_access_tokens",

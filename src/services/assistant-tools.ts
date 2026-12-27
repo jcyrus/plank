@@ -1,12 +1,12 @@
 import { McpServer } from "@modelcontextprotocol/server";
-import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { AssistantRefusedError, type TenantDb, type WorkspaceContext, WorkspaceNotFoundError } from "@/lib/db/tenant";
-import { memberships, users } from "@/lib/db/schema";
 import { PRIORITIES } from "@/lib/roles";
 import { boardRole } from "./access";
+import { countCard } from "./ai-usage";
+import { peopleOn, safeName } from "./assistant-context";
 import { listGranted } from "./assistants";
-import { findBoard, listBoards, listCards, listColumns, listLabels, type Person } from "./boards";
+import { findBoard, listBoards, listCards, listColumns, listLabels } from "./boards";
 import { UserError } from "./errors";
 import { searchTasks } from "./search";
 import { createTask, detailedTaskInput, loadTask, taskError } from "./tasks";
@@ -35,20 +35,7 @@ const board = z.string().max(10).describe("The board's key, such as WEB, from li
 const options = { openWorldHint: false };
 const reads = { ...options, readOnlyHint: true };
 
-/** An older name could be an address, for example on an imported comment. */
-const safeName = (name: string): string => (name.trim() && !name.includes("@") ? name : "Unnamed person");
 const shorten = (text: string): string => (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n\n[Shortened by Plank]` : text);
-
-/** Unlike listPeople, never falls back to an email address. */
-async function peopleOn({ db, workspace }: WorkspaceContext, boardId: string): Promise<Person[]> {
-  const people = await db
-    .select({ id: users.id, name: users.name })
-    .from(memberships)
-    .innerJoin(users, eq(users.id, memberships.userId))
-    .where(and(eq(memberships.workspaceId, workspace.id), sql`app.board_person(${boardId}, ${memberships.userId})`))
-    .orderBy(asc(sql`lower(${users.name})`), asc(users.id));
-  return people.map(({ id, name }) => ({ id, name: safeName(name) }));
-}
 
 async function openBoard(ctx: WorkspaceContext, key: string) {
   const found = await findBoard(ctx, key.trim().toUpperCase());
@@ -264,7 +251,9 @@ export function createAssistantServer({ tenant, userId, clientId, canCreate, app
               assigneeIds: input.assignees?.map((person) => pick("person", people, person)),
             });
             if (!parsed.success) throw new UserError(parsed.error.issues[0]?.message ?? "Check the task's details.");
-            return createTask(ctx, parsed.data);
+            const created = await createTask(ctx, parsed.data);
+            await countCard(ctx, "assistant", clientId);
+            return created;
           },
           true,
         );

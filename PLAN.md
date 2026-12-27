@@ -29,7 +29,7 @@ Approving this plan approves these choices, which the interview did not settle:
 1. **Workspace branding is a name and accent colour.** No logo upload in v1.
 2. **Viewers are read-only and cannot comment.** Clients who need to comment are `member`s.
 3. **Only instance operators create workspaces.** Operators get no automatic access to workspaces they
-   do not belong to.
+   do not belong to. (One exception since Slice 5: AI usage totals, with the names of workspaces and people.)
 4. **A task can have several assignees.** (Changed from one, because many tasks in Plane have several.)
 5. **Imports bring over text, not files.** Web links on a task are kept. Uploaded files and images are
    left out, because their Plane addresses need a Plane login. (Changed from keeping
@@ -100,6 +100,8 @@ transaction also requires a live row in `assistant_grants` and the workspace's s
 | 3, tenant | `attachments`, `storage_deletions`, `notifications`, `imports` |
 | 4, global | `jwks` and seven `oauth_` tables, for the sign-in library only |
 | 4, tenant | `assistant_grants` |
+| 5, global | `ai_settings` |
+| 5, tenant | `ai_usage` |
 
 - `users` has RLS too: `plank_app` sees only the current user and people in the active workspace.
 - `tasks` holds title, Markdown description, column, `position`, priority
@@ -260,6 +262,28 @@ People connect their own Claude, ChatGPT or Gemini to `/api/mcp`, by signing in 
 - Viewers and people without access to a restricted board cannot create tasks.
 - A wrong label, column or person creates nothing.
 
+### Slice 5: chat that drafts tasks
+
+A chat card on the board turns a description into draft tasks, using the operator's API key.
+
+- **The model cannot write.** Its two tools look up task titles and suggest drafts. People add drafts themselves, through the
+  same checks as any new task, so hostile text in a task can at most produce a bad suggestion.
+- **Three switches:** the server's AI settings, an operator's limits, and the workspace admin. All are off at first.
+- **The database enforces the limits.** `reserve_ai_tokens` holds an upper estimate before a request, one request at a time,
+  and `settle_ai_tokens` replaces it with what was used. If a server stops part-way, the hold stays.
+- **Months are in UTC.** A person's limit covers all their workspaces.
+- **Only counts are kept,** in `ai_usage`, per person, day and model or assistant. Never prompts, answers or task text.
+  Chats live in the browser tab.
+- **Operators see names and totals** through functions that check `is_operator()`. They gain no access to a workspace, and
+  workspace admins cannot see what their colleagues use.
+- **Outside assistants are counted too,** as requests and created tasks. Their tokens are on the person's own plan.
+
+**Tests**
+- Requests sent at once cannot pass a limit. A stopped, failed or abandoned chat is settled.
+- Only this workspace's names and titles are sent, and no email addresses.
+- Viewers, outsiders, people without access to a restricted board, and other websites are refused before anything is sent.
+- Nobody but an operator can read the report or change the limits.
+
 ## 6. Completion gate for every slice
 
 1. `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm test:e2e` and `pnpm build` all pass.
@@ -272,8 +296,8 @@ People connect their own Claude, ChatGPT or Gemini to `/api/mcp`, by signing in 
 
 ## 7. Operations
 
-- **Configuration:** validated at startup and documented in `.env.example`. Google sign-in and file storage
-  are optional and hidden when unset. A way to send email is required.
+- **Configuration:** validated at startup and documented in `.env.example`. Google sign-in, file storage
+  and AI chat are optional and hidden when unset. A way to send email is required.
 - **Migrations:** run as an explicit release step with the owner credential, before the new version goes live.
 - **Previews:** use a separate Neon branch with seed data, never production data.
 - **Backups:** Neon point-in-time restore for our instance; `pg_dump` and restore steps for self-hosters.
