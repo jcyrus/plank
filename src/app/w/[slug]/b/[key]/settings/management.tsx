@@ -192,6 +192,30 @@ export function Columns({ slug, boardId, columns }: { slug: string; boardId: str
   return (
     <section className={panel}>
       <h2>Columns</h2>
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          mutate(() => createColumnAction(slug, { boardId, name }), { onSuccess: () => setName("") });
+        }}
+      >
+        <Input
+          required
+          maxLength={50}
+          aria-label="New column"
+          placeholder="New column"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <Button type="submit" disabled={pending}>
+          Add column
+        </Button>
+      </form>
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
       <div className="divide-y">
         {columns.map((c, i) => (
           <div key={c.id} className={row}>
@@ -246,30 +270,6 @@ export function Columns({ slug, boardId, columns }: { slug: string; boardId: str
           </div>
         ))}
       </div>
-      <form
-        className="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          mutate(() => createColumnAction(slug, { boardId, name }), { onSuccess: () => setName("") });
-        }}
-      >
-        <Input
-          required
-          maxLength={50}
-          aria-label="New column"
-          placeholder="New column"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <Button type="submit" disabled={pending}>
-          Add column
-        </Button>
-      </form>
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
       {deleting && (
         <DeleteColumn
           slug={slug}

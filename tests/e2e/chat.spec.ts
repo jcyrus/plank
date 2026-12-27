@@ -64,7 +64,7 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(() => Promise.all(contexts.map((context) => context.close())));
 
 test("chat needs both an operator's limits and an admin's consent", async () => {
-  await admin.goto(`/w/${slug}/settings`);
+  await admin.goto(`/w/${slug}/settings#ai`);
   await expect(admin.getByText(/It goes to localhost:31948/)).toBeVisible();
   await admin.getByRole("switch", { name: /Allow chat in Plank/ }).check();
   await expect(admin.locator("[data-saving]")).toHaveCount(0);

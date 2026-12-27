@@ -103,7 +103,7 @@ export function WorkspaceShell({ sidebar, children }: { sidebar: ReactNode; chil
       >
         <div
           className={cn(
-            "min-w-0 md:overflow-hidden",
+            "min-w-0 md:sticky md:top-0 md:h-dvh md:overflow-hidden",
             collapsed && "md:pointer-events-none md:opacity-0",
           )}
         >

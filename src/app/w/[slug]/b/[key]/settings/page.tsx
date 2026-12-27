@@ -1,3 +1,4 @@
+import { SettingsTabs } from "@/components/common/settings-tabs";
 import { eq, and } from "drizzle-orm";
 import { boardMemberships as grants } from "@/lib/db/schema";
 import { boardRole } from "@/services/access";
@@ -43,8 +44,9 @@ export default async function BoardSettingsPage({ params }: PageProps<"/w/[slug]
   const { board, order } = data;
   const index = order.indexOf(board.id);
   return (
-    <div className="mx-auto grid w-full max-w-2xl gap-6">
-      <div className="grid gap-1.5">
+    <SettingsTabs
+      title="Board settings"
+      back={(
         <Link
           href={`/w/${slug}/b/${board.key}`}
           className="inline-flex items-center gap-1 justify-self-start rounded-full px-2 py-0.5 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -52,26 +54,31 @@ export default async function BoardSettingsPage({ params }: PageProps<"/w/[slug]
           <ArrowLeftIcon aria-hidden className="size-3.5" />
           {board.name}
         </Link>
-        <h1>Board settings</h1>
-      </div>
-      <section className="grid gap-4 rounded-2xl border border-border/80 bg-card p-5 shadow-(--card-shadow)">
-        <div>
-          <h2>General</h2>
-          <p className="text-xs text-muted-foreground">Board key · {board.key} · Fixed for existing task links</p>
-        </div>
-        <ActionForm action={renameBoardAction.bind(null, slug)} submit="Save changes">
-          <input type="hidden" name="boardId" value={board.id} />
-          <Field label="Board name" htmlFor="name">
-            <Input id="name" name="name" required maxLength={80} defaultValue={board.name} />
-          </Field>
-        </ActionForm>
-      </section>
-      <Access slug={slug} board={board} members={data.members} admin={data.admin} />
-      <Columns slug={slug} boardId={board.id} columns={data.columns} />
-      {data.admin && order.length > 1 && (
-        <MoveBoard slug={slug} boardId={board.id} isFirst={index === 0} isLast={index === order.length - 1} />
       )}
-      {data.admin && <DeleteBoard slug={slug} board={board} />}
-    </div>
+      sections={[
+        { id: "general", name: "General", content: (
+          <>
+            <section className="grid gap-4 rounded-2xl border border-border/80 bg-card p-5 shadow-(--card-shadow)">
+              <div>
+                <h2>General</h2>
+                <p className="text-xs text-muted-foreground">Board key · {board.key} · Fixed for existing task links</p>
+              </div>
+              <ActionForm action={renameBoardAction.bind(null, slug)} submit="Save changes">
+                <input type="hidden" name="boardId" value={board.id} />
+                <Field label="Board name" htmlFor="name">
+                  <Input id="name" name="name" required maxLength={80} defaultValue={board.name} />
+                </Field>
+              </ActionForm>
+            </section>
+            {data.admin && order.length > 1 && (
+              <MoveBoard slug={slug} boardId={board.id} isFirst={index === 0} isLast={index === order.length - 1} />
+            )}
+          </>
+        ) },
+        { id: "access", name: "Access", content: <Access slug={slug} board={board} members={data.members} admin={data.admin} /> },
+        { id: "columns", name: "Columns", content: <Columns slug={slug} boardId={board.id} columns={data.columns} /> },
+        ...(data.admin ? [{ id: "advanced", name: "Advanced", content: <DeleteBoard slug={slug} board={board} /> }] : []),
+      ]}
+    />
   );
 }

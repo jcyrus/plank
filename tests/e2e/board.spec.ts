@@ -96,11 +96,12 @@ test("an admin sets up a board, its columns and labels", async () => {
   await expect(column(admin, "Client review")).toBeVisible();
 
   await admin.goto(`/w/${slug}/settings`);
+  await admin.getByRole("tab", { name: "Labels" }).click();
   for (const [name, colour] of [["Bug", "Red"], ["Copy", "Green"]] as const) {
     await admin.getByLabel("New label name").fill(name);
     await admin.getByLabel("New label colour").selectOption({ label: colour });
     await admin.getByRole("button", { name: "Add label" }).click();
-    await expect(admin.getByLabel(`Name of ${name}`)).toBeVisible();
+    await expect(admin.getByLabel(`Actions for ${name}`)).toBeVisible();
   }
   await admin.getByLabel("New label name").fill("bug");
   await admin.getByRole("button", { name: "Add label" }).click();
@@ -131,7 +132,7 @@ test("narrow pages center within the workspace and fit mobile screens", async ()
 });
 
 test("a workspace viewer administers a restricted board without workspace privileges", async () => {
-  await admin.goto(board + "/settings");
+  await admin.goto(board + "/settings#access");
   admin.once("dialog", (dialog) => dialog.accept());
   await admin.getByRole("button", { name: "Restrict board" }).click();
   await expect(admin.getByRole("button", { name: "Open to workspace" })).toBeVisible();
@@ -139,7 +140,7 @@ test("a workspace viewer administers a restricted board without workspace privil
   await admin.getByLabel("New board role for Vic Viewer").selectOption("admin");
   await admin.getByRole("button", { name: "Add Vic Viewer" }).click();
   await expect(admin.getByLabel("Board role for Vic Viewer", { exact: true })).toHaveValue("admin");
-  await viewer.goto(board + "/settings");
+  await viewer.goto(board + "/settings#columns");
   await expect(viewer.getByRole("heading", { name: "Columns" })).toBeVisible();
   await expect(viewer.getByRole("button", { name: "Delete board" })).toHaveCount(0);
   await expect(viewer.getByRole("button", { name: "Open to workspace" })).toHaveCount(0);
@@ -1410,7 +1411,7 @@ test("an admin imports a Plane project, matches its people, and can undo it", as
   await expect(admin.getByRole("button", { name: /^Undo import/ })).toHaveCount(0);
   await admin.goto(`/w/${slug}/b/SHOP`);
   await expect(admin.locator("[data-task]")).toHaveCount(0);
-  await admin.goto(`/w/${slug}/b/SHOP/settings`);
+  await admin.goto(`/w/${slug}/b/SHOP/settings#advanced`);
   await admin.getByLabel("Type SHOP to confirm").fill("SHOP");
   await admin.getByRole("button", { name: "Delete board" }).click();
   await expect(admin).toHaveURL(new RegExp(`${board}$`));
@@ -1439,7 +1440,7 @@ test("an admin imports a Jira project", async () => {
   await shot(admin, "task-from-jira");
 
   // Leaves the workspace as the later tests expect it.
-  await admin.goto(`/w/${slug}/b/PIER/settings`);
+  await admin.goto(`/w/${slug}/b/PIER/settings#advanced`);
   await admin.getByLabel("Type PIER to confirm").fill("PIER");
   await admin.getByRole("button", { name: "Delete board" }).click();
   await expect(admin).toHaveURL(new RegExp(`${board}$`));
@@ -1481,7 +1482,7 @@ test("an import interrupted part-way continues where it stopped", async () => {
   await expect(admin.getByRole("heading", { name: "Imported 3 tasks" })).toBeFocused();
   await expect(admin.getByText(/skipped/)).toHaveCount(0);
   await admin.unroute("**/import");
-  await admin.goto(`/w/${slug}/b/SHOP/settings`);
+  await admin.goto(`/w/${slug}/b/SHOP/settings#advanced`);
   await admin.getByLabel("Type SHOP to confirm").fill("SHOP");
   await admin.getByRole("button", { name: "Delete board" }).click();
   await expect(admin).toHaveURL(new RegExp(`${board}$`));
@@ -1508,6 +1509,7 @@ test("archiving, restoring, deleting a column and deleting the board", async () 
 
   await admin.goto(`${board}/settings`);
   await shot(admin, "board-settings");
+  await admin.getByRole("tab", { name: "Advanced" }).click();
   await admin.getByLabel("Type WEB to confirm").fill("WEB");
   await admin.getByRole("button", { name: "Delete board" }).click();
   await expect(admin.getByRole("heading", { name: "No boards yet" })).toBeVisible();

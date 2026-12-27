@@ -1,3 +1,4 @@
+import { SettingsTabs } from "@/components/common/settings-tabs";
 import { People } from "../members/people";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -26,39 +27,29 @@ export default async function SettingsPage({ params }: PageProps<"/w/[slug]/sett
   }));
   if (role !== "admin") notFound();
   return (
-    <div className="mx-auto grid w-full max-w-2xl gap-6">
-      <header className="grid gap-2">
-        <h1>Workspace settings</h1>
-        <nav aria-label="Settings sections" className="flex gap-5 text-sm font-medium text-primary-text">
-          <a href="#general">General</a>
-          <a href="#members">People</a>
-          <a href="#labels">Labels</a>
-          <a href="#ai">AI</a>
-        </nav>
-      </header>
-      <section
-        id="general"
-        className="grid gap-4 rounded-2xl border border-border/80 bg-card p-5 shadow-(--card-shadow)"
-      >
-        <div>
-          <h2>General</h2>
-          <p className="text-xs text-muted-foreground">Workspace address · /w/{slug}</p>
-        </div>
-        <ActionForm action={updateWorkspaceAction.bind(null, slug)} submit="Save changes">
-          <Field label="Workspace name" htmlFor="name">
-            <Input id="name" name="name" required maxLength={80} defaultValue={workspace.name} />
-          </Field>
-          <AccentPicker slug={slug} defaultValue={workspace.accent} />
-        </ActionForm>
-      </section>
-      <section id="members" className="grid gap-3 scroll-mt-4">
-        <h2>Members</h2>
-        <People slug={slug} />
-      </section>
-      <div id="labels">
-        <LabelSettings slug={slug} labels={labels} />
-      </div>
-      <AiSettings slug={slug} assistants={assistants} chat={chat} service={aiService()} />
-    </div>
+    <SettingsTabs
+      title="Workspace settings"
+      sections={[
+        { id: "general", name: "General", content: (
+          <section
+            className="grid gap-4 rounded-2xl border border-border/80 bg-card p-5 shadow-(--card-shadow)"
+          >
+            <div>
+              <h2>General</h2>
+              <p className="text-xs text-muted-foreground">Workspace address · /w/{slug}</p>
+            </div>
+            <ActionForm action={updateWorkspaceAction.bind(null, slug)} submit="Save changes">
+              <Field label="Workspace name" htmlFor="name">
+                <Input id="name" name="name" required maxLength={80} defaultValue={workspace.name} />
+              </Field>
+              <AccentPicker slug={slug} defaultValue={workspace.accent} />
+            </ActionForm>
+          </section>
+        ) },
+        { id: "members", name: "People", content: <People slug={slug} /> },
+        { id: "labels", name: "Labels", content: <LabelSettings slug={slug} labels={labels} /> },
+        { id: "ai", name: "AI", content: <AiSettings slug={slug} assistants={assistants} chat={chat} service={aiService()} /> },
+      ]}
+    />
   );
 }
