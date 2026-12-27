@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { mayLeave } from "@/lib/leave";
 import { returnFocus } from "@/lib/return-focus";
+import { cn } from "@/lib/utils";
 import { useBoard } from "./board-context";
 import { ErrorBanner } from "./task-bits";
 import { type LoadedTask, TaskPanel } from "./task-panel";
@@ -19,15 +20,17 @@ interface Props {
 
 /** Slides the open task in. It starts from what its card shows and fills in the rest on arrival. */
 export function TaskSheet({ detail, missing }: Props) {
-  const { cards, heading, closeTask } = useBoard();
+  const { cards, heading, closeTask, full, setFull, copyLink } = useBoard();
   const pathname = usePathname();
   const params = useSearchParams();
   const panel = useRef<HTMLDivElement>(null);
 
   const openId = heading ? heading.taskId : (detail?.task.id ?? null);
-  // Both outlive closing, so the panel keeps its content while it slides away.
+  // These outlive closing, so the panel keeps its content while it slides away.
   const [shownId, setShownId] = useState(openId);
   if (openId && openId !== shownId) setShownId(openId);
+  const [shownFull, setShownFull] = useState(full);
+  if (openId && full !== shownFull) setShownFull(full);
   const [kept, setKept] = useState(detail);
   if (detail && detail !== kept) setKept(detail);
 
@@ -49,6 +52,7 @@ export function TaskSheet({ detail, missing }: Props) {
           onDismiss={() => {
             const next = new URLSearchParams(params);
             next.delete("task");
+            next.delete("full");
             const query = next.toString();
             window.history.replaceState(null, "", query ? `${pathname}?${query}` : pathname);
           }}
@@ -61,7 +65,22 @@ export function TaskSheet({ detail, missing }: Props) {
           initialFocus={panel}
           // The card may have moved to another column, where it is a new element.
           finalFocus={() => returnFocus(document.querySelector<HTMLElement>(`[data-task="${CSS.escape(shownId ?? "")}"]`))}
-          className="plank-scroll gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-[38rem]"
+          // Only classes differ in full view, so switching keeps whatever is being typed.
+          data-full={shownFull || undefined}
+          onKeyDown={(event) => {
+            if (!task || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+            const target = event.target as HTMLElement;
+            if (target.closest("input, textarea, select, [contenteditable], [role=menu], [role=listbox], [role=alertdialog]")) return;
+            const key = event.key.toLowerCase();
+            if (key !== "f" && key !== "l") return;
+            event.preventDefault();
+            if (key === "f") setFull(!full);
+            else copyLink(task);
+          }}
+          className={cn(
+            "group/task plank-scroll gap-0 overflow-y-auto data-[side=right]:w-full",
+            shownFull ? "data-[side=right]:sm:max-w-[calc(100vw-1rem)]" : "data-[side=right]:sm:max-w-[38rem]",
+          )}
         >
           {task && <TaskPanel key={task.id} task={task} loaded={loaded} />}
           {open && <UndoBar className="sticky bottom-4 mt-auto px-4" />}

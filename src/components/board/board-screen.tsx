@@ -3,7 +3,7 @@
 import { ArchiveIcon, Columns3Icon, KeyboardIcon, ListIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { createTaskAction, deleteFilterAction, editTasksAction, moveColumnAction, saveFilterAction } from "@/app/w/[slug]/b/actions";
 import { SidebarRevealButton } from "@/components/common/workspace-shell";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import { useIsClient } from "@/hooks/use-is-client";
 import { useMutation } from "@/hooks/use-mutation";
 import { useUndo } from "@/hooks/use-undo";
 import { changeSaved, type Filters, findSaved, matches, readFilters, type SavedFilter, writeFilters } from "@/lib/filters";
+import { copyTaskLink } from "@/lib/copy-link";
 import { moveItem } from "@/lib/move-item";
 import { readSort, writeSort } from "@/lib/sort";
 import {
@@ -26,6 +27,7 @@ import {
   type TaskChange,
   type TaskEdit,
 } from "@/lib/task-change";
+import { taskPath } from "@/lib/task-link";
 import { cn } from "@/lib/utils";
 import type { BoardColumn, BoardSummary, Label, Person, TaskCard } from "@/services/boards";
 import { BoardContext, type BoardContextValue, type ShownCard } from "./board-context";
@@ -59,6 +61,8 @@ const SHORTCUTS = [
   ["C", "New task"],
   ["Arrow keys", "Go between tasks"],
   ["Enter", "Open the task, or edit the chosen cell in the list"],
+  ["F", "Open the task in full view, or shrink it back"],
+  ["L", "Copy a link to the task"],
   ["F2", "Rename the task, in the list"],
   ["X", "Select the task, in the list. Shift X selects every task from the last one to this"],
   ["E", "Go to the actions for the selected tasks"],
@@ -97,7 +101,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
 
   const [shownFilters, changeSavedNow] = useOptimistic(savedFilters, changeSaved);
 
-  const { remember: rememberEntry, undo, ...undoing } = useUndo();
+  const { remember: rememberEntry, undo, tell, ...undoing } = useUndo();
   const names = useMemo(
     () => ({ boardKey: board.key, columns: shownColumns, people, labels, priorities: PRIORITY_NAMES }),
     [board.key, shownColumns, people, labels],
@@ -181,6 +185,8 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
       dueDate: null,
       labelIds: [],
       comments: 0,
+      attachments: 0,
+      hasDescription: false,
       pending: true,
     };
     setNewTitle("");
@@ -251,31 +257,49 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
       cards: shownCards,
       doneColumnId,
       heading,
-      openTask(card, event) {
+      full: heading ? heading.full : params.get("full") === "1",
+      setFull(full) {
+        // The address is about to change, and would take this with it.
+        if (heading) return;
+        const query = new URLSearchParams(window.location.search);
+        if (full) query.set("full", "1");
+        else query.delete("full");
+        window.history.replaceState(null, "", `${pathname}?${query}`);
+      },
+      copyLink({ number, title }) {
+        const key = `${board.key}-${number}`;
+        const url = window.location.origin + taskPath(slug, board.key, number, { full: true });
+        void copyTaskLink(key, title, url).then((copied) => copied && tell(`Link to ${key} copied`));
+      },
+      openTask(card, event, full = false) {
         const query = new URLSearchParams(params);
         query.set("task", `${board.key}-${card.number}`);
+        if (full) query.set("full", "1");
+        else query.delete("full");
         const href = `${pathname}?${query}`;
         if (event?.metaKey || event?.ctrlKey) {
           window.open(href, "_blank", "noopener");
           return;
         }
         startOpening(() => {
-          setHeading({ taskId: card.id });
+          setHeading({ taskId: card.id, full });
           router.push(href, { scroll: false });
         });
       },
       closeTask() {
         const query = new URLSearchParams(window.location.search);
         query.delete("task");
+        query.delete("full");
         const rest = query.toString();
         startOpening(() => {
-          setHeading({ taskId: null });
+          setHeading({ taskId: null, full: false });
           router.push(rest ? `${pathname}?${rest}` : pathname, { scroll: false });
         });
       },
     }),
     [
       remember,
+      tell,
       slug,
       board.id,
       board.key,
@@ -300,7 +324,9 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
     undo: { notice: undoing.notice, error: undoing.error, hide: undoing.hide, run: undoLast },
   };
 
-  useEffect(() => {
+  // A layout effect, so that it belongs to the render that moves the task. The effects of an earlier render can
+  // still be waiting when a key is pressed, and would look for the task before it has moved.
+  useLayoutEffect(() => {
     if (!refocus.current) return;
     const button = taskButton(refocus.current);
     if (button && document.activeElement !== button) button.focus();
@@ -337,6 +363,12 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
       const card = visible.find(({ id }) => id === target.dataset.task);
       // While a task is picked up, its keys belong to the drag.
       if (!card || target.getAttribute("aria-pressed") === "true") return;
+      if (event.key.toLowerCase() === "f" || event.key.toLowerCase() === "l") {
+        event.preventDefault();
+        if (event.key.toLowerCase() === "f") base.openTask(card, undefined, true);
+        else base.copyLink(card);
+        return;
+      }
       const columnIndex = shownColumns.findIndex(({ id }) => id === card.columnId);
       const inColumn = (index: number) => visible.filter(({ columnId }) => columnId === shownColumns[index]?.id);
       const siblings = inColumn(columnIndex);

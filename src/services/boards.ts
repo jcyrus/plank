@@ -64,6 +64,8 @@ export interface TaskCard {
   dueDate: string | null;
   labelIds: string[];
   comments: number;
+  attachments: number;
+  hasDescription: boolean;
 }
 
 export function listBoards({ db, workspace }: WorkspaceContext): Promise<BoardSummary[]> {
@@ -123,8 +125,14 @@ export function listCards({ db, workspace }: WorkspaceContext, boardId: string, 
       assigneeIds: sql<string[]>`array(
         select ${taskAssignees.userId} from ${taskAssignees}
         where ${taskAssignees.workspaceId} = ${tasks.workspaceId} and ${taskAssignees.taskId} = ${tasks.id})`,
+      // Names the outer table in full: drizzle writes ${tasks.id} as "id", which in here is the inner row's.
       comments: sql<number>`(
-        select count(*)::int from comments c where c.workspace_id = ${tasks.workspaceId} and c.task_id = ${tasks.id})`,
+        select count(*)::int from comments c where c.workspace_id = tasks.workspace_id and c.task_id = tasks.id)`,
+      // An upload in progress is visible to whoever started it, but is not a file yet.
+      attachments: sql<number>`(
+        select count(*)::int from attachments a
+        where a.workspace_id = tasks.workspace_id and a.task_id = tasks.id and a.ready_at is not null)`,
+      hasDescription: sql<boolean>`${tasks.description} <> ''`,
     })
     .from(tasks)
     .where(

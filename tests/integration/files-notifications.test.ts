@@ -189,6 +189,19 @@ describe("attachments", () => {
     }
   });
 
+  it("shows on its card once uploaded, as do comments and a description", async () => {
+    const taskId = await addTask("member", "Counted");
+    const card = (who: Who) =>
+      run(who, async (ctx) => (await listCards(ctx, (await findBoard(ctx, "WEB"))!.id)).find(({ id }) => id === taskId));
+    expect(await card("member")).toMatchObject({ attachments: 0, comments: 0, hasDescription: false });
+    await run("member", (ctx) => startUpload(ctx, { taskId, name: "unfinished.txt", size: 1 }, LIMIT));
+    expect(await card("member")).toMatchObject({ attachments: 0 });
+    await attach("member", taskId, "done.txt", "x");
+    await run("member", (ctx) => addComment(ctx, { taskId, body: "Done", mentions: [] }));
+    await owner.query("update tasks set description = 'Words' where id = $1", [taskId]);
+    expect(await card("viewer")).toMatchObject({ attachments: 1, comments: 1, hasDescription: true });
+  });
+
   it("enforces the size limit and hides attachments when storage is off", async () => {
     const start = (size: number, limit: number | null) =>
       run("member", (ctx) => startUpload(ctx, { taskId: task, name: "a", size }, limit));

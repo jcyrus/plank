@@ -3,7 +3,7 @@ import { applyChange, applyEdits, type BulkChange, describeChange, reverseChange
 import type { BoardColumn, Label, Person, TaskCard } from "@/services/boards";
 
 const card = (id: string, columnId = "todo", values: Partial<TaskCard> = {}): TaskCard => ({
-  id, number: 3, title: id, columnId, priority: "none", assigneeIds: ["ann"], dueDate: null, labelIds: ["bug"], comments: 0, ...values,
+  id, number: 3, title: id, columnId, priority: "none", assigneeIds: ["ann"], dueDate: null, labelIds: ["bug"], comments: 0, attachments: 0, hasDescription: false, ...values,
 });
 const cards = [card("a"), card("b"), card("c"), card("x", "done"), card("y", "done")];
 const ids = (list: TaskCard[], columnId: string) => list.filter((one) => one.columnId === columnId).map(({ id }) => id).join("");

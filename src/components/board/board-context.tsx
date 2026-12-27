@@ -21,10 +21,15 @@ export interface BoardContextValue {
   cards: ShownCard[];
   doneColumnId?: string;
   /** Where the panel is going while the address catches up: to a task, or closed. */
-  heading: { taskId: string | null } | null;
+  heading: { taskId: string | null; full: boolean } | null;
+  /** Whether the open task fills the window. */
+  full: boolean;
+  setFull: (full: boolean) => void;
   /** Opens the task panel, or a new tab when the click asks for one. */
-  openTask: (card: TaskCard, event?: MouseEvent) => void;
+  openTask: (card: TaskCard, event?: MouseEvent, full?: boolean) => void;
   closeTask: () => void;
+  /** Copies the task's title and link, to paste into a chat. */
+  copyLink: (task: Pick<TaskCard, "number" | "title">) => void;
   /** Makes a change undoable. Call it as the change is sent, and what it returns if saving fails. */
   remember: (task: ChangedTask, change: TaskChange) => () => void;
   undo: { notice: UndoNotice | null; error?: string; run: () => void; hide: () => void };
