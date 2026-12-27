@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Locator, type Page, type Request, test } from "@playwright/test";
 import { email, OPERATOR, run, shortcut, shot, signIn } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
@@ -486,6 +486,137 @@ test("opening a task does not put the cursor in its title", async () => {
     await expect(panel).toHaveCount(0);
   }
   await member.emulateMedia({ reducedMotion: null });
+});
+
+/** Holds every request the filter picks until the returned function is called. */
+async function hold(page: Page, picks: (request: Request) => boolean): Promise<() => Promise<void>> {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/*", async (route) => {
+    if (picks(route.request())) await gate;
+    await route.continue();
+  });
+  return async () => {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+  };
+}
+const asksFor = (part: string) => (request: Request) =>
+  request.method() === "GET" && request.url().includes(part) && "rsc" in request.headers();
+const isAction = (request: Request) => request.method() === "POST" && "next-action" in request.headers();
+
+test("a task opens and closes without waiting for the server", async () => {
+  await member.goto(board);
+  const panel = member.getByRole("dialog");
+  const openNow = await hold(member, asksFor("task=WEB-1"));
+  await card(member, "Fix the header").click();
+  await expect(panel.getByLabel("Title")).toHaveValue("Fix the header");
+  await expect(panel.getByLabel("Priority")).toHaveValue("urgent");
+  await expect(panel.getByText("Loading task")).toBeAttached();
+  await member.waitForTimeout(500);
+  await shot(member, "task-loading");
+  // What is typed while the rest loads survives its arrival.
+  await panel.getByLabel("Title").fill("Fix the header now");
+  await openNow();
+  await expect(panel.getByText("Looks good")).toBeVisible();
+  await expect(panel.getByText("Loading task")).toHaveCount(0);
+  await expect(panel.getByLabel("Title")).toHaveValue("Fix the header now");
+  await panel.getByLabel("Title").fill("Fix the header");
+  await expect(member).toHaveURL(/task=WEB-1/);
+
+  const closeNow = await hold(member, asksFor("/b/WEB"));
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(card(member, "Fix the header")).toBeFocused();
+  // Another task can be opened before the first has finished closing.
+  await card(member, "Write copy").click();
+  await expect(panel.getByLabel("Title")).toHaveValue("Write copy");
+  await closeNow();
+  await expect(member).toHaveURL(/task=WEB-2/);
+  await expect(panel.getByText("Loading task")).toHaveCount(0);
+  await expect(panel.getByLabel("Title")).toHaveValue("Write copy");
+  await member.goBack();
+  await expect(member).not.toHaveURL(/task=WEB-2/);
+});
+
+test("new tasks and comments show at once, and come back if they cannot be saved", async () => {
+  await member.goto(board);
+  await shortcut(member, "c", member.getByLabel("Task title"));
+  const title = member.getByLabel("Task title");
+  const add = await hold(member, isAction);
+  await title.fill("Quick one");
+  await title.press("Enter");
+  await expect(title).toHaveValue("");
+  const quick = column(member, "To do").getByRole("button", { name: /Quick one/ });
+  await expect(quick).toBeDisabled();
+  await title.fill("Quick two");
+  await title.press("Enter");
+  await expect(column(member, "To do").getByRole("button", { name: /Quick two/ })).toBeDisabled();
+  await add();
+  await expect(quick).toBeEnabled();
+  await saved(member);
+  await expect(member.getByRole("button", { name: /Quick (one|two)/ })).toHaveCount(2);
+
+  await member.route("**/*", (route) => (isAction(route.request()) ? route.abort() : route.continue()));
+  await title.fill("Lost at sea");
+  await title.press("Enter");
+  await expect(member.getByText('"Lost at sea" was not added.')).toBeVisible();
+  await expect(title).toHaveValue("Lost at sea");
+  await expect(card(member, "Lost at sea")).toHaveCount(0);
+  await member.unrouteAll();
+  await title.press("Escape");
+
+  await quick.click();
+  const panel = member.getByRole("dialog");
+  const field = panel.getByLabel("Add a comment");
+  await field.fill("On it");
+  const send = await hold(member, isAction);
+  await field.press("ControlOrMeta+Enter");
+  await expect(field).toHaveValue("");
+  await expect(panel.getByRole("listitem").filter({ hasText: "On it" })).toContainText("Saving");
+  await field.fill("Next thought");
+  await send();
+  await expect(panel.getByRole("button", { name: "Edit comment" })).toBeVisible();
+  await expect(panel.getByRole("listitem").filter({ hasText: "On it" })).toHaveCount(1);
+  await expect(field).toHaveValue("Next thought");
+  await field.fill("");
+
+  await member.route("**/*", (route) => (isAction(route.request()) ? route.abort() : route.continue()));
+  await field.fill("Second try");
+  await field.press("ControlOrMeta+Enter");
+  await expect(panel.getByText("Plank could not be reached")).toBeVisible();
+  await expect(field).toHaveValue("Second try");
+  await member.unrouteAll();
+  await field.fill("");
+
+  // Leaves the board as the next tests expect it.
+  await admin.goto(board);
+  for (const name of ["Quick one", "Quick two"]) {
+    await card(admin, name).click();
+    await admin.getByRole("button", { name: "Delete task" }).click();
+    await admin.getByRole("alertdialog").getByRole("button", { name: "Delete task" }).click();
+    await expect(admin.getByRole("dialog")).toHaveCount(0);
+    await expect(card(admin, name)).toHaveCount(0);
+  }
+});
+
+test("pages show a skeleton while they load", async () => {
+  await member.goto(board);
+  await member.waitForLoadState("networkidle");
+  const members = await hold(member, (request) => asksFor("/members")(request) && !("next-router-prefetch" in request.headers()));
+  await member.getByRole("link", { name: "Members" }).click();
+  await expect(member.getByText("Loading members")).toBeAttached();
+  await members();
+  await expect(member.getByRole("button", { name: "Your account" })).toBeVisible();
+  await expect(member.getByText("Loading members")).toHaveCount(0);
+  await member.waitForLoadState("networkidle");
+  const back = await hold(member, (request) => asksFor("/b/WEB")(request) && !("next-router-prefetch" in request.headers()));
+  await member.getByRole("link", { name: "Website" }).click();
+  await expect(member.getByText("Loading board")).toBeAttached();
+  await member.waitForTimeout(400);
+  await shot(member, "board-loading");
+  await back();
+  await expect(card(member, "Write copy")).toBeVisible();
 });
 
 test("a viewer reads everything and has no controls", async () => {

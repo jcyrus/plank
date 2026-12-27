@@ -4,7 +4,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-
 import { CSS } from "@dnd-kit/utilities";
 import { EllipsisIcon, GripVerticalIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
-import { createTaskAction, deleteColumnAction, renameColumnAction } from "@/app/w/[slug]/b/actions";
+import { deleteColumnAction, renameColumnAction } from "@/app/w/[slug]/b/actions";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -26,23 +26,26 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { useMutation } from "@/hooks/use-mutation";
 import { cn } from "@/lib/utils";
-import type { BoardColumn, TaskCard } from "@/services/boards";
-import { useBoard } from "./board-context";
-import { Composer } from "./composer";
+import type { BoardColumn } from "@/services/boards";
+import { type ShownCard, useBoard } from "./board-context";
+import { TaskComposer } from "./composer";
 import { SortableCard } from "./task-card";
 
 interface Props {
   column: BoardColumn;
-  cards: TaskCard[];
+  cards: ShownCard[];
   /** Tasks in the column before filtering. */
   total: number;
   otherColumns: BoardColumn[];
   composing: boolean;
   onCompose: (open: boolean) => void;
+  newTitle: string;
+  onNewTitle: (title: string) => void;
+  onCreateTask: (columnId: string, title: string) => void;
 }
 
-export function Column({ column, cards, total, otherColumns, composing, onCompose }: Props) {
-  const { slug, canEdit, isAdmin } = useBoard();
+export function Column({ column, cards, total, otherColumns, composing, onCompose, newTitle, onNewTitle, onCreateTask }: Props) {
+  const { canEdit, isAdmin } = useBoard();
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
     id: column.id,
     data: { type: "column", name: column.name },
@@ -121,10 +124,10 @@ export function Column({ column, cards, total, otherColumns, composing, onCompos
       {canEdit && (
         <div className="shrink-0 px-1.5 pb-1.5">
           {composing ? (
-            <Composer
-              label="Task title"
-              submit="Add task"
-              action={(title) => createTaskAction(slug, { columnId: column.id, title })}
+            <TaskComposer
+              value={newTitle}
+              onValueChange={onNewTitle}
+              onCreate={(title) => onCreateTask(column.id, title)}
               onClose={() => onCompose(false)}
             />
           ) : (

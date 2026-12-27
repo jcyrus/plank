@@ -95,18 +95,16 @@ export async function loadTask(ctx: WorkspaceContext, boardId: string, number: n
       priority: tasks.priority,
       dueDate: tasks.dueDate,
       archived: sql<boolean>`${tasks.archivedAt} is not null`,
+      labelIds: sql<string[]>`array(
+        select ${taskLabels.labelId} from ${taskLabels}
+        where ${taskLabels.workspaceId} = ${tasks.workspaceId} and ${taskLabels.taskId} = ${tasks.id})`,
+      assigneeIds: sql<string[]>`array(
+        select ${taskAssignees.userId} from ${taskAssignees}
+        where ${taskAssignees.workspaceId} = ${tasks.workspaceId} and ${taskAssignees.taskId} = ${tasks.id})`,
     })
     .from(tasks)
     .where(and(eq(tasks.workspaceId, workspace.id), eq(tasks.boardId, boardId), eq(tasks.number, number)));
   if (!task) return null;
-  const attached = await db
-    .select({ id: taskLabels.labelId })
-    .from(taskLabels)
-    .where(and(eq(taskLabels.workspaceId, workspace.id), eq(taskLabels.taskId, task.id)));
-  const assigned = await db
-    .select({ id: taskAssignees.userId })
-    .from(taskAssignees)
-    .where(and(eq(taskAssignees.workspaceId, workspace.id), eq(taskAssignees.taskId, task.id)));
   const thread = await db
     .select({
       id: comments.id,
@@ -121,12 +119,7 @@ export async function loadTask(ctx: WorkspaceContext, boardId: string, number: n
     .leftJoin(users, eq(users.id, comments.authorId))
     .where(and(eq(comments.workspaceId, workspace.id), eq(comments.taskId, task.id)))
     .orderBy(asc(comments.createdAt), asc(comments.id));
-  return {
-    ...task,
-    assigneeIds: assigned.map(({ id }) => id),
-    labelIds: attached.map(({ id }) => id),
-    comments: thread,
-  };
+  return { ...task, comments: thread };
 }
 
 // Archived tasks keep a position that no live task is checked against, so they are left out.

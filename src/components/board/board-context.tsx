@@ -1,19 +1,28 @@
 "use client";
 
 import { createContext, type MouseEvent, useContext } from "react";
-import type { Label, Person } from "@/services/boards";
+import type { BoardColumn, Label, Person, TaskCard } from "@/services/boards";
+
+/** A card on screen. One that is still being saved has no number yet and cannot be opened or moved. */
+export type ShownCard = TaskCard & { pending?: boolean };
 
 export interface BoardContextValue {
   slug: string;
   boardId: string;
   boardKey: string;
+  userId: string;
   canEdit: boolean;
   isAdmin: boolean;
   people: Person[];
   labels: Label[];
+  columns: BoardColumn[];
+  cards: ShownCard[];
   doneColumnId?: string;
+  /** Where the panel is going while the address catches up: to a task, or closed. */
+  heading: { taskId: string | null } | null;
   /** Opens the task panel, or a new tab when the click asks for one. */
-  openTask: (number: number, event?: MouseEvent) => void;
+  openTask: (card: TaskCard, event?: MouseEvent) => void;
+  closeTask: () => void;
 }
 
 export const BoardContext = createContext<BoardContextValue | null>(null);

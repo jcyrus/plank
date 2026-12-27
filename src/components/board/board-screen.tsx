@@ -3,8 +3,8 @@
 import { ArchiveIcon, KeyboardIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { type MouseEvent, type ReactNode, useEffect, useMemo, useOptimistic, useRef, useState } from "react";
-import { moveColumnAction, moveTaskAction } from "@/app/w/[slug]/b/actions";
+import { type ReactNode, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { createTaskAction, moveColumnAction, moveTaskAction } from "@/app/w/[slug]/b/actions";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsClient } from "@/hooks/use-is-client";
@@ -13,7 +13,7 @@ import { matches, readFilters, writeFilters } from "@/lib/filters";
 import { moveItem } from "@/lib/move-item";
 import { cn } from "@/lib/utils";
 import type { BoardColumn, BoardSummary, Label, Person, TaskCard } from "@/services/boards";
-import { BoardContext, type BoardContextValue } from "./board-context";
+import { BoardContext, type BoardContextValue, type ShownCard } from "./board-context";
 import { FilterBar } from "./filter-bar";
 import { type Drop, Kanban } from "./kanban";
 import { ListView } from "./list-view";
@@ -29,11 +29,11 @@ interface Props {
   userId: string;
   canEdit: boolean;
   isAdmin: boolean;
-  /** The address names a task that is not on this board. */
-  taskMissing: boolean;
-  /** The open task's panel, if any. */
+  /** The open task's panel, which belongs to the page. */
   children: ReactNode;
 }
+
+type Move = { columnId: string; drop: Drop };
 
 const SHORTCUTS = [
   ["Ctrl K or ⌘K", "Search tasks and boards"],
@@ -46,20 +46,27 @@ const SHORTCUTS = [
   ["?", "Show this list"],
 ] as const;
 
+let added = 0;
+
 const taskButton = (id: string) => document.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"]`);
 
-export function BoardScreen({ slug, board, columns, cards, labels, people, userId, canEdit, isAdmin, taskMissing, children }: Props) {
+export function BoardScreen({ slug, board, columns, cards, labels, people, userId, canEdit, isAdmin, children }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
   const isClient = useIsClient();
   const [composingIn, setComposingIn] = useState<string | null>(null);
+  const [newTitle, setNewTitle] = useState("");
+  const [, startOpening] = useTransition();
+  // Reverts by itself once the address, and with it the panel's content, has arrived.
+  const [heading, setHeading] = useOptimistic<BoardContextValue["heading"]>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const { mutate, pending, error, dismiss } = useMutation();
 
-  const [shownCards, moveCardNow] = useOptimistic(cards, (current, move: { columnId: string; drop: Drop }) => {
-    const moved = current.find(({ id }) => id === move.drop.id);
-    return moved ? moveItem(current, { ...moved, columnId: move.columnId }, move.drop) : current;
+  const [shownCards, changeCardsNow] = useOptimistic<ShownCard[], ShownCard | Move>(cards, (current, change) => {
+    if (!("drop" in change)) return [...current, change];
+    const moved = current.find(({ id }) => id === change.drop.id);
+    return moved ? moveItem(current, { ...moved, columnId: change.columnId }, change.drop) : current;
   });
   const [shownColumns, moveColumnNow] = useOptimistic(columns, (current, drop: Drop) => {
     const moved = current.find(({ id }) => id === drop.id);
@@ -87,10 +94,38 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
     setParams(query);
   }
 
+  function compose(columnId: string | null) {
+    if (columnId !== composingIn) setNewTitle("");
+    setComposingIn(columnId);
+  }
   function moveTask(columnId: string, drop: Drop) {
     const { id: taskId, aboveId, belowId } = drop;
     mutate(() => moveTaskAction(slug, { taskId, columnId, aboveId, belowId }), {
-      optimistic: () => moveCardNow({ columnId, drop }),
+      optimistic: () => changeCardsNow({ columnId, drop }),
+    });
+  }
+  /** Shows the task at once. If it cannot be saved, its title comes back to be tried again. */
+  function createTask(columnId: string, title: string) {
+    const card: ShownCard = {
+      id: `pending-${(added += 1)}`,
+      number: 0,
+      title,
+      columnId,
+      priority: "none",
+      assigneeIds: [],
+      dueDate: null,
+      labelIds: [],
+      comments: 0,
+      pending: true,
+    };
+    setNewTitle("");
+    mutate(() => createTaskAction(slug, { columnId, title }), {
+      optimistic: () => changeCardsNow(card),
+      explain: (message) => `"${title}" was not added. ${message}`,
+      onError: () => {
+        setComposingIn((current) => current ?? columnId);
+        setNewTitle((current) => current || title);
+      },
     });
   }
   function moveColumn(drop: Drop) {
@@ -103,34 +138,57 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
       slug,
       boardId: board.id,
       boardKey: board.key,
+      userId,
       canEdit,
       isAdmin,
       people,
       labels,
+      columns: shownColumns,
+      cards: shownCards,
       doneColumnId,
-      openTask(number: number, event?: MouseEvent) {
+      heading,
+      openTask(card, event) {
         const query = new URLSearchParams(params);
-        query.set("task", `${board.key}-${number}`);
+        query.set("task", `${board.key}-${card.number}`);
         const href = `${pathname}?${query}`;
-        if (event?.metaKey || event?.ctrlKey) window.open(href, "_blank", "noopener");
-        else router.push(href, { scroll: false });
+        if (event?.metaKey || event?.ctrlKey) {
+          window.open(href, "_blank", "noopener");
+          return;
+        }
+        startOpening(() => {
+          setHeading({ taskId: card.id });
+          router.push(href, { scroll: false });
+        });
+      },
+      closeTask() {
+        const query = new URLSearchParams(window.location.search);
+        query.delete("task");
+        const rest = query.toString();
+        startOpening(() => {
+          setHeading({ taskId: null });
+          router.push(rest ? `${pathname}?${rest}` : pathname, { scroll: false });
+        });
       },
     }),
-    [slug, board.id, board.key, canEdit, isAdmin, people, labels, doneColumnId, params, pathname, router],
+    [
+      slug,
+      board.id,
+      board.key,
+      userId,
+      canEdit,
+      isAdmin,
+      people,
+      labels,
+      shownColumns,
+      shownCards,
+      doneColumnId,
+      heading,
+      setHeading,
+      params,
+      pathname,
+      router,
+    ],
   );
-
-  // Return focus to the task whose panel just closed.
-  const openKey = taskMissing ? null : params.get("task");
-  const lastOpen = useRef<string | null>(null);
-  useEffect(() => {
-    if (openKey) {
-      lastOpen.current = openKey;
-      return;
-    }
-    const card = cards.find(({ number }) => `${board.key}-${number}` === lastOpen.current);
-    lastOpen.current = null;
-    if (card) taskButton(card.id)?.focus();
-  }, [openKey, cards, board.key]);
 
   // A task moved by [ or ] is a new element in its new column, so focus has to follow it.
   const refocus = useRef<string | null>(null);
@@ -143,7 +201,9 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || openKey) return;
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      // An open panel or dialog has the keyboard. One that is sliding away does not.
+      if (document.querySelector("[role=dialog][data-open], [role=alertdialog][data-open]")) return;
       const target = event.target as HTMLElement;
       if (target.closest("input, textarea, select, [contenteditable], [role=menu], [role=dialog], [role=alertdialog]")) return;
 
@@ -154,7 +214,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
       }
       if (event.key.toLowerCase() === "c" && canEdit && shownColumns[0]) {
         event.preventDefault();
-        setComposingIn(shownColumns[0].id);
+        compose(shownColumns[0].id);
         return;
       }
       const card = visible.find(({ id }) => id === target.dataset.task);
@@ -255,37 +315,38 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
             )}
           </div>
           {canEdit && (
-            <Button size="sm" title="New task (C)" onClick={() => setComposingIn(shownColumns[0]?.id ?? null)}>
+            <Button size="sm" title="New task (C)" onClick={() => compose(shownColumns[0]?.id ?? null)}>
               <PlusIcon /> New task
             </Button>
           )}
         </header>
         <ErrorBanner message={error} onDismiss={dismiss} />
-        {taskMissing && params.has("task") && (
-          <ErrorBanner
-            message="That task does not exist, or it has been deleted."
-            onDismiss={() => {
-              const next = new URLSearchParams(params);
-              next.delete("task");
-              setParams(next);
-            }}
-          />
-        )}
+        {children}
         {view === "board" ? (
           <Kanban
             columns={shownColumns}
             cards={visible}
             totals={totals}
             composingIn={composingIn}
-            onCompose={setComposingIn}
+            onCompose={compose}
+            newTitle={newTitle}
+            onNewTitle={setNewTitle}
+            onCreateTask={createTask}
             onMoveTask={moveTask}
             onMoveColumn={moveColumn}
           />
         ) : (
-          <ListView columns={shownColumns} cards={visible} composingIn={composingIn} onCompose={setComposingIn} />
+          <ListView
+            columns={shownColumns}
+            cards={visible}
+            composingIn={composingIn}
+            onCompose={compose}
+            newTitle={newTitle}
+            onNewTitle={setNewTitle}
+            onCreateTask={createTask}
+          />
         )}
       </div>
-      {children}
       <Sheet open={showShortcuts} onOpenChange={setShowShortcuts}>
         <SheetContent>
           <SheetHeader>

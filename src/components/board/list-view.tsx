@@ -1,20 +1,22 @@
 "use client";
 
-import { createTaskAction } from "@/app/w/[slug]/b/actions";
-import type { BoardColumn, TaskCard } from "@/services/boards";
-import { useBoard } from "./board-context";
-import { Composer } from "./composer";
+import type { BoardColumn } from "@/services/boards";
+import { type ShownCard, useBoard } from "./board-context";
+import { TaskComposer } from "./composer";
 import { Assignees, DueDate, LabelChip, PriorityIcon } from "./task-bits";
 
 interface Props {
   columns: BoardColumn[];
-  cards: TaskCard[];
+  cards: ShownCard[];
   composingIn: string | null;
   onCompose: (columnId: string | null) => void;
+  newTitle: string;
+  onNewTitle: (title: string) => void;
+  onCreateTask: (columnId: string, title: string) => void;
 }
 
-export function ListView({ columns, cards, composingIn, onCompose }: Props) {
-  const { slug, boardKey, people, labels, doneColumnId, openTask } = useBoard();
+export function ListView({ columns, cards, composingIn, onCompose, newTitle, onNewTitle, onCreateTask }: Props) {
+  const { boardKey, people, labels, doneColumnId, openTask } = useBoard();
   return (
     <div className="grid grid-cols-1 gap-6">
       {columns.map((column) => {
@@ -30,12 +32,13 @@ export function ListView({ columns, cards, composingIn, onCompose }: Props) {
                   <li key={card.id}>
                     <button
                       type="button"
-                      data-task={card.id}
-                      onClick={(event) => openTask(card.number, event)}
-                      className="flex w-full items-center gap-3 px-2 py-1.5 text-left -outline-offset-2 transition-colors duration-150 hover:bg-accent active:bg-accent/70 max-md:py-3 focus-visible:outline-2 focus-visible:outline-ring"
+                      data-task={card.pending ? undefined : card.id}
+                      disabled={card.pending}
+                      onClick={(event) => openTask(card, event)}
+                      className="flex w-full items-center gap-3 px-2 py-1.5 text-left -outline-offset-2 transition-colors duration-150 hover:bg-accent active:bg-accent/70 disabled:opacity-60 max-md:py-3 focus-visible:outline-2 focus-visible:outline-ring"
                     >
                       <span className="w-16 shrink-0 text-xs text-muted-foreground tabular-nums">
-                        {boardKey}-{card.number}
+                        {card.pending ? "Saving" : `${boardKey}-${card.number}`}
                       </span>
                       <span className="min-w-0 flex-1 truncate">{card.title}</span>
                       <span className="flex gap-2.5 max-md:hidden">
@@ -60,10 +63,10 @@ export function ListView({ columns, cards, composingIn, onCompose }: Props) {
             </ul>
             {composingIn === column.id && (
               <div className="max-w-md pt-2">
-                <Composer
-                  label="Task title"
-                  submit="Add task"
-                  action={(title) => createTaskAction(slug, { columnId: column.id, title })}
+                <TaskComposer
+                  value={newTitle}
+                  onValueChange={onNewTitle}
+                  onCreate={(title) => onCreateTask(column.id, title)}
                   onClose={() => onCompose(null)}
                 />
               </div>
