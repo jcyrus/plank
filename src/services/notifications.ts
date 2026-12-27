@@ -79,7 +79,12 @@ export async function wantEmail({ db, userId }: WorkspaceContext, { on }: z.infe
 
 /** Whether the text has "@name" as a whole, so "@Annabel" does not count as "@Ann". */
 const names = (text: string, name: string): boolean =>
-  text.split(`@${name}`).slice(1).some((rest) => !/^[\p{L}\p{N}]/u.test(rest));
+  // The description editor may write "@Ann *B*" as "@Ann \*B\*", so the name is also looked for without escapes.
+  [text, unescaped(text)].some((version) =>
+    version.split(`@${name}`).slice(1).some((rest) => !/^[\p{L}\p{N}]/u.test(rest)),
+  );
+const unescaped = (markdown: string): string =>
+  markdown.replace(/\\([!-/:-@[-`{-~])/g, "$1").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
 /** Notifies the people picked, if they are members and their names are still in the text. */
 export async function notifyMentions(

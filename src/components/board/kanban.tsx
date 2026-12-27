@@ -18,8 +18,9 @@ import { PlusIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { createColumnAction } from "@/app/w/[slug]/b/actions";
 import { Button } from "@/components/ui/button";
-import type { BoardColumn, TaskCard } from "@/services/boards";
-import { useBoard } from "./board-context";
+import { useReducedMotion } from "@/hooks/use-reduced-motion";
+import type { BoardColumn } from "@/services/boards";
+import { type ShownCard, useBoard } from "./board-context";
 import { Column } from "./column";
 import { Composer } from "./composer";
 import { detectCollisions, isColumn, keyboardCoordinates } from "./drag";
@@ -33,24 +34,33 @@ export interface Drop {
 interface Props {
   columns: BoardColumn[];
   /** The visible tasks, in order. */
-  cards: TaskCard[];
+  cards: ShownCard[];
   totals: Map<string, number>;
   composingIn: string | null;
   onCompose: (columnId: string | null) => void;
+  newTitle: string;
+  onNewTitle: (title: string) => void;
+  onCreateTask: (columnId: string, title: string) => void;
   onMoveTask: (columnId: string, drop: Drop) => void;
   onMoveColumn: (drop: Drop) => void;
 }
 /** Task IDs by column, as arranged so far by the drag in progress. */
 type Layout = Map<string, string[]>;
 
+/** The card glides from where it was let go to its place. */
+const DROP = { duration: 180, easing: "cubic-bezier(0.2, 0, 0, 1)" };
+
 const neighbours = (ids: string[], id: string): Drop => {
   const index = ids.indexOf(id);
   return { id, aboveId: ids[index - 1] ?? null, belowId: ids[index + 1] ?? null };
 };
 
-export function Kanban({ columns, cards, totals, composingIn, onCompose, onMoveTask, onMoveColumn }: Props) {
+export function Kanban(props: Props) {
+  const { columns, cards, totals, composingIn, onCompose, newTitle, onNewTitle, onCreateTask } = props;
+  const { onMoveTask, onMoveColumn } = props;
   const { slug, boardId, isAdmin } = useBoard();
   const dndId = useId();
+  const reducedMotion = useReducedMotion();
   const [layout, setLayout] = useState<Layout | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [addingColumn, setAddingColumn] = useState(false);
@@ -115,7 +125,10 @@ export function Kanban({ columns, cards, totals, composingIn, onCompose, onMoveT
     const to = over.id === columnId ? ids.length - 1 : ids.indexOf(String(over.id));
     const order = arrayMove(ids, from, to < 0 ? from : to);
     const before = saved.get(columnId) ?? [];
-    if (order.join() !== before.join()) onMoveTask(columnId, neighbours(order, id));
+    if (order.join() !== before.join()) {
+      // The server does not know a task that is still being saved, so it cannot be a neighbour.
+      onMoveTask(columnId, neighbours(order.filter((other) => !byId.get(other)?.pending), id));
+    }
   }
 
   const nameOf = (id: string | number): string =>
@@ -159,10 +172,16 @@ export function Kanban({ columns, cards, totals, composingIn, onCompose, onMoveT
               key={column.id}
               column={column}
               cards={(shown.get(column.id) ?? []).flatMap((id) => byId.get(id) ?? [])}
-              total={totals.get(column.id) ?? 0}
+              // Counts the task being dragged where it is now, not where it came from.
+              total={
+                (totals.get(column.id) ?? 0) + (shown.get(column.id)?.length ?? 0) - (saved.get(column.id)?.length ?? 0)
+              }
               otherColumns={columns.filter(({ id }) => id !== column.id)}
               composing={composingIn === column.id}
               onCompose={(open) => onCompose(open ? column.id : null)}
+              newTitle={newTitle}
+              onNewTitle={onNewTitle}
+              onCreateTask={onCreateTask}
             />
           ))}
         </SortableContext>
@@ -183,7 +202,7 @@ export function Kanban({ columns, cards, totals, composingIn, onCompose, onMoveT
           </div>
         )}
       </div>
-      <DragOverlay dropAnimation={null}>{active && <CardFace card={active} lifted />}</DragOverlay>
+      <DragOverlay dropAnimation={reducedMotion ? null : DROP}>{active && <CardFace card={active} lifted />}</DragOverlay>
     </DndContext>
   );
 }

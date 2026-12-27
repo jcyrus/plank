@@ -1,6 +1,6 @@
 "use client";
 
-import { SignalHighIcon, SignalLowIcon, SignalMediumIcon, TriangleAlertIcon } from "lucide-react";
+import { TriangleAlertIcon } from "lucide-react";
 import { useIsClient } from "@/hooks/use-is-client";
 import { isOverdue } from "@/lib/filters";
 import type { Priority } from "@/lib/roles";
@@ -14,14 +14,24 @@ export const PRIORITY_NAMES: Record<Priority, string> = {
   high: "High",
   urgent: "Urgent",
 };
-const ICONS = { low: SignalLowIcon, medium: SignalMediumIcon, high: SignalHighIcon, urgent: TriangleAlertIcon };
+const LEVELS = { low: 1, medium: 2, high: 3 };
+
+/** Always three bars, so one filled bar reads as "low" and not as a speck. */
+function PriorityBars({ level }: { level: number }) {
+  return (
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden className="size-4">
+      {[0, 1, 2].map((bar) => (
+        <rect key={bar} x={2 + bar * 4.5} y={10 - bar * 4} width="3" height={4 + bar * 4} rx="1" opacity={bar < level ? 1 : 0.3} />
+      ))}
+    </svg>
+  );
+}
 
 export function PriorityIcon({ priority }: { priority: Priority }) {
   if (priority === "none") return null;
-  const Icon = ICONS[priority];
   return (
     <span title={PRIORITY_NAMES[priority]} className={cn("inline-flex", priority === "urgent" && "text-destructive")}>
-      <Icon aria-hidden className="size-4" />
+      {priority === "urgent" ? <TriangleAlertIcon aria-hidden className="size-4" /> : <PriorityBars level={LEVELS[priority]} />}
       <span className="sr-only">{PRIORITY_NAMES[priority]} priority</span>
     </span>
   );

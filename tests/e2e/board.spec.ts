@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Locator, type Page, type Request, test } from "@playwright/test";
 import { email, OPERATOR, run, shortcut, shot, signIn } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
@@ -33,6 +33,8 @@ async function pickUp(page: Page, title: string): Promise<void> {
   await expect(page.getByText(new RegExp(`^${title} is over`))).toBeAttached();
   await page.waitForTimeout(150);
 }
+/** The description being edited, as rich text or as Markdown. */
+const editor = (page: Page) => page.getByRole("dialog").getByRole("textbox", { name: "Description", exact: true });
 const saved = (page: Page) => expect(page.locator("[data-saving]")).toHaveCount(0);
 /** Waits for the change to reach the server, then proves it by reloading. */
 async function reload(page: Page): Promise<void> {
@@ -219,7 +221,8 @@ test("task details save, and hostile Markdown is harmless", async () => {
     throw new Error(`Unexpected dialog: ${dialog.message()}`);
   });
   await panel.getByRole("button", { name: "Edit description" }).click();
-  await panel.getByLabel("Description", { exact: true }).last().fill(
+  await panel.getByRole("button", { name: "Edit as Markdown" }).click();
+  await editor(member).fill(
     [
       "**Bold** and [safe](https://example.com)",
       "[click](javascript:alert(1)) [data](data:text/html,x)",
@@ -263,7 +266,6 @@ test("a conflicting description edit keeps both versions", async () => {
     await page.goto(`${board}?task=WEB-2`);
     await page.getByRole("button", { name: "Edit description" }).click();
   }
-  const editor = (page: Page) => page.getByRole("dialog").locator("textarea[aria-label=Description]");
   await editor(admin).fill("From the admin");
   await admin.getByRole("button", { name: "Save description" }).click();
   await expect(admin.getByRole("dialog").getByText("From the admin")).toBeVisible();
@@ -272,15 +274,122 @@ test("a conflicting description edit keeps both versions", async () => {
   await member.getByRole("button", { name: "Save description" }).click();
   await expect(member.getByText("Someone else changed this description")).toBeVisible();
   await expect(member.getByRole("dialog").getByText("From the admin")).toBeVisible();
-  await expect(editor(member)).toHaveValue("From the member");
+  await expect(editor(member)).toHaveText("From the member");
   await shot(member, "conflict");
 
   // Closing asks before discarding.
   member.once("dialog", (dialog) => void dialog.dismiss());
   await member.keyboard.press("Escape");
-  await expect(editor(member)).toHaveValue("From the member");
+  await expect(editor(member)).toHaveText("From the member");
   await member.getByRole("button", { name: "Replace theirs with mine" }).click();
   await expect(member.getByRole("dialog").locator("p", { hasText: "From the member" })).toBeVisible();
+});
+
+test("a description is written as it will look", async () => {
+  await member.goto(`${board}?task=WEB-3`);
+  const panel = member.getByRole("dialog");
+  const edit = panel.getByRole("button", { name: "Edit description" });
+  const save = panel.getByRole("button", { name: "Save description" });
+  await edit.click();
+  await expect(editor(member)).toBeFocused();
+  await member.keyboard.type("/head");
+  await expect(panel.getByRole("option", { name: "Subheading" })).toBeVisible();
+  await member.keyboard.press("Enter");
+  await member.keyboard.type("Plan");
+  await member.keyboard.press("Enter");
+  await member.keyboard.type("**Soon**");
+  await member.keyboard.type(" <b>1</b> * 2 * 3 @oli");
+  await expect(panel.getByRole("option", { name: "Olive Operator" })).toBeVisible();
+  // Escape closes the menu only.
+  await member.keyboard.press("Escape");
+  await expect(panel.getByRole("listbox", { name: "People to mention" })).toHaveCount(0);
+  await expect(editor(member)).toBeVisible();
+  for (let i = 0; i < 4; i += 1) await member.keyboard.press("Backspace");
+  await member.keyboard.type("@oli");
+  await panel.getByRole("option", { name: "Olive Operator" }).click();
+  await member.keyboard.press("Enter");
+  await member.keyboard.type("[ ] Buy");
+  await member.keyboard.press("Enter");
+  await panel.getByRole("button", { name: "Italic" }).click();
+  await expect(panel.getByRole("button", { name: "Italic" })).toHaveAttribute("aria-pressed", "true");
+  await member.keyboard.type("Ship");
+  await member.keyboard.press("Enter");
+  await member.keyboard.press("Enter");
+  await panel.getByRole("button", { name: "Link" }).click();
+  await panel.getByLabel("Link address").fill("javascript:alert(1)");
+  await panel.getByLabel("Link address").press("Enter");
+  await expect(panel.getByText("That address cannot be linked.")).toBeVisible();
+  await panel.getByLabel("Link address").fill("example.com/a_b");
+  await panel.getByLabel("Link address").press("Enter");
+  await shot(member, "editor");
+  await panel.getByRole("button", { name: "Edit as Markdown" }).click();
+  await expect(editor(member)).toHaveValue(/^## Plan\n\n\*\*Soon\*\* .* \\\* 2 \\\* 3 /);
+  await panel.getByRole("button", { name: "Edit as rich text" }).click();
+  await editor(member).press("ControlOrMeta+Enter");
+
+  await expect(save).toHaveCount(0);
+  await expect(panel.getByRole("heading", { name: "Plan" })).toBeVisible();
+  await expect(panel.locator("strong", { hasText: "Soon" })).toBeVisible();
+  await expect(panel.getByText("<b>1</b> * 2 * 3 @Olive Operator")).toBeVisible();
+  await expect(panel.locator("em", { hasText: "Ship" })).toBeVisible();
+  await expect(panel.getByRole("checkbox")).toHaveCount(2);
+  await expect(panel.getByRole("link", { name: "example.com/a_b" })).toHaveAttribute("href", "https://example.com/a_b");
+  await admin.goto(`/w/${slug}/inbox`);
+  // Opening the task marks only this one as read.
+  await admin.getByRole("link", { name: /mentioned you in WEB-3/ }).click();
+  await expect(admin.getByRole("dialog").getByRole("heading", { name: "Plan" })).toBeVisible();
+
+  // Pasted Markdown becomes formatting.
+  await edit.click();
+  await editor(member).press("ControlOrMeta+a");
+  await editor(member).evaluate((element) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", "## Pasted\n\n- one\n- **two**\n\n| a |\n| - |\n| b |");
+    element.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await panel.getByRole("button", { name: "Edit as Markdown" }).click();
+  await expect(editor(member)).toHaveValue("## Pasted\n\n- one\n- **two**\n\n| a |\n| - |\n| b |");
+  await save.click();
+  await expect(save).toHaveCount(0);
+
+  // Opening the editor and clicking in it is not an edit, so closing does not ask.
+  const stop = (dialog: { message(): string }) => {
+    throw new Error(`Unexpected dialog: ${dialog.message()}`);
+  };
+  member.on("dialog", stop);
+  await edit.click();
+  await editor(member).click();
+  await member.keyboard.press("ArrowUp");
+  await member.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  member.off("dialog", stop);
+});
+
+test("a description the editor cannot hold is edited as Markdown, unchanged", async () => {
+  await member.goto(`${board}?task=WEB-3`);
+  const panel = member.getByRole("dialog");
+  await panel.getByRole("button", { name: "Edit description" }).click();
+  await panel.getByRole("button", { name: "Edit as Markdown" }).click();
+  const source = "Logo: ![logo](https://example.com/p.png)";
+  await editor(member).fill(source);
+  await panel.getByRole("button", { name: "Edit as rich text" }).click();
+  await expect(panel.getByText("only Markdown can hold")).toBeVisible();
+  await expect(editor(member)).toHaveValue(source);
+  await panel.getByRole("button", { name: "Save description" }).click();
+  await expect(panel.getByRole("link", { name: "logo" })).toBeVisible();
+  await panel.getByRole("button", { name: "Edit description" }).click();
+  await expect(editor(member)).toHaveValue(source);
+
+  // If the editor cannot be downloaded, Markdown still works.
+  await member.reload();
+  await member.waitForLoadState("networkidle");
+  await member.route("**/*.js", (route) => route.abort());
+  await panel.getByRole("button", { name: "Edit description" }).click();
+  await expect(editor(member)).toHaveValue(source);
+  await editor(member).fill("");
+  await panel.getByRole("button", { name: "Save description" }).click();
+  await expect(panel.getByText("No description.")).toBeVisible();
+  await member.unrouteAll();
 });
 
 test("a link to a missing task says so and leaves the board working", async () => {
@@ -323,6 +432,188 @@ test("filters and the list view share one address", async () => {
   await expect(member.getByRole("dialog")).toBeVisible();
   await member.keyboard.press("Escape");
   await expect(member).toHaveURL(/view=list$/);
+});
+
+test("the list sorts, keeps its header in view, and edits cells in place", async () => {
+  await member.goto(`${board}?view=list`);
+  const row = (title: string) => member.getByRole("row").filter({ has: card(member, title) });
+  const titles = () => member.locator("[data-task]").evaluateAll((all) => all.map((one) => one.lastElementChild!.textContent));
+  const header = (name: string) => member.getByRole("columnheader", { name: new RegExp(name) });
+  const cell = (title: string, name: string) => row(title).getByRole("button", { name: new RegExp(`^${name} of`) });
+
+  // Priority is chosen from a menu, by keyboard, and focus comes back to the cell.
+  await cell("Write copy", "Priority").focus();
+  await member.keyboard.press("Enter");
+  await expect(member.getByRole("menuitemradio", { name: "Urgent" })).toBeVisible();
+  await member.getByRole("menuitemradio", { name: "Urgent" }).focus();
+  await member.keyboard.press("Enter");
+  await expect(cell("Write copy", "Priority")).toHaveAccessibleName(/Urgent$/);
+  await expect(cell("Write copy", "Priority")).toBeFocused();
+  await expect(member.getByRole("dialog")).toHaveCount(0);
+
+  // The due date can be typed. Escape leaves it alone, and so does a half-typed date.
+  await member.keyboard.press("ArrowLeft");
+  await expect(cell("Write copy", "Due date")).toBeFocused();
+  await member.keyboard.press("Enter");
+  await member.locator("table input[type=date]").fill("2031-05-06");
+  await member.keyboard.press("Enter");
+  await expect(row("Write copy")).toContainText("6 May 2031");
+  await expect(cell("Write copy", "Due date")).toBeFocused();
+  await member.keyboard.press("Enter");
+  await member.locator("table input[type=date]").fill("");
+  await member.keyboard.press("Escape");
+  await expect(row("Write copy")).toContainText("6 May 2031");
+
+  // Several people can be ticked before the menu closes.
+  await cell("Write copy", "Assignees").click();
+  await member.getByRole("menuitemcheckbox", { name: "Mia Member" }).click();
+  await member.getByRole("menuitemcheckbox", { name: "Olive Operator" }).click();
+  await member.keyboard.press("Escape");
+  await expect(cell("Write copy", "Assignees")).toHaveAccessibleName(/Mia Member/);
+  await expect(cell("Write copy", "Assignees")).toHaveAccessibleName(/Olive Operator/);
+
+  // Someone quicker than the menu's fade keeps their place. Slowed down, so that the fade always loses.
+  const cdp = await member.context().newCDPSession(member);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+  for (let turn = 0; turn < 4; turn += 1) {
+    await cell("Write copy", "Assignees").click();
+    await expect(member.getByRole("menuitemcheckbox", { name: "Mia Member" })).toBeVisible();
+    await member.keyboard.press("Escape");
+    await card(member, "Pick fonts").focus();
+    await member.keyboard.press("F2");
+    await member.waitForTimeout(400);
+    await expect(member.getByRole("textbox", { name: "Title of WEB-3" })).toBeFocused();
+    await member.keyboard.press("Escape");
+    await expect(card(member, "Pick fonts")).toBeFocused();
+  }
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+
+  // Renaming, by key.
+  await card(member, "Pick fonts").focus();
+  await member.keyboard.press("F2");
+  await member.getByRole("textbox", { name: /^Title of/ }).fill("Pick two fonts");
+  await member.keyboard.press("Enter");
+  await expect(card(member, "Pick two fonts")).toBeFocused();
+  await member.keyboard.press("F2");
+  await member.getByRole("textbox", { name: /^Title of/ }).fill("Pick fonts");
+  await member.keyboard.press("Enter");
+
+  // A task moves to its new status, and focus moves with it.
+  const status = await cell("Write copy", "Status").textContent();
+  await cell("Write copy", "Status").click();
+  await member.getByRole("menuitemradio", { name: "In progress" }).click();
+  await expect(cell("Write copy", "Status")).toHaveText("In progress");
+  await expect(cell("Write copy", "Status")).toBeFocused();
+  await reload(member);
+  await expect(cell("Write copy", "Status")).toHaveText("In progress");
+  await expect(cell("Write copy", "Priority")).toHaveAccessibleName(/Urgent$/);
+  await expect(cell("Write copy", "Assignees")).toHaveAccessibleName(/Mia Member/);
+  await shot(member, "list");
+
+  // Sorting is part of the address. Tasks without a value stay last both ways.
+  await header("Due").getByRole("button").click();
+  await expect(header("Due")).toHaveAttribute("aria-sort", "ascending");
+  await expect.poll(titles).toEqual(["Fix the header", "Write copy", "Pick fonts"]);
+  await header("Due").getByRole("button").click();
+  await expect(member).toHaveURL(/sort=-due/);
+  await expect.poll(titles).toEqual(["Write copy", "Fix the header", "Pick fonts"]);
+  await reload(member);
+  await expect(header("Due")).toHaveAttribute("aria-sort", "descending");
+  await shot(member, "list-sorted");
+  await header("Due").getByRole("button").click();
+  await expect(member).not.toHaveURL(/sort=/);
+
+  await member.setViewportSize({ width: 1280, height: 220 });
+  await member.mouse.move(700, 150);
+  await member.mouse.wheel(0, 90);
+  await expect.poll(() => member.evaluate(() => window.scrollY)).toBeGreaterThan(40);
+  expect((await header("Due").boundingBox())!.y).toBe(0);
+  await member.setViewportSize({ width: 1280, height: 800 });
+
+  // A click on an empty part of the row opens the task. Then everything goes back for the tests below.
+  await row("Pick fonts").click({ position: { x: 320, y: 16 } });
+  await expect(member.getByRole("dialog")).toBeVisible();
+  await member.keyboard.press("Escape");
+  await expect(member.getByRole("dialog")).toHaveCount(0);
+  await cell("Write copy", "Status").click();
+  await member.getByRole("menuitemradio", { name: status! }).click();
+  await cell("Write copy", "Assignees").click();
+  await member.getByRole("menuitemcheckbox", { name: "Mia Member" }).click();
+  await member.getByRole("menuitemcheckbox", { name: "Olive Operator" }).click();
+  await member.keyboard.press("Escape");
+  await saved(member);
+  await admin.goto(`${board}?task=WEB-2`);
+  await expect(admin.getByRole("dialog").getByLabel("Priority")).toHaveValue("urgent");
+});
+
+test("changes can be undone, but not over someone else's", async () => {
+  await member.goto(board);
+  const undo = member.getByRole("button", { name: "Undo", exact: true });
+  const order = async (name: string) => (await cards(member, name).allTextContents()).map((text) => /WEB-\d+/.exec(text)?.[0]);
+  const before = await order("In progress");
+  expect(before).toHaveLength(2);
+  const first = member.locator("[data-task]", { hasText: before[0]! });
+
+  // Moved by key, and back to the same place by the button.
+  await first.focus();
+  await member.keyboard.press("]");
+  await expect(member.getByText(`${before[0]} moved to Client review`)).toBeVisible();
+  await expect(cards(member, "Client review")).toHaveCount(1);
+  await shot(member, "undo");
+  await undo.click();
+  await expect(member.getByText(`Undone: ${before[0]} moved to Client review`)).toBeVisible();
+  await expect.poll(() => order("In progress")).toEqual(before);
+  await expect(first).toBeFocused();
+  await reload(member);
+  expect(await order("In progress")).toEqual(before);
+
+  // In the panel, several steps by shortcut. Text fields keep their own undo.
+  await card(member, "Write copy").click();
+  const panel = member.getByRole("dialog");
+  const priority = panel.getByLabel("Priority");
+  await expect(panel.getByRole("button", { name: "Edit description" })).toBeVisible();
+  const was = await priority.inputValue();
+  await priority.selectOption("low");
+  await priority.selectOption("medium");
+  await expect(panel.getByText("WEB-2 set to medium priority")).toBeVisible();
+  await panel.getByLabel("Add a comment").fill("Draft");
+  await member.keyboard.press("ControlOrMeta+z");
+  await expect(panel.getByLabel("Add a comment")).toHaveValue("");
+  await expect(priority).toHaveValue("medium");
+  await priority.focus();
+  await member.keyboard.press("ControlOrMeta+z");
+  await expect(priority).toHaveValue("low");
+  await member.keyboard.press("ControlOrMeta+z");
+  await expect(priority).toHaveValue(was);
+
+  // Archiving closes the panel. Undo puts the task back where it was.
+  await saved(member);
+  await panel.getByRole("button", { name: "Archive task" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(card(member, "Write copy")).toHaveCount(0);
+  await undo.click();
+  await expect(card(member, "Write copy")).toBeVisible();
+  await reload(member);
+  await expect(card(member, "Write copy")).toBeVisible();
+
+  // Someone else has changed it since, so theirs stays.
+  await member.goto(`${board}?view=list`);
+  const cell = member.getByRole("button", { name: /^Priority of WEB-2/ });
+  await cell.click();
+  await member.getByRole("menuitemradio", { name: "Low" }).click();
+  await expect(cell).toHaveAccessibleName(/Low$/);
+  await saved(member);
+  await admin.goto(`${board}?task=WEB-2`);
+  await admin.getByRole("dialog").getByLabel("Priority").selectOption("high");
+  await saved(admin);
+  await admin.waitForTimeout(300);
+  await member.keyboard.press("ControlOrMeta+z");
+  await expect(member.getByText("Not undone: WEB-2 set to low priority.")).toBeVisible();
+  await expect(cell).toHaveAccessibleName(/High$/);
+  await member.getByRole("button", { name: "Dismiss" }).click();
+  await expect(member.getByText("Not undone")).toHaveCount(0);
+  await admin.getByRole("dialog").getByLabel("Priority").selectOption(was);
+  await saved(admin);
 });
 
 test("files are attached, downloaded and deleted", async () => {
@@ -454,6 +745,171 @@ test("other workspaces and signed-out visitors get no files or results", async (
   expect(await run.json()).toMatchObject({ expiredUploads: 0, emails: { failed: 0 }, files: { failed: 0 } });
 });
 
+test("the theme can be switched from the sidebar and from search", async () => {
+  await member.goto(board);
+  const html = member.locator("html");
+  await expect(card(member, "Write copy")).toHaveCSS("cursor", "pointer");
+  await expect(html).toHaveClass(/light/);
+  await member.getByRole("button", { name: "Switch between light and dark" }).click();
+  await expect(html).toHaveClass(/dark/);
+  await member.reload();
+  await expect(html).toHaveClass(/dark/);
+  await card(member, "Write copy").hover();
+  await shot(member, "board-dark");
+
+  const search = member.getByRole("combobox", { name: "Search tasks and boards" });
+  await shortcut(member, "ControlOrMeta+k", search);
+  await search.fill("match system");
+  await search.press("Enter");
+  await expect(search).toHaveCount(0);
+  await expect(html).toHaveClass(/light/);
+});
+
+test("opening a task does not put the cursor in its title", async () => {
+  await member.goto(board);
+  const panel = member.getByRole("dialog");
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    await member.emulateMedia({ reducedMotion });
+    await card(member, "Write copy").click();
+    await expect(panel).toBeFocused();
+    await expect(panel).toHaveCSS("translate", "none");
+    await member.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+  }
+  await member.emulateMedia({ reducedMotion: null });
+});
+
+/** Holds every request the filter picks until the returned function is called. */
+async function hold(page: Page, picks: (request: Request) => boolean): Promise<() => Promise<void>> {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/*", async (route) => {
+    if (picks(route.request())) await gate;
+    await route.continue();
+  });
+  return async () => {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+  };
+}
+const asksFor = (part: string) => (request: Request) =>
+  request.method() === "GET" && request.url().includes(part) && "rsc" in request.headers();
+const isAction = (request: Request) => request.method() === "POST" && "next-action" in request.headers();
+
+test("a task opens and closes without waiting for the server", async () => {
+  await member.goto(board);
+  const panel = member.getByRole("dialog");
+  const openNow = await hold(member, asksFor("task=WEB-1"));
+  await card(member, "Fix the header").click();
+  await expect(panel.getByLabel("Title")).toHaveValue("Fix the header");
+  await expect(panel.getByLabel("Priority")).toHaveValue("urgent");
+  await expect(panel.getByText("Loading task")).toBeAttached();
+  await member.waitForTimeout(500);
+  await shot(member, "task-loading");
+  // What is typed while the rest loads survives its arrival.
+  await panel.getByLabel("Title").fill("Fix the header now");
+  await openNow();
+  await expect(panel.getByText("Looks good")).toBeVisible();
+  await expect(panel.getByText("Loading task")).toHaveCount(0);
+  await expect(panel.getByLabel("Title")).toHaveValue("Fix the header now");
+  await panel.getByLabel("Title").fill("Fix the header");
+  await expect(member).toHaveURL(/task=WEB-1/);
+
+  const closeNow = await hold(member, asksFor("/b/WEB"));
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(card(member, "Fix the header")).toBeFocused();
+  // Another task can be opened before the first has finished closing.
+  await card(member, "Write copy").click();
+  await expect(panel.getByLabel("Title")).toHaveValue("Write copy");
+  await closeNow();
+  await expect(member).toHaveURL(/task=WEB-2/);
+  await expect(panel.getByText("Loading task")).toHaveCount(0);
+  await expect(panel.getByLabel("Title")).toHaveValue("Write copy");
+  await member.goBack();
+  await expect(member).not.toHaveURL(/task=WEB-2/);
+});
+
+test("new tasks and comments show at once, and come back if they cannot be saved", async () => {
+  await member.goto(board);
+  await shortcut(member, "c", member.getByLabel("Task title"));
+  const title = member.getByLabel("Task title");
+  const add = await hold(member, isAction);
+  await title.fill("Quick one");
+  await title.press("Enter");
+  await expect(title).toHaveValue("");
+  const quick = column(member, "To do").getByRole("button", { name: /Quick one/ });
+  await expect(quick).toBeDisabled();
+  await title.fill("Quick two");
+  await title.press("Enter");
+  await expect(column(member, "To do").getByRole("button", { name: /Quick two/ })).toBeDisabled();
+  await add();
+  await expect(quick).toBeEnabled();
+  await saved(member);
+  await expect(member.getByRole("button", { name: /Quick (one|two)/ })).toHaveCount(2);
+
+  await member.route("**/*", (route) => (isAction(route.request()) ? route.abort() : route.continue()));
+  await title.fill("Lost at sea");
+  await title.press("Enter");
+  await expect(member.getByText('"Lost at sea" was not added.')).toBeVisible();
+  await expect(title).toHaveValue("Lost at sea");
+  await expect(card(member, "Lost at sea")).toHaveCount(0);
+  await member.unrouteAll();
+  await title.press("Escape");
+
+  await quick.click();
+  const panel = member.getByRole("dialog");
+  const field = panel.getByLabel("Add a comment");
+  await field.fill("On it");
+  const send = await hold(member, isAction);
+  await field.press("ControlOrMeta+Enter");
+  await expect(field).toHaveValue("");
+  await expect(panel.getByRole("listitem").filter({ hasText: "On it" })).toContainText("Saving");
+  await field.fill("Next thought");
+  await send();
+  await expect(panel.getByRole("button", { name: "Edit comment" })).toBeVisible();
+  await expect(panel.getByRole("listitem").filter({ hasText: "On it" })).toHaveCount(1);
+  await expect(field).toHaveValue("Next thought");
+  await field.fill("");
+
+  await member.route("**/*", (route) => (isAction(route.request()) ? route.abort() : route.continue()));
+  await field.fill("Second try");
+  await field.press("ControlOrMeta+Enter");
+  await expect(panel.getByText("Plank could not be reached")).toBeVisible();
+  await expect(field).toHaveValue("Second try");
+  await member.unrouteAll();
+  await field.fill("");
+
+  // Leaves the board as the next tests expect it.
+  await admin.goto(board);
+  for (const name of ["Quick one", "Quick two"]) {
+    await card(admin, name).click();
+    await admin.getByRole("button", { name: "Delete task" }).click();
+    await admin.getByRole("alertdialog").getByRole("button", { name: "Delete task" }).click();
+    await expect(admin.getByRole("dialog")).toHaveCount(0);
+    await expect(card(admin, name)).toHaveCount(0);
+  }
+});
+
+test("pages show a skeleton while they load", async () => {
+  await member.goto(board);
+  await member.waitForLoadState("networkidle");
+  const members = await hold(member, (request) => asksFor("/members")(request) && !("next-router-prefetch" in request.headers()));
+  await member.getByRole("link", { name: "Members" }).click();
+  await expect(member.getByText("Loading members")).toBeAttached();
+  await members();
+  await expect(member.getByRole("button", { name: "Your account" })).toBeVisible();
+  await expect(member.getByText("Loading members")).toHaveCount(0);
+  await member.waitForLoadState("networkidle");
+  const back = await hold(member, (request) => asksFor("/b/WEB")(request) && !("next-router-prefetch" in request.headers()));
+  await member.getByRole("link", { name: "Website" }).click();
+  await expect(member.getByText("Loading board")).toBeAttached();
+  await member.waitForTimeout(400);
+  await shot(member, "board-loading");
+  await back();
+  await expect(card(member, "Write copy")).toBeVisible();
+});
+
 test("a viewer reads everything and has no controls", async () => {
   await viewer.goto(board);
   await expect(card(viewer, "Fix the header")).toBeVisible();
@@ -475,6 +931,11 @@ test("a viewer reads everything and has no controls", async () => {
   await expect(panel).toHaveCount(0);
   expect(await viewer.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await shot(viewer, "board-viewer-mobile-dark");
+  await viewer.getByRole("button", { name: "list", exact: true }).click();
+  await expect(card(viewer, "Fix the header")).toBeVisible();
+  expect(await viewer.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await shot(viewer, "list-viewer-mobile-dark");
+  await expect(viewer.getByRole("button", { name: /^(Rename|Add a task)| of WEB-/ })).toHaveCount(0);
   expect((await viewer.goto(`${board}/settings`))?.status()).toBe(404);
 });
 

@@ -55,3 +55,47 @@ export function Composer({
     </form>
   );
 }
+
+/** Like Composer, but the board adds the task at once and keeps the title in case saving fails. */
+export function TaskComposer({
+  value,
+  onValueChange,
+  onCreate,
+  onClose,
+}: {
+  value: string;
+  onValueChange: (value: string) => void;
+  onCreate: (title: string) => void;
+  onClose: () => void;
+}) {
+  return (
+    <form
+      className="grid gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (value.trim()) onCreate(value.trim());
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onClose();
+      }}
+    >
+      <Input
+        autoFocus
+        aria-label="Task title"
+        placeholder="Task title"
+        maxLength={500}
+        value={value}
+        onChange={(event) => onValueChange(event.target.value)}
+        className="bg-background"
+      />
+      <div className="flex gap-1.5">
+        <Button type="submit" size="sm">
+          Add task
+        </Button>
+        <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+          Close
+        </Button>
+      </div>
+    </form>
+  );
+}

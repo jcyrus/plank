@@ -27,7 +27,7 @@ export default async function ArchivePage({ params }: PageProps<"/w/[slug]/b/[ke
         <ul className="divide-y border-y">
           {cards.map((card) => (
             <li key={card.id}>
-              <Link href={`${href}?task=${board.key}-${card.number}`} className="flex gap-3 px-1 py-2 hover:bg-muted">
+              <Link href={`${href}?task=${board.key}-${card.number}`} className="flex gap-3 px-2 py-2 -outline-offset-2 transition-colors duration-150 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring">
                 <span className="w-16 shrink-0 text-xs leading-5 text-muted-foreground tabular-nums">
                   {board.key}-{card.number}
                 </span>

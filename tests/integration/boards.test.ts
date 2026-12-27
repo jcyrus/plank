@@ -33,7 +33,7 @@ import {
   loadTask,
   moveTask,
   restoreTask,
-  setLabels,
+  setLabel,
   taskError,
 } from "@/services/tasks";
 import { createPool } from "./database";
@@ -109,7 +109,7 @@ async function populate(): Promise<{ task: string; label: string; comment: strin
   const [task] = await add("Task");
   await run("admin", (ctx) => createLabel(ctx, { name: "Bug", color: "signal" }));
   const label = (await run("admin", listLabels))[0]!.id;
-  await run("member", (ctx) => setLabels(ctx, { taskId: task!.id, labelIds: [label] }));
+  await run("member", (ctx) => setLabel(ctx, { taskId: task!.id, labelId: label, on: true }));
   await run("member", (ctx) => assign(ctx, { taskId: task!.id, userId: ids.viewer, assigned: true }));
   await run("member", (ctx) => addComment(ctx, { taskId: task!.id, body: "Hello", mentions: [] }));
   return { task: task!.id, label, comment: (await owner.query("select id from comments")).rows[0].id };
@@ -206,7 +206,7 @@ describe("roles", () => {
       (ctx) => moveTask(ctx, { taskId: task, columnId: cols[1]!, aboveId: null, belowId: null }),
       (ctx) => editTask(ctx, { taskId: task, title: "x" }),
       (ctx) => editDescription(ctx, { taskId: task, description: "x", version: 1, mentions: [] }),
-      (ctx) => setLabels(ctx, { taskId: task, labelIds: [label] }),
+      (ctx) => setLabel(ctx, { taskId: task, labelId: label, on: true }),
       (ctx) => archiveTask(ctx, { taskId: task }),
       (ctx) => addComment(ctx, { taskId: task, body: "x", mentions: [] }),
       (ctx) => deleteComment(ctx, { commentId: comment }),
@@ -388,6 +388,55 @@ describe("tasks", () => {
   });
 });
 
+describe("undoing", () => {
+  it("takes a change back only while nobody has changed it again", async () => {
+    const [a] = await add("a");
+    const taskId = a!.id;
+    await run("member", (ctx) => editTask(ctx, { taskId, title: "b", priority: "high", dueDate: "2030-01-02" }));
+    await run("member", (ctx) => editTask(ctx, { taskId, title: "a", expected: { title: "b" } }));
+    await run("member", (ctx) => editTask(ctx, { taskId, dueDate: null, expected: { dueDate: "2030-01-02" } }));
+    await run("member", (ctx) => editTask(ctx, { taskId, dueDate: "2030-01-02", expected: { dueDate: null } }));
+    await run("admin", (ctx) => editTask(ctx, { taskId, priority: "urgent" }));
+    await expect(
+      run("member", (ctx) => editTask(ctx, { taskId, priority: "none", expected: { priority: "high" } })),
+    ).rejects.toThrow("changed again since");
+    expect(await run("member", (ctx) => loadTask(ctx, board, a!.number))).toMatchObject({
+      title: "a",
+      priority: "urgent",
+      dueDate: "2030-01-02",
+    });
+
+    await move(taskId, cols[1]!, null, null);
+    await run("admin", (ctx) => moveTask(ctx, { taskId, columnId: cols[2]!, aboveId: null, belowId: null }));
+    const back = { taskId, columnId: cols[0]!, aboveId: null, belowId: null };
+    await expect(run("member", (ctx) => moveTask(ctx, { ...back, fromColumnId: cols[1]! }))).rejects.toThrow("changed again since");
+    await run("member", (ctx) => moveTask(ctx, { ...back, fromColumnId: cols[2]! }));
+    expect(await titles(cols[0]!)).toEqual(["a"]);
+    await run("admin", (ctx) => deleteTask(ctx, { taskId }));
+    await expect(run("member", (ctx) => editTask(ctx, { taskId, title: "x", expected: { title: "a" } }))).rejects.toThrow("no longer exists");
+  });
+
+  it("puts an archived task back in its place, unless someone already restored it", async () => {
+    const [a, b, c] = await add("a", "b", "c");
+    const restore = () => run("member", (ctx) => restoreTask(ctx, { taskId: b!.id, aboveId: a!.id, belowId: c!.id }));
+    await run("member", (ctx) => archiveTask(ctx, { taskId: b!.id }));
+    await restore();
+    expect(await titles(cols[0]!)).toEqual(["a", "b", "c"]);
+    await move(b!.id, cols[0]!, c!.id, null);
+    await restore();
+    expect(await titles(cols[0]!)).toEqual(["a", "c", "b"]);
+  });
+
+  it("changes one label and leaves the others", async () => {
+    const { task, label } = await populate();
+    await run("admin", (ctx) => createLabel(ctx, { name: "Copy", color: "kelp" }));
+    const other = (await run("admin", listLabels)).find(({ name }) => name === "Copy")!.id;
+    await run("admin", (ctx) => setLabel(ctx, { taskId: task, labelId: other, on: true }));
+    await run("member", (ctx) => setLabel(ctx, { taskId: task, labelId: label, on: false }));
+    expect((await cards()).find(({ id }) => id === task)?.labelIds).toEqual([other]);
+  });
+});
+
 describe("removing columns and boards", () => {
   it("moves a column's tasks to the chosen column in order, archived ones too", async () => {
     const [, b, c] = await add("a", "b", "c");
@@ -423,7 +472,7 @@ describe("removing columns and boards", () => {
       await run("admin", (ctx) => createLabel(ctx, { name: `Label ${round}`, color: "kelp" }));
       const labelId = (await run("admin", listLabels)).find(({ name }) => name === `Label ${round}`)!.id;
       const apply = () =>
-        tasks.map((task) => run("member", (ctx) => setLabels(ctx, { taskId: task.id, labelIds: [labelId] })));
+        tasks.map((task) => run("member", (ctx) => setLabel(ctx, { taskId: task.id, labelId, on: true })));
       await Promise.all(apply());
       await Promise.all([...apply(), run("admin", (ctx) => deleteLabel(ctx, { labelId }))]);
       expect((await cards()).flatMap((card) => card.labelIds)).toEqual([]);

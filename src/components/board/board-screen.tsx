@@ -3,21 +3,25 @@
 import { ArchiveIcon, KeyboardIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { type MouseEvent, type ReactNode, useEffect, useMemo, useOptimistic, useRef, useState } from "react";
-import { moveColumnAction, moveTaskAction } from "@/app/w/[slug]/b/actions";
+import { type ReactNode, useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { createTaskAction, moveColumnAction } from "@/app/w/[slug]/b/actions";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsClient } from "@/hooks/use-is-client";
 import { useMutation } from "@/hooks/use-mutation";
+import { useUndo } from "@/hooks/use-undo";
 import { matches, readFilters, writeFilters } from "@/lib/filters";
 import { moveItem } from "@/lib/move-item";
+import { readSort, writeSort } from "@/lib/sort";
+import { applyChange, type ChangedTask, describeChange, reverseChange, type TaskChange } from "@/lib/task-change";
 import { cn } from "@/lib/utils";
 import type { BoardColumn, BoardSummary, Label, Person, TaskCard } from "@/services/boards";
-import { BoardContext, type BoardContextValue } from "./board-context";
+import { BoardContext, type BoardContextValue, type ShownCard } from "./board-context";
 import { FilterBar } from "./filter-bar";
 import { type Drop, Kanban } from "./kanban";
 import { ListView } from "./list-view";
-import { ErrorBanner } from "./task-bits";
+import { sendChange } from "./send-change";
+import { ErrorBanner, PRIORITY_NAMES } from "./task-bits";
 
 interface Props {
   slug: string;
@@ -29,42 +33,70 @@ interface Props {
   userId: string;
   canEdit: boolean;
   isAdmin: boolean;
-  /** The address names a task that is not on this board. */
-  taskMissing: boolean;
-  /** The open task's panel, if any. */
+  /** The open task's panel, which belongs to the page. */
   children: ReactNode;
 }
+
+type Edit = { card: TaskCard; change: TaskChange };
 
 const SHORTCUTS = [
   ["Ctrl K or ⌘K", "Search tasks and boards"],
   ["C", "New task"],
   ["Arrow keys", "Go between tasks"],
-  ["Enter", "Open the task"],
+  ["Enter", "Open the task, or edit the chosen cell in the list"],
+  ["F2", "Rename the task, in the list"],
   ["[ and ]", "Move the task to the previous or next column"],
   ["Space", "Pick up the task, then use arrow keys and Space to drop it"],
+  ["Ctrl Z or ⌘Z", "Undo your last change to a task"],
   ["Esc", "Close the task"],
   ["?", "Show this list"],
 ] as const;
 
+let added = 0;
+
 const taskButton = (id: string) => document.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"]`);
 
-export function BoardScreen({ slug, board, columns, cards, labels, people, userId, canEdit, isAdmin, taskMissing, children }: Props) {
+export function BoardScreen({ slug, board, columns, cards, labels, people, userId, canEdit, isAdmin, children }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
   const isClient = useIsClient();
   const [composingIn, setComposingIn] = useState<string | null>(null);
+  const [newTitle, setNewTitle] = useState("");
+  const [, startOpening] = useTransition();
+  // Reverts by itself once the address, and with it the panel's content, has arrived.
+  const [heading, setHeading] = useOptimistic<BoardContextValue["heading"]>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const { mutate, pending, error, dismiss } = useMutation();
 
-  const [shownCards, moveCardNow] = useOptimistic(cards, (current, move: { columnId: string; drop: Drop }) => {
-    const moved = current.find(({ id }) => id === move.drop.id);
-    return moved ? moveItem(current, { ...moved, columnId: move.columnId }, move.drop) : current;
-  });
+  const [shownCards, changeCardsNow] = useOptimistic<ShownCard[], ShownCard | Edit>(cards, (current, next) =>
+    "change" in next ? applyChange(current, next.card, next.change) : [...current, next],
+  );
   const [shownColumns, moveColumnNow] = useOptimistic(columns, (current, drop: Drop) => {
     const moved = current.find(({ id }) => id === drop.id);
     return moved ? moveItem(current, moved, drop) : current;
   });
+
+  const { remember: rememberEntry, undo, ...undoing } = useUndo();
+  const remember = useCallback(
+    (task: ChangedTask, change: TaskChange) => {
+      const back = reverseChange(task, change, shownCards.filter((card) => !card.pending));
+      const card = shownCards.find(({ id }) => id === task.id);
+      return rememberEntry({
+        taskId: task.id,
+        text: describeChange(task, change, {
+          boardKey: board.key,
+          columns: shownColumns,
+          people,
+          labels,
+          priorities: PRIORITY_NAMES,
+        }),
+        run: () => sendChange(slug, task.id, back, change),
+        optimistic: () => card && changeCardsNow({ card, change: back }),
+      });
+    },
+    [rememberEntry, changeCardsNow, slug, board.key, shownCards, shownColumns, people, labels],
+  );
 
   const view = params.get("view") === "list" ? "list" : "board";
   const filters = readFilters(params);
@@ -87,53 +119,133 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
     setParams(query);
   }
 
-  function moveTask(columnId: string, drop: Drop) {
-    const { id: taskId, aboveId, belowId } = drop;
-    mutate(() => moveTaskAction(slug, { taskId, columnId, aboveId, belowId }), {
-      optimistic: () => moveCardNow({ columnId, drop }),
+  function compose(columnId: string | null) {
+    if (columnId !== composingIn) setNewTitle("");
+    setComposingIn(columnId);
+  }
+  function changeCard(card: TaskCard, change: TaskChange) {
+    mutate(() => sendChange(slug, card.id, change), {
+      optimistic: () => changeCardsNow({ card, change }),
+      explain: (message) => `${board.key}-${card.number} was not changed. ${message}`,
+      onError: remember(card, change),
+    });
+  }
+  function moveTask(columnId: string, { id, aboveId, belowId }: Drop) {
+    const card = shownCards.find((one) => one.id === id);
+    if (card) changeCard(card, { columnId, aboveId, belowId });
+  }
+  /** Shows the task at once. If it cannot be saved, its title comes back to be tried again. */
+  function createTask(columnId: string, title: string) {
+    const card: ShownCard = {
+      id: `pending-${(added += 1)}`,
+      number: 0,
+      title,
+      columnId,
+      priority: "none",
+      assigneeIds: [],
+      dueDate: null,
+      labelIds: [],
+      comments: 0,
+      pending: true,
+    };
+    setNewTitle("");
+    mutate(() => createTaskAction(slug, { columnId, title }), {
+      optimistic: () => changeCardsNow(card),
+      explain: (message) => `"${title}" was not added. ${message}`,
+      onError: () => {
+        setComposingIn((current) => current ?? columnId);
+        setNewTitle((current) => current || title);
+      },
     });
   }
   function moveColumn(drop: Drop) {
-    const { id: columnId, aboveId, belowId } = drop;
-    mutate(() => moveColumnAction(slug, { columnId, aboveId, belowId }), { optimistic: () => moveColumnNow(drop) });
+    const send = ({ id: columnId, aboveId, belowId }: Drop) => moveColumnAction(slug, { columnId, aboveId, belowId });
+    const index = shownColumns.findIndex(({ id }) => id === drop.id);
+    const back = { id: drop.id, aboveId: shownColumns[index - 1]?.id ?? null, belowId: shownColumns[index + 1]?.id ?? null };
+    mutate(() => send(drop), {
+      optimistic: () => moveColumnNow(drop),
+      onError: rememberEntry({
+        text: `${shownColumns[index]?.name} column moved`,
+        run: () => send(back),
+        optimistic: () => moveColumnNow(back),
+      }),
+    });
   }
 
-  const context = useMemo<BoardContextValue>(
+  // A task moved by a key or an undo can be a new element in its new place, so focus has to follow it.
+  const refocus = useRef<string | null>(null);
+  function undoLast() {
+    const entry = undo();
+    const panel = document.querySelector<HTMLElement>("[role=dialog][data-open]");
+    // The button that was pressed goes away.
+    if (panel) panel.focus();
+    else if (entry?.taskId) refocus.current = entry.taskId;
+  }
+
+  const base = useMemo<Omit<BoardContextValue, "undo">>(
     () => ({
+      remember,
       slug,
       boardId: board.id,
       boardKey: board.key,
+      userId,
       canEdit,
       isAdmin,
       people,
       labels,
+      columns: shownColumns,
+      cards: shownCards,
       doneColumnId,
-      openTask(number: number, event?: MouseEvent) {
+      heading,
+      openTask(card, event) {
         const query = new URLSearchParams(params);
-        query.set("task", `${board.key}-${number}`);
+        query.set("task", `${board.key}-${card.number}`);
         const href = `${pathname}?${query}`;
-        if (event?.metaKey || event?.ctrlKey) window.open(href, "_blank", "noopener");
-        else router.push(href, { scroll: false });
+        if (event?.metaKey || event?.ctrlKey) {
+          window.open(href, "_blank", "noopener");
+          return;
+        }
+        startOpening(() => {
+          setHeading({ taskId: card.id });
+          router.push(href, { scroll: false });
+        });
+      },
+      closeTask() {
+        const query = new URLSearchParams(window.location.search);
+        query.delete("task");
+        const rest = query.toString();
+        startOpening(() => {
+          setHeading({ taskId: null });
+          router.push(rest ? `${pathname}?${rest}` : pathname, { scroll: false });
+        });
       },
     }),
-    [slug, board.id, board.key, canEdit, isAdmin, people, labels, doneColumnId, params, pathname, router],
+    [
+      remember,
+      slug,
+      board.id,
+      board.key,
+      userId,
+      canEdit,
+      isAdmin,
+      people,
+      labels,
+      shownColumns,
+      shownCards,
+      doneColumnId,
+      heading,
+      setHeading,
+      params,
+      pathname,
+      router,
+    ],
   );
 
-  // Return focus to the task whose panel just closed.
-  const openKey = taskMissing ? null : params.get("task");
-  const lastOpen = useRef<string | null>(null);
-  useEffect(() => {
-    if (openKey) {
-      lastOpen.current = openKey;
-      return;
-    }
-    const card = cards.find(({ number }) => `${board.key}-${number}` === lastOpen.current);
-    lastOpen.current = null;
-    if (card) taskButton(card.id)?.focus();
-  }, [openKey, cards, board.key]);
+  const context: BoardContextValue = {
+    ...base,
+    undo: { notice: undoing.notice, error: undoing.error, hide: undoing.hide, run: undoLast },
+  };
 
-  // A task moved by [ or ] is a new element in its new column, so focus has to follow it.
-  const refocus = useRef<string | null>(null);
   useEffect(() => {
     if (!refocus.current) return;
     const button = taskButton(refocus.current);
@@ -143,7 +255,18 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || openKey) return;
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "z") {
+        const target = event.target as HTMLElement;
+        // Text fields have their own undo, and a task in mid-drag is not anywhere yet.
+        if (event.defaultPrevented || target.closest("input, textarea, [contenteditable=true], [aria-pressed=true]")) return;
+        if (!canEdit || document.querySelector("[role=alertdialog][data-open]")) return;
+        event.preventDefault();
+        undoLast();
+        return;
+      }
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      // An open panel or dialog has the keyboard. One that is sliding away does not.
+      if (document.querySelector("[role=dialog][data-open], [role=alertdialog][data-open]")) return;
       const target = event.target as HTMLElement;
       if (target.closest("input, textarea, select, [contenteditable], [role=menu], [role=dialog], [role=alertdialog]")) return;
 
@@ -154,7 +277,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
       }
       if (event.key.toLowerCase() === "c" && canEdit && shownColumns[0]) {
         event.preventDefault();
-        setComposingIn(shownColumns[0].id);
+        compose(shownColumns[0].id);
         return;
       }
       const card = visible.find(({ id }) => id === target.dataset.task);
@@ -174,11 +297,9 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
         return;
       }
       let next: TaskCard | undefined;
-      if (view === "list") {
-        const all = shownColumns.flatMap((_, index) => inColumn(index));
-        if (event.key === "ArrowDown") next = all[all.indexOf(card) + 1];
-        if (event.key === "ArrowUp") next = all[all.indexOf(card) - 1];
-      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      // The list handles its own arrow keys.
+      if (view === "list") return;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         next = siblings[row + (event.key === "ArrowDown" ? 1 : -1)];
       } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         const step = event.key === "ArrowRight" ? 1 : -1;
@@ -199,7 +320,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
   return (
     <BoardContext value={context}>
       <div
-        data-saving={pending || undefined}
+        data-saving={pending || undoing.pending || undefined}
         className={cn("flex flex-col gap-4", view === "board" && "h-[calc(100dvh-5rem)] md:h-[calc(100dvh-3rem)]")}
       >
         <header className="flex flex-wrap items-center gap-2">
@@ -211,7 +332,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
                 type="button"
                 aria-pressed={view === option}
                 onClick={() => setView(option)}
-                className="rounded-sm px-2 py-0.5 text-xs text-muted-foreground capitalize outline-none focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-accent aria-pressed:font-medium aria-pressed:text-foreground"
+                className="rounded-sm px-2 py-1 text-xs text-muted-foreground capitalize transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-accent aria-pressed:font-medium aria-pressed:text-foreground"
               >
                 {option}
               </button>
@@ -255,37 +376,41 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
             )}
           </div>
           {canEdit && (
-            <Button size="sm" title="New task (C)" onClick={() => setComposingIn(shownColumns[0]?.id ?? null)}>
+            <Button size="sm" title="New task (C)" onClick={() => compose(shownColumns[0]?.id ?? null)}>
               <PlusIcon /> New task
             </Button>
           )}
         </header>
         <ErrorBanner message={error} onDismiss={dismiss} />
-        {taskMissing && params.has("task") && (
-          <ErrorBanner
-            message="That task does not exist, or it has been deleted."
-            onDismiss={() => {
-              const next = new URLSearchParams(params);
-              next.delete("task");
-              setParams(next);
-            }}
-          />
-        )}
+        {children}
         {view === "board" ? (
           <Kanban
             columns={shownColumns}
             cards={visible}
             totals={totals}
             composingIn={composingIn}
-            onCompose={setComposingIn}
+            onCompose={compose}
+            newTitle={newTitle}
+            onNewTitle={setNewTitle}
+            onCreateTask={createTask}
             onMoveTask={moveTask}
             onMoveColumn={moveColumn}
           />
         ) : (
-          <ListView columns={shownColumns} cards={visible} composingIn={composingIn} onCompose={setComposingIn} />
+          <ListView
+            columns={shownColumns}
+            cards={visible}
+            sort={readSort(params)}
+            onSort={(sort) => setParams(writeSort(params, sort))}
+            onEdit={changeCard}
+            composingIn={composingIn}
+            onCompose={compose}
+            newTitle={newTitle}
+            onNewTitle={setNewTitle}
+            onCreateTask={createTask}
+          />
         )}
       </div>
-      {children}
       <Sheet open={showShortcuts} onOpenChange={setShowShortcuts}>
         <SheetContent>
           <SheetHeader>

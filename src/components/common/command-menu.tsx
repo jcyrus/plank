@@ -2,6 +2,7 @@
 
 import { SearchIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useTheme } from "next-themes";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useIsClient } from "@/hooks/use-is-client";
@@ -9,13 +10,14 @@ import { mayLeave } from "@/lib/leave";
 import { cn } from "@/lib/utils";
 import type { FoundTask } from "@/services/search";
 
-interface Command {
+interface CommandText {
   id: string;
-  group: "Tasks" | "Boards" | "Go to";
+  group: "Tasks" | "Boards" | "Go to" | "Appearance";
   label: string;
   hint?: string;
-  href: string;
 }
+/** A command opens a page or changes the theme. */
+type Command = CommandText & ({ href: string } | { theme: "light" | "dark" | "system" });
 type Results = { query: string; tasks: FoundTask[]; failed?: boolean };
 
 interface Props {
@@ -37,6 +39,9 @@ function commandsFor({ slug, boards, isAdmin }: Props, query: string, tasks: Fou
           { id: "import", group: "Go to", label: "Import tasks", href: `${base}/import` },
         ] satisfies Command[])
       : []),
+    { id: "light", group: "Appearance", label: "Light theme", theme: "light" },
+    { id: "dark", group: "Appearance", label: "Dark theme", theme: "dark" },
+    { id: "system", group: "Appearance", label: "Match system theme", theme: "system" },
   ];
   const found = tasks.map(
     ({ id, boardKey, number, title, archived }): Command => ({
@@ -56,6 +61,7 @@ function commandsFor({ slug, boards, isAdmin }: Props, query: string, tasks: Fou
 
 export function CommandMenu({ slug, boards, isAdmin }: Props) {
   const router = useRouter();
+  const { setTheme } = useTheme();
   const id = useId();
   const isClient = useIsClient();
   const list = useRef<HTMLUListElement>(null);
@@ -113,7 +119,13 @@ export function CommandMenu({ slug, boards, isAdmin }: Props) {
     setResults({ query: "", tasks: [] });
   }
   function run(command: Command | undefined) {
-    if (!command || !mayLeave()) return;
+    if (!command) return;
+    if ("theme" in command) {
+      change(false);
+      setTheme(command.theme);
+      return;
+    }
+    if (!mayLeave()) return;
     change(false);
     router.push(command.href);
   }
@@ -129,7 +141,7 @@ export function CommandMenu({ slug, boards, isAdmin }: Props) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex items-center gap-2 rounded-md px-2 py-1.5 text-muted-foreground -outline-offset-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:mt-2"
+        className="flex items-center gap-2 rounded-md px-2 py-1.5 text-muted-foreground -outline-offset-2 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:mt-2"
       >
         <SearchIcon className="size-4 shrink-0" />
         <span className="max-md:sr-only">Search</span>
@@ -182,7 +194,7 @@ export function CommandMenu({ slug, boards, isAdmin }: Props) {
                     aria-selected={i === index}
                     onMouseMove={() => i !== index && setActive(i)}
                     onClick={() => run(command)}
-                    className={cn("flex cursor-default items-center gap-3 rounded-md px-2.5 py-1.5", i === index && "bg-accent")}
+                    className={cn("flex cursor-pointer items-center gap-3 rounded-md px-2.5 py-1.5", i === index && "bg-accent")}
                   >
                     <span className="min-w-0 flex-1 truncate">{command.label}</span>
                     {command.hint && <span className="shrink-0 text-xs text-muted-foreground">{command.hint}</span>}

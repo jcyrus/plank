@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { writeMarkdown } from "@/lib/rich-text";
 import { createTenantDb, type WorkspaceContext } from "@/lib/db/context";
 import { assertRestrictedRole } from "@/lib/db/role-check";
 import { createWorkerDb, type NotificationEmail } from "@/lib/db/worker";
@@ -296,6 +297,21 @@ describe("notifications", () => {
     // A stale save tells no one.
     await run("member", (ctx) => editDescription(ctx, { taskId: task, description: "Ask @Ada", version: 1, mentions: [ids.admin] }));
     expect(await inbox("admin")).toHaveLength(2);
+  });
+
+  it("finds names that the description editor had to escape", async () => {
+    await owner.query("update users set name = 'Ada_B & <Co>' where id = $1", [ids.admin]);
+    try {
+      const description = writeMarkdown({
+        type: "doc",
+        content: [{ type: "paragraph", content: [{ type: "text", text: "Ask @Ada_B & <Co> *now*" }] }],
+      });
+      expect(description).toContain("\\<Co>");
+      await run("member", (ctx) => editDescription(ctx, { taskId: task, description, version: 1, mentions: [ids.admin] }));
+      expect(await inbox("admin")).toHaveLength(1);
+    } finally {
+      await owner.query("update users set name = 'Ada' where id = $1", [ids.admin]);
+    }
   });
 
   it("goes away with its comment, task or membership", async () => {

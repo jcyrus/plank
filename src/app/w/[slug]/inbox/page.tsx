@@ -31,7 +31,7 @@ export default async function InboxPage({ params }: PageProps<"/w/[slug]/inbox">
                 <Link
                   href={`/w/${slug}/b/${item.boardKey}?task=${key}`}
                   prefetch={false}
-                  className="flex gap-3 px-1 py-2.5 -outline-offset-2 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+                  className="flex gap-3 px-2 py-2.5 -outline-offset-2 transition-colors duration-150 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
                 >
                   <span
                     aria-hidden
