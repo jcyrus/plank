@@ -98,7 +98,7 @@ test("assistants are off until an admin allows them", async () => {
   await expect(member.getByRole("heading", { name: "Connect an assistant" })).toHaveCount(0);
 
   await admin.goto(`/w/${slug}/assistants`);
-  await admin.getByRole("link", { name: "workspace settings" }).click();
+  await admin.getByRole("link", { name: "workspace settings" }).last().click();
   await admin.getByRole("switch", { name: /Allow outside assistants/ }).check();
   await expect(admin.locator("[data-saving]")).toHaveCount(0);
   await admin.reload();

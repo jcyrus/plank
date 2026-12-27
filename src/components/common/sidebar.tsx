@@ -32,6 +32,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Meter } from "@/components/common/meter";
 import { useRefreshOnFocus } from "@/hooks/use-refresh-on-focus";
 import type { Accent } from "@/lib/roles";
 import { cn } from "@/lib/utils";
@@ -50,6 +51,8 @@ interface Props {
   user: { name: string; email: string };
   boards: { visibility: string; key: string; name: string }[];
   unread: number;
+  /** The person's AI use this month, where chat is on. */
+  allowance: { ready: boolean; percent: number; instanceFull: boolean } | null;
 }
 
 const trigger =
@@ -71,7 +74,7 @@ function NavLink({ href, active, children }: { href: string; active: boolean; ch
   );
 }
 
-export function Sidebar({ current, workspaces, isAdmin, canCreate, user, boards, unread }: Props) {
+export function Sidebar({ current, workspaces, isAdmin, canCreate, user, boards, unread, allowance }: Props) {
   const pathname = usePathname();
   const { theme, setTheme } = useTheme();
   const { setCollapsed } = useWorkspaceSidebar();
@@ -180,6 +183,21 @@ export function Sidebar({ current, workspaces, isAdmin, canCreate, user, boards,
         </nav>
       </div>
 
+      {allowance?.ready && (
+        <Link
+          href={`${base}/assistants`}
+          title="Your AI use this month"
+          className="mt-2 grid gap-1.5 rounded-[9px] px-2 py-1.5 text-[12px] -outline-offset-2 transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring max-md:hidden"
+        >
+          <span className="flex justify-between gap-2">
+            <span className="font-medium">AI</span>
+            <span className="text-muted-foreground tabular-nums">
+              {allowance.percent >= 100 || allowance.instanceFull ? "Limit reached" : `${allowance.percent}% used`}
+            </span>
+          </span>
+          <Meter percent={allowance.percent} />
+        </Link>
+      )}
       <div className="ml-auto flex items-center gap-1 md:mt-2 md:ml-0 md:border-t md:border-border/70 md:pt-2.5">
         <DropdownMenu>
           <DropdownMenuTrigger className={cn(trigger, "md:flex-1")} aria-label="Your account">
@@ -197,6 +215,7 @@ export function Sidebar({ current, workspaces, isAdmin, canCreate, user, boards,
               <DropdownMenuItem render={<Link href={`/welcome?next=${encodeURIComponent(pathname)}`} />}>
                 Change your name
               </DropdownMenuItem>
+              {canCreate && <DropdownMenuItem render={<Link href="/operator/ai" />}>AI usage and limits</DropdownMenuItem>}
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>

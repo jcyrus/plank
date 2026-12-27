@@ -6,6 +6,7 @@ import { useTheme } from "next-themes";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useIsClient } from "@/hooks/use-is-client";
+import { chatOffered, openChat } from "@/lib/chat-opener";
 import { mayLeave } from "@/lib/leave";
 import { cn } from "@/lib/utils";
 import type { FoundTask } from "@/services/search";
@@ -16,8 +17,8 @@ interface CommandText {
   label: string;
   hint?: string;
 }
-/** A command opens a page or changes the theme. */
-type Command = CommandText & ({ href: string } | { theme: "light" | "dark" | "system" });
+/** A command opens a page or the board's chat, or changes the theme. */
+type Command = CommandText & ({ href: string } | { theme: "light" | "dark" | "system" } | { chat: true });
 type Results = { query: string; tasks: FoundTask[]; failed?: boolean };
 
 interface Props {
@@ -37,6 +38,7 @@ function commandsFor({ slug, boards, isAdmin }: Props, query: string, tasks: Fou
   const base = `/w/${slug}`;
   const places: Command[] = [
     ...boards.map(({ key, name }): Command => ({ id: key, group: "Boards", label: name, hint: key, href: `${base}/b/${key}` })),
+    ...(chatOffered() ? [{ id: "chat", group: "Go to", label: "Create with AI", hint: "A", chat: true } satisfies Command] : []),
     { id: "inbox", group: "Go to", label: "Inbox", href: `${base}/inbox` },
     { id: "members", group: "Go to", label: "Members", href: `${base}/members` },
     { id: "assistants", group: "Go to", label: "Assistants", href: `${base}/assistants` },
@@ -133,7 +135,13 @@ export function CommandMenu({ slug, boards, isAdmin }: Props) {
       setTheme(command.theme);
       return;
     }
-    if (!mayLeave()) return;
+    if ("chat" in command) {
+      change(false);
+      // After this dialog has handed focus back.
+      requestAnimationFrame(openChat);
+      return;
+    }
+    if (!mayLeave(command.href)) return;
     change(false);
     router.push(command.href);
   }

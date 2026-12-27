@@ -1,0 +1,78 @@
+"use client";
+
+import { type ReactNode, useOptimistic } from "react";
+import { ErrorBanner } from "@/components/board/task-bits";
+import { Switch } from "@/components/common/switch";
+import { useMutation } from "@/hooks/use-mutation";
+import type { ActionState } from "@/lib/action";
+import { allowAssistantsAction } from "../assistants/actions";
+import { allowChatAction } from "../chat/actions";
+
+interface Props {
+  slug: string;
+  assistants: boolean;
+  chat: boolean;
+  /** Who answers the chat, or null if this Plank has no AI service. */
+  service: string | null;
+}
+
+export function AiSettings({ slug, assistants, chat, service }: Props) {
+  return (
+    <section id="ai" className="scroll-mt-4 divide-y divide-border/70 rounded-2xl border border-border/80 bg-card shadow-(--card-shadow)">
+      <h2 className="px-5 py-4">AI</h2>
+      <Choice
+        name="Allow outside assistants"
+        on={assistants}
+        send={(on) => allowAssistantsAction(slug, { on })}
+        leaves="names of boards, columns, labels and people, and the tasks and comments an assistant reads. It goes to the company behind that assistant. Email addresses and attached files are not sent, unless someone typed an address into a task. Turning this off disconnects everyone from this workspace at once."
+      >
+        People can connect their own Claude, ChatGPT or Gemini. It can read the boards they can open and create tasks as them. It cannot
+        change, move or delete anything.
+      </Choice>
+      {service ? (
+        <Choice
+          name="Allow chat in Plank"
+          on={chat}
+          send={(on) => allowChatAction(slug, { on })}
+          leaves={`what people type into the chat, the names of the board and its columns, labels and people, and the titles of similar tasks. It goes to ${service}, chosen and paid for by whoever runs this Plank. Plank does not save chats.`}
+        >
+          People who can edit a board can describe work and get draft tasks. Nothing is added until they review it.
+        </Choice>
+      ) : (
+        <div className="grid gap-1 p-5">
+          <p className="font-medium">Chat in Plank</p>
+          <p className="text-[13px] text-muted-foreground">Not available. Whoever runs this Plank has not set up an AI service.</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+interface ChoiceProps {
+  name: string;
+  on: boolean;
+  send: (on: boolean) => Promise<ActionState>;
+  /** What is sent outside Plank, and to whom. */
+  leaves: string;
+  children: ReactNode;
+}
+
+function Choice({ name, on, send, leaves, children }: ChoiceProps) {
+  const { mutate, pending, error, dismiss } = useMutation();
+  const [shown, show] = useOptimistic(on);
+  return (
+    <div className="grid gap-3 p-5" data-saving={pending || undefined}>
+      <label className="flex items-start justify-between gap-5">
+        <span className="grid min-w-0 gap-1">
+          <span className="font-medium">{name}</span>
+          <span className="text-[13px] text-muted-foreground">{children}</span>
+        </span>
+        <Switch checked={shown} onChange={(next) => mutate(() => send(next), { optimistic: () => show(next) })} />
+      </label>
+      <p className="text-[13px] text-muted-foreground">
+        <strong className="font-medium text-foreground">What leaves Plank:</strong> {leaves}
+      </p>
+      <ErrorBanner message={error} onDismiss={dismiss} />
+    </div>
+  );
+}

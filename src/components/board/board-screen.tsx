@@ -5,12 +5,14 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { createTaskAction, deleteFilterAction, editTasksAction, moveColumnAction, saveFilterAction } from "@/app/w/[slug]/b/actions";
+import { ChatCard, type ChatOffer } from "@/components/chat/chat-card";
 import { SidebarRevealButton } from "@/components/common/workspace-shell";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsClient } from "@/hooks/use-is-client";
 import { useMutation } from "@/hooks/use-mutation";
 import { useUndo } from "@/hooks/use-undo";
+import { offerChat } from "@/lib/chat-opener";
 import { changeSaved, type Filters, findSaved, matches, readFilters, type SavedFilter, writeFilters } from "@/lib/filters";
 import { copyTaskLink } from "@/lib/copy-link";
 import { moveItem } from "@/lib/move-item";
@@ -49,6 +51,8 @@ interface Props {
   userId: string;
   canEdit: boolean;
   isAdmin: boolean;
+  /** Null while the chat is off here, or the person cannot add tasks. */
+  chat: ChatOffer | null;
   /** The open task's panel, which belongs to the page. */
   children: ReactNode;
 }
@@ -59,6 +63,7 @@ type BulkEdit = { cards: ShownCard[]; edits: TaskEdit[] };
 const SHORTCUTS = [
   ["Ctrl K or ⌘K", "Search tasks and boards"],
   ["C", "New task"],
+  ["A", "Create tasks with AI, where it is turned on"],
   ["Arrow keys", "Go between tasks"],
   ["Enter", "Open the task, or edit the chosen cell in the list"],
   ["F", "Open the task in full view, or shrink it back"],
@@ -77,7 +82,7 @@ let added = 0;
 
 const taskButton = (id: string) => document.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"]`);
 
-export function BoardScreen({ slug, board, columns, cards, labels, people, savedFilters, userId, canEdit, isAdmin, children }: Props) {
+export function BoardScreen({ slug, board, columns, cards, labels, people, savedFilters, userId, canEdit, isAdmin, chat, children }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -88,6 +93,9 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
   // Reverts by itself once the address, and with it the panel's content, has arrived.
   const [heading, setHeading] = useOptimistic<BoardContextValue["heading"]>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const hasChat = chat !== null;
+  useEffect(() => (hasChat ? offerChat(() => setChatOpen(true)) : undefined), [hasChat]);
   const { mutate, pending, error, dismiss } = useMutation();
 
   const [shownCards, changeCardsNow] = useOptimistic<ShownCard[], ShownCard | Edit | BulkEdit>(cards, (current, next) => {
@@ -360,6 +368,11 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
         compose(shownColumns[0].id);
         return;
       }
+      if (event.key.toLowerCase() === "a" && hasChat && target.getAttribute("aria-pressed") !== "true") {
+        event.preventDefault();
+        setChatOpen(true);
+        return;
+      }
       const card = visible.find(({ id }) => id === target.dataset.task);
       // While a task is picked up, its keys belong to the drag.
       if (!card || target.getAttribute("aria-pressed") === "true") return;
@@ -538,6 +551,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
             onCreateTask={createTask}
           />
         )}
+        {chat && <ChatCard offer={chat} open={chatOpen} onOpenChange={setChatOpen} />}
       </div>
       <Sheet open={showShortcuts} onOpenChange={setShowShortcuts}>
         <SheetContent>
