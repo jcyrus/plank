@@ -32,7 +32,7 @@ export function SettingsTabs({ title, back, sections }: {
         window.scrollTo(0, 0);
       }}
     >
-      <header className="glass-chrome sticky top-0 z-20 -mt-4 mb-5 grid gap-3 border-b py-4 md:-mt-5 md:pt-5">
+      <header className="sticky top-0 z-20 -mt-4 mb-5 grid gap-3 bg-background py-4 md:-mt-5 md:pt-5">
         {back}
         <div className="flex items-center gap-2">
           <SidebarRevealButton />
