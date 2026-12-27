@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDownIcon } from "lucide-react";
-import { type ReactNode, useEffect, useOptimistic, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useOptimistic, useRef, useState } from "react";
 import {
   addCommentAction,
   archiveTaskAction,
@@ -47,7 +47,12 @@ import type { Comment, TaskDetail } from "@/services/tasks";
 import { Attachments } from "./attachments";
 import { useBoard } from "./board-context";
 import { MentionTextarea } from "./mention-textarea";
+import { type DescriptionHandle, PlainDescription } from "./plain-description";
 import { DueDate, ErrorBanner, LabelChip, LocalTime, PRIORITY_NAMES } from "./task-bits";
+
+const loadEditor = () => import("./description-editor");
+/** Downloaded on first use, as it is large. Should that fail, people can still write Markdown. */
+const DescriptionEditor = lazy(() => loadEditor().catch(() => ({ default: PlainDescription })));
 
 const PENDING = "pending";
 
@@ -506,9 +511,9 @@ function Description({
   people: Person[];
   onDraft: (dirty: boolean) => void;
 }) {
-  // The version editing began from. A background refresh must not move it, or a stale save would pass.
-  const [editing, setEditing] = useState<{ version: number } | null>(null);
-  const [draft, setDraft] = useState("");
+  // The version and text editing began from. A background refresh must not move them, or a stale save would pass.
+  const [editing, setEditing] = useState<{ version: number; text: string } | null>(null);
+  const editor = useRef<DescriptionHandle>(null);
   const [conflict, setConflict] = useState(false);
   const mentions = useRef(new Set<string>());
   const { mutate, pending, error } = useMutation();
@@ -518,8 +523,12 @@ function Description({
     setConflict(false);
     onDraft(false);
   }
-  function save(version: number) {
-    mutate(() => editDescriptionAction(slug, { taskId: task.id, description: draft, version, mentions: [...mentions.current] }), {
+  function save() {
+    if (!editing || !editor.current || pending) return;
+    const description = editor.current.read();
+    // After a conflict, saving again means replacing the text now shown above.
+    const version = conflict ? task.descriptionVersion : editing.version;
+    mutate(() => editDescriptionAction(slug, { taskId: task.id, description, version, mentions: [...mentions.current] }), {
       onSuccess: (state) => (state.conflict ? setConflict(true) : stop()),
     });
   }
@@ -534,10 +543,11 @@ function Description({
               variant="ghost"
               size="sm"
               aria-label="Edit description"
+              // A head start, so the editor is usually there by the time of the click.
+              onPointerEnter={() => void loadEditor().catch(() => undefined)}
               onClick={() => {
                 mentions.current.clear();
-                setDraft(task.description);
-                setEditing({ version: task.descriptionVersion });
+                setEditing({ version: task.descriptionVersion, text: task.description });
               }}
             >
               {task.description ? "Edit" : "Add"}
@@ -562,35 +572,35 @@ function Description({
           <p>Copy anything you need into your text below, then save it over theirs, or cancel to keep theirs.</p>
         </div>
       )}
-      <MentionTextarea
-        autoFocus
-        aria-label="Description"
-        rows={10}
-        people={people}
-        onMention={(id) => mentions.current.add(id)}
-        value={draft}
-        onValueChange={(value) => {
-          setDraft(value);
-          onDraft(value !== task.description);
-        }}
-      />
+      <Suspense
+        fallback={
+          <Loading label="Loading editor" className="grid min-h-48 content-start gap-3 rounded-lg border border-input p-3">
+            <Skeleton className="h-3.5 w-11/12" />
+            <Skeleton className="h-3.5 w-2/3" />
+          </Loading>
+        }
+      >
+        <DescriptionEditor
+          initial={editing.text}
+          people={people}
+          onMention={(id) => mentions.current.add(id)}
+          onDirty={onDraft}
+          onSave={save}
+          handle={editor}
+        />
+      </Suspense>
       {error && (
         <p role="alert" className="text-destructive">
           {error}
         </p>
       )}
       <div className="flex items-center gap-2">
-        <Button
-          size="sm"
-          disabled={pending}
-          onClick={() => save(conflict ? task.descriptionVersion : editing.version)}
-        >
+        <Button size="sm" disabled={pending} onClick={save}>
           {conflict ? "Replace theirs with mine" : "Save description"}
         </Button>
         <Button variant="ghost" size="sm" onClick={stop}>
           Cancel
         </Button>
-        <span className="ml-auto text-xs text-muted-foreground">Markdown supported</span>
       </div>
     </section>
   );

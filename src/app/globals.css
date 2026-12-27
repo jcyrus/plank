@@ -192,4 +192,27 @@
   .markdown :is(th, td) {
     @apply border px-2 py-1 text-left;
   }
+  /* The description editor. It is also .markdown, so text looks the same while it is edited. */
+  .rich-text {
+    @apply min-h-40 content-start px-3 py-2.5 outline-none;
+  }
+  .rich-text .is-editor-empty:first-child::before {
+    content: attr(data-placeholder);
+    @apply pointer-events-none float-left h-0 text-muted-foreground;
+  }
+  .rich-text ul[data-type="taskList"] {
+    @apply list-none pl-0;
+  }
+  .rich-text ul[data-type="taskList"] li {
+    @apply flex gap-1.5;
+  }
+  .rich-text ul[data-type="taskList"] li > div {
+    @apply min-w-0 flex-1;
+  }
+  .rich-text .selectedCell {
+    @apply bg-accent;
+  }
+  .rich-text .ProseMirror-selectednode {
+    @apply outline-2 outline-ring;
+  }
 }

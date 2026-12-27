@@ -19,6 +19,15 @@ function queryAt(text: string, caret: number): { start: number; query: string } 
   return match ? { start: caret - match[1]!.length - 1, query: match[1]!.toLowerCase() } : null;
 }
 
+/** People whose first or any other name starts with the lower-case query. */
+export const matchPeople = (people: Person[], query: string): Person[] =>
+  people
+    .filter(({ name }) => {
+      const lower = name.toLowerCase();
+      return lower.startsWith(query) || lower.split(/\s+/).some((word) => word.startsWith(query));
+    })
+    .slice(0, 6);
+
 export function MentionTextarea({ value, onValueChange, people, onMention, onKeyDown, ...props }: Props) {
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -26,10 +35,7 @@ export function MentionTextarea({ value, onValueChange, people, onMention, onKey
   const [active, setActive] = useState(0);
   const typed = caret === null ? null : queryAt(value, caret);
   const matches = typed
-    ? people.filter(({ name }) => {
-        const lower = name.toLowerCase();
-        return lower.startsWith(typed.query) || lower.split(/\s+/).some((word) => word.startsWith(typed.query));
-      }).slice(0, 6)
+    ? matchPeople(people, typed.query)
     : [];
   const index = Math.min(active, matches.length - 1);
 

@@ -33,6 +33,8 @@ async function pickUp(page: Page, title: string): Promise<void> {
   await expect(page.getByText(new RegExp(`^${title} is over`))).toBeAttached();
   await page.waitForTimeout(150);
 }
+/** The description being edited, as rich text or as Markdown. */
+const editor = (page: Page) => page.getByRole("dialog").getByRole("textbox", { name: "Description", exact: true });
 const saved = (page: Page) => expect(page.locator("[data-saving]")).toHaveCount(0);
 /** Waits for the change to reach the server, then proves it by reloading. */
 async function reload(page: Page): Promise<void> {
@@ -219,7 +221,8 @@ test("task details save, and hostile Markdown is harmless", async () => {
     throw new Error(`Unexpected dialog: ${dialog.message()}`);
   });
   await panel.getByRole("button", { name: "Edit description" }).click();
-  await panel.getByLabel("Description", { exact: true }).last().fill(
+  await panel.getByRole("button", { name: "Edit as Markdown" }).click();
+  await editor(member).fill(
     [
       "**Bold** and [safe](https://example.com)",
       "[click](javascript:alert(1)) [data](data:text/html,x)",
@@ -263,7 +266,6 @@ test("a conflicting description edit keeps both versions", async () => {
     await page.goto(`${board}?task=WEB-2`);
     await page.getByRole("button", { name: "Edit description" }).click();
   }
-  const editor = (page: Page) => page.getByRole("dialog").locator("textarea[aria-label=Description]");
   await editor(admin).fill("From the admin");
   await admin.getByRole("button", { name: "Save description" }).click();
   await expect(admin.getByRole("dialog").getByText("From the admin")).toBeVisible();
@@ -272,15 +274,122 @@ test("a conflicting description edit keeps both versions", async () => {
   await member.getByRole("button", { name: "Save description" }).click();
   await expect(member.getByText("Someone else changed this description")).toBeVisible();
   await expect(member.getByRole("dialog").getByText("From the admin")).toBeVisible();
-  await expect(editor(member)).toHaveValue("From the member");
+  await expect(editor(member)).toHaveText("From the member");
   await shot(member, "conflict");
 
   // Closing asks before discarding.
   member.once("dialog", (dialog) => void dialog.dismiss());
   await member.keyboard.press("Escape");
-  await expect(editor(member)).toHaveValue("From the member");
+  await expect(editor(member)).toHaveText("From the member");
   await member.getByRole("button", { name: "Replace theirs with mine" }).click();
   await expect(member.getByRole("dialog").locator("p", { hasText: "From the member" })).toBeVisible();
+});
+
+test("a description is written as it will look", async () => {
+  await member.goto(`${board}?task=WEB-3`);
+  const panel = member.getByRole("dialog");
+  const edit = panel.getByRole("button", { name: "Edit description" });
+  const save = panel.getByRole("button", { name: "Save description" });
+  await edit.click();
+  await expect(editor(member)).toBeFocused();
+  await member.keyboard.type("/head");
+  await expect(panel.getByRole("option", { name: "Subheading" })).toBeVisible();
+  await member.keyboard.press("Enter");
+  await member.keyboard.type("Plan");
+  await member.keyboard.press("Enter");
+  await member.keyboard.type("**Soon**");
+  await member.keyboard.type(" <b>1</b> * 2 * 3 @oli");
+  await expect(panel.getByRole("option", { name: "Olive Operator" })).toBeVisible();
+  // Escape closes the menu only.
+  await member.keyboard.press("Escape");
+  await expect(panel.getByRole("listbox", { name: "People to mention" })).toHaveCount(0);
+  await expect(editor(member)).toBeVisible();
+  for (let i = 0; i < 4; i += 1) await member.keyboard.press("Backspace");
+  await member.keyboard.type("@oli");
+  await panel.getByRole("option", { name: "Olive Operator" }).click();
+  await member.keyboard.press("Enter");
+  await member.keyboard.type("[ ] Buy");
+  await member.keyboard.press("Enter");
+  await panel.getByRole("button", { name: "Italic" }).click();
+  await expect(panel.getByRole("button", { name: "Italic" })).toHaveAttribute("aria-pressed", "true");
+  await member.keyboard.type("Ship");
+  await member.keyboard.press("Enter");
+  await member.keyboard.press("Enter");
+  await panel.getByRole("button", { name: "Link" }).click();
+  await panel.getByLabel("Link address").fill("javascript:alert(1)");
+  await panel.getByLabel("Link address").press("Enter");
+  await expect(panel.getByText("That address cannot be linked.")).toBeVisible();
+  await panel.getByLabel("Link address").fill("example.com/a_b");
+  await panel.getByLabel("Link address").press("Enter");
+  await shot(member, "editor");
+  await panel.getByRole("button", { name: "Edit as Markdown" }).click();
+  await expect(editor(member)).toHaveValue(/^## Plan\n\n\*\*Soon\*\* .* \\\* 2 \\\* 3 /);
+  await panel.getByRole("button", { name: "Edit as rich text" }).click();
+  await editor(member).press("ControlOrMeta+Enter");
+
+  await expect(save).toHaveCount(0);
+  await expect(panel.getByRole("heading", { name: "Plan" })).toBeVisible();
+  await expect(panel.locator("strong", { hasText: "Soon" })).toBeVisible();
+  await expect(panel.getByText("<b>1</b> * 2 * 3 @Olive Operator")).toBeVisible();
+  await expect(panel.locator("em", { hasText: "Ship" })).toBeVisible();
+  await expect(panel.getByRole("checkbox")).toHaveCount(2);
+  await expect(panel.getByRole("link", { name: "example.com/a_b" })).toHaveAttribute("href", "https://example.com/a_b");
+  await admin.goto(`/w/${slug}/inbox`);
+  // Opening the task marks only this one as read.
+  await admin.getByRole("link", { name: /mentioned you in WEB-3/ }).click();
+  await expect(admin.getByRole("dialog").getByRole("heading", { name: "Plan" })).toBeVisible();
+
+  // Pasted Markdown becomes formatting.
+  await edit.click();
+  await editor(member).press("ControlOrMeta+a");
+  await editor(member).evaluate((element) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", "## Pasted\n\n- one\n- **two**\n\n| a |\n| - |\n| b |");
+    element.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await panel.getByRole("button", { name: "Edit as Markdown" }).click();
+  await expect(editor(member)).toHaveValue("## Pasted\n\n- one\n- **two**\n\n| a |\n| - |\n| b |");
+  await save.click();
+  await expect(save).toHaveCount(0);
+
+  // Opening the editor and clicking in it is not an edit, so closing does not ask.
+  const stop = (dialog: { message(): string }) => {
+    throw new Error(`Unexpected dialog: ${dialog.message()}`);
+  };
+  member.on("dialog", stop);
+  await edit.click();
+  await editor(member).click();
+  await member.keyboard.press("ArrowUp");
+  await member.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  member.off("dialog", stop);
+});
+
+test("a description the editor cannot hold is edited as Markdown, unchanged", async () => {
+  await member.goto(`${board}?task=WEB-3`);
+  const panel = member.getByRole("dialog");
+  await panel.getByRole("button", { name: "Edit description" }).click();
+  await panel.getByRole("button", { name: "Edit as Markdown" }).click();
+  const source = "Logo: ![logo](https://example.com/p.png)";
+  await editor(member).fill(source);
+  await panel.getByRole("button", { name: "Edit as rich text" }).click();
+  await expect(panel.getByText("only Markdown can hold")).toBeVisible();
+  await expect(editor(member)).toHaveValue(source);
+  await panel.getByRole("button", { name: "Save description" }).click();
+  await expect(panel.getByRole("link", { name: "logo" })).toBeVisible();
+  await panel.getByRole("button", { name: "Edit description" }).click();
+  await expect(editor(member)).toHaveValue(source);
+
+  // If the editor cannot be downloaded, Markdown still works.
+  await member.reload();
+  await member.waitForLoadState("networkidle");
+  await member.route("**/*.js", (route) => route.abort());
+  await panel.getByRole("button", { name: "Edit description" }).click();
+  await expect(editor(member)).toHaveValue(source);
+  await editor(member).fill("");
+  await panel.getByRole("button", { name: "Save description" }).click();
+  await expect(panel.getByText("No description.")).toBeVisible();
+  await member.unrouteAll();
 });
 
 test("a link to a missing task says so and leaves the board working", async () => {
