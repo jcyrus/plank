@@ -3,7 +3,7 @@
 Private Kanban boards for client work. One instance, one isolated workspace per client, no per-seat fees.
 
 Plank is in development. Workspaces, members, roles, boards, tasks, comments, file attachments,
-search, notifications, and Plane and Jira imports work today. [PLAN.md](PLAN.md) has the full scope.
+search, notifications, Plane and Jira imports, and connections from Claude, ChatGPT and Gemini work today. [PLAN.md](PLAN.md) has the full scope.
 
 ## Run it locally
 
@@ -45,6 +45,37 @@ their board roles too. Rejoining does not restore those grants.
 **Operators**, added with `pnpm plank:bootstrap`, can also create workspaces. They cannot see workspaces they
 do not belong to.
 
+## Connect Claude, ChatGPT or Gemini
+
+People can ask their own AI assistant to read their boards and create tasks. It uses their plan with that company, so
+it costs the operator nothing.
+
+1. A workspace admin turns on **Workspace settings → AI → Allow outside assistants**. It is off by default.
+2. Each person opens **Assistants** in the sidebar, adds the address shown there to their assistant, signs in, and
+   chooses which workspaces it can use.
+
+An assistant sees only what that person can open, and can create tasks only where they can edit. It cannot change, move
+or delete anything. Disconnecting takes effect at once, and so does an admin turning assistants off. What an assistant reads
+goes to the company behind it: names of boards, columns, labels and people, and tasks and comments, but no email
+addresses or files, apart from any address someone typed into a task. Each connection can make 60 requests a minute in
+a workspace and create 20 tasks.
+
+Assistants connect only over HTTPS, or to the same computer. Plank must be reachable from the internet for the web
+versions of Claude, ChatGPT and Gemini.
+
+In a terminal, the Assistants page gives one command for Claude Code or Gemini CLI. To also teach the assistant to
+write good tasks, install the plugin or extension instead. Both ask for the address on the Assistants page:
+
+```sh
+# Claude Code
+claude plugin marketplace add jcyrus/plank
+claude plugin install plank@plank
+
+# Gemini CLI
+git clone https://github.com/jcyrus/plank
+gemini extensions install ./plank/integrations/gemini-cli
+```
+
 ## Deploy
 
 You need PostgreSQL 17 or 18 and a way to send email: a [Resend](https://resend.com) API key or any SMTP server. [.env.example](.env.example) documents every variable.
@@ -74,7 +105,8 @@ Browsers upload straight to the bucket, so it needs a CORS rule. On R2, with you
 
 ### Daily maintenance
 
-`POST /api/maintenance` clears abandoned uploads and retries unsent email and file deletions. Set `CRON_SECRET`
+`POST /api/maintenance` clears abandoned uploads and unused assistant registrations, and retries unsent email and file
+deletions. Set `CRON_SECRET`
 to turn it on. Vercel then calls it daily, as [vercel.json](vercel.json) describes. Elsewhere, call it from cron:
 
 ```sh

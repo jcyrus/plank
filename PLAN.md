@@ -51,7 +51,7 @@ activity history, live multi-user sync, public boards and billing. Boards refres
 | `plank_owner` | Migrations only | Owns tables; never in the web app's environment |
 | `plank_app` | All product requests | Non-owner, `NOBYPASSRLS`, limited by RLS |
 | `plank_auth` | Auth library only | Auth tables only |
-| `plank_worker` | Notification email, file deletion, maintenance endpoint | No tables; five functions that claim and finish queued work |
+| `plank_worker` | Notification email, file deletion, maintenance endpoint | No tables; six functions that claim and finish queued work |
 
 ### Request context
 
@@ -62,6 +62,9 @@ set, policies match nothing. Lint rules block importing the raw database client 
 
 `userId` always comes from the verified session. `workspaceId` is resolved from the URL slug and is
 never trusted alone: policies look up the user's membership.
+
+Outside assistants use `withAssistant` instead. `userId` then comes from a signed access token, and the same
+transaction also requires a live row in `assistant_grants` and the workspace's switch.
 
 ### Policy rules
 
@@ -95,6 +98,8 @@ never trusted alone: policies look up the user's membership.
 | 1, tenant | `workspaces` (its `id` is the tenant key), `memberships`, `invitations` |
 | 2, tenant | `boards`, `columns`, `tasks`, `labels`, `task_labels`, `task_assignees`, `comments` |
 | 3, tenant | `attachments`, `storage_deletions`, `notifications`, `imports` |
+| 4, global | `jwks` and seven `oauth_` tables, for the sign-in library only |
+| 4, tenant | `assistant_grants` |
 
 - `users` has RLS too: `plank_app` sees only the current user and people in the active workspace.
 - `tasks` holds title, Markdown description, column, `position`, priority
@@ -234,6 +239,26 @@ Vercel schedules it for our instance; self-hosters call it from cron.
 - Expired URLs, wrong sizes and abandoned uploads are handled.
 - Search and notifications never cross workspaces or recipients.
 - Both importers: fixtures, malformed files, repeat imports, interrupted imports and undo.
+
+### Slice 4: outside assistants
+
+People connect their own Claude, ChatGPT or Gemini to `/api/mcp`, by signing in through OAuth 2.1.
+
+- **Read and create only.** Six tools reuse the existing services, so board roles and restricted boards apply unchanged.
+- **Off by default.** A workspace admin allows assistants, then each person chooses workspaces when connecting.
+- **Signed access tokens last 15 minutes and cannot be taken back,** so every request checks `assistant_grants`.
+  Disconnecting, leaving the workspace, or an admin turning assistants off ends access at once.
+- **Assistants introduce themselves,** by a published document or dynamic registration. That gives no access. Names are
+  self-declared, so the approval page also shows where the person will be sent back to. Registrations nobody approves
+  within a day are deleted.
+- **Email addresses are never returned.** Text in tasks is marked as information, not instructions.
+- **Limits:** 60 requests a minute per connection and workspace, of which 20 may create.
+
+**Tests**
+- An assistant cannot reach a workspace that was not chosen, was switched off, or that the person left.
+- A token that has not expired stops working after disconnecting.
+- Viewers and people without access to a restricted board cannot create tasks.
+- A wrong label, column or person creates nothing.
 
 ## 6. Completion gate for every slice
 
