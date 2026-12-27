@@ -4,19 +4,27 @@ import { ArchiveIcon, KeyboardIcon, PlusIcon, SettingsIcon } from "lucide-react"
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
-import { createTaskAction, moveColumnAction, moveTaskAction } from "@/app/w/[slug]/b/actions";
+import {
+  assignAction,
+  createTaskAction,
+  editTaskAction,
+  moveColumnAction,
+  moveTaskAction,
+  setLabelsAction,
+} from "@/app/w/[slug]/b/actions";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsClient } from "@/hooks/use-is-client";
 import { useMutation } from "@/hooks/use-mutation";
 import { matches, readFilters, writeFilters } from "@/lib/filters";
 import { moveItem } from "@/lib/move-item";
+import { readSort, writeSort } from "@/lib/sort";
 import { cn } from "@/lib/utils";
 import type { BoardColumn, BoardSummary, Label, Person, TaskCard } from "@/services/boards";
 import { BoardContext, type BoardContextValue, type ShownCard } from "./board-context";
 import { FilterBar } from "./filter-bar";
 import { type Drop, Kanban } from "./kanban";
-import { ListView } from "./list-view";
+import { type CardChange, ListView } from "./list-view";
 import { ErrorBanner } from "./task-bits";
 
 interface Props {
@@ -34,12 +42,14 @@ interface Props {
 }
 
 type Move = { columnId: string; drop: Drop };
+type Edit = { id: string; values: Partial<TaskCard> };
 
 const SHORTCUTS = [
   ["Ctrl K or ⌘K", "Search tasks and boards"],
   ["C", "New task"],
   ["Arrow keys", "Go between tasks"],
-  ["Enter", "Open the task"],
+  ["Enter", "Open the task, or edit the chosen cell in the list"],
+  ["F2", "Rename the task, in the list"],
   ["[ and ]", "Move the task to the previous or next column"],
   ["Space", "Pick up the task, then use arrow keys and Space to drop it"],
   ["Esc", "Close the task"],
@@ -63,7 +73,8 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
   const [showShortcuts, setShowShortcuts] = useState(false);
   const { mutate, pending, error, dismiss } = useMutation();
 
-  const [shownCards, changeCardsNow] = useOptimistic<ShownCard[], ShownCard | Move>(cards, (current, change) => {
+  const [shownCards, changeCardsNow] = useOptimistic<ShownCard[], ShownCard | Move | Edit>(cards, (current, change) => {
+    if ("values" in change) return current.map((card) => (card.id === change.id ? { ...card, ...change.values } : card));
     if (!("drop" in change)) return [...current, change];
     const moved = current.find(({ id }) => id === change.drop.id);
     return moved ? moveItem(current, { ...moved, columnId: change.columnId }, change.drop) : current;
@@ -102,6 +113,29 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
     const { id: taskId, aboveId, belowId } = drop;
     mutate(() => moveTaskAction(slug, { taskId, columnId, aboveId, belowId }), {
       optimistic: () => changeCardsNow({ columnId, drop }),
+    });
+  }
+  /** Saves one change made in the list. */
+  function editCard(card: TaskCard, change: CardChange) {
+    const { id: taskId } = card;
+    if ("columnId" in change) return moveTask(change.columnId, { id: taskId, aboveId: null, belowId: null });
+    let values: Edit["values"];
+    let action;
+    if ("userId" in change) {
+      const { userId, assigned } = change;
+      const others = card.assigneeIds.filter((id) => id !== userId);
+      values = { assigneeIds: assigned ? [...others, userId] : others };
+      action = () => assignAction(slug, { taskId, userId, assigned });
+    } else if ("labelIds" in change) {
+      values = change;
+      action = () => setLabelsAction(slug, { taskId, ...change });
+    } else {
+      values = change;
+      action = () => editTaskAction(slug, { taskId, ...change });
+    }
+    mutate(action, {
+      optimistic: () => changeCardsNow({ id: taskId, values }),
+      explain: (message) => `${board.key}-${card.number} was not changed. ${message}`,
     });
   }
   /** Shows the task at once. If it cannot be saved, its title comes back to be tried again. */
@@ -234,11 +268,9 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
         return;
       }
       let next: TaskCard | undefined;
-      if (view === "list") {
-        const all = shownColumns.flatMap((_, index) => inColumn(index));
-        if (event.key === "ArrowDown") next = all[all.indexOf(card) + 1];
-        if (event.key === "ArrowUp") next = all[all.indexOf(card) - 1];
-      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      // The list handles its own arrow keys.
+      if (view === "list") return;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         next = siblings[row + (event.key === "ArrowDown" ? 1 : -1)];
       } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         const step = event.key === "ArrowRight" ? 1 : -1;
@@ -339,6 +371,9 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
           <ListView
             columns={shownColumns}
             cards={visible}
+            sort={readSort(params)}
+            onSort={(sort) => setParams(writeSort(params, sort))}
+            onEdit={editCard}
             composingIn={composingIn}
             onCompose={compose}
             newTitle={newTitle}

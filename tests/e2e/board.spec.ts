@@ -434,6 +434,102 @@ test("filters and the list view share one address", async () => {
   await expect(member).toHaveURL(/view=list$/);
 });
 
+test("the list sorts, keeps its header in view, and edits cells in place", async () => {
+  await member.goto(`${board}?view=list`);
+  const row = (title: string) => member.getByRole("row").filter({ has: card(member, title) });
+  const titles = () => member.locator("[data-task]").evaluateAll((all) => all.map((one) => one.lastElementChild!.textContent));
+  const header = (name: string) => member.getByRole("columnheader", { name: new RegExp(name) });
+  const cell = (title: string, name: string) => row(title).getByRole("button", { name: new RegExp(`^${name} of`) });
+
+  // Priority is chosen from a menu, by keyboard, and focus comes back to the cell.
+  await cell("Write copy", "Priority").focus();
+  await member.keyboard.press("Enter");
+  await expect(member.getByRole("menuitemradio", { name: "Urgent" })).toBeVisible();
+  await member.getByRole("menuitemradio", { name: "Urgent" }).focus();
+  await member.keyboard.press("Enter");
+  await expect(cell("Write copy", "Priority")).toHaveAccessibleName(/Urgent$/);
+  await expect(cell("Write copy", "Priority")).toBeFocused();
+  await expect(member.getByRole("dialog")).toHaveCount(0);
+
+  // The due date can be typed. Escape leaves it alone, and so does a half-typed date.
+  await member.keyboard.press("ArrowLeft");
+  await expect(cell("Write copy", "Due date")).toBeFocused();
+  await member.keyboard.press("Enter");
+  await member.locator("table input[type=date]").fill("2031-05-06");
+  await member.keyboard.press("Enter");
+  await expect(row("Write copy")).toContainText("6 May 2031");
+  await expect(cell("Write copy", "Due date")).toBeFocused();
+  await member.keyboard.press("Enter");
+  await member.locator("table input[type=date]").fill("");
+  await member.keyboard.press("Escape");
+  await expect(row("Write copy")).toContainText("6 May 2031");
+
+  // Several people can be ticked before the menu closes.
+  await cell("Write copy", "Assignees").click();
+  await member.getByRole("menuitemcheckbox", { name: "Mia Member" }).click();
+  await member.getByRole("menuitemcheckbox", { name: "Olive Operator" }).click();
+  await member.keyboard.press("Escape");
+  await expect(cell("Write copy", "Assignees")).toHaveAccessibleName(/Mia Member/);
+  await expect(cell("Write copy", "Assignees")).toHaveAccessibleName(/Olive Operator/);
+
+  // Renaming, by key.
+  await card(member, "Pick fonts").focus();
+  await member.keyboard.press("F2");
+  await member.getByRole("textbox", { name: /^Title of/ }).fill("Pick two fonts");
+  await member.keyboard.press("Enter");
+  await expect(card(member, "Pick two fonts")).toBeFocused();
+  await member.keyboard.press("F2");
+  await member.getByRole("textbox", { name: /^Title of/ }).fill("Pick fonts");
+  await member.keyboard.press("Enter");
+
+  // A task moves to its new status, and focus moves with it.
+  const status = await cell("Write copy", "Status").textContent();
+  await cell("Write copy", "Status").click();
+  await member.getByRole("menuitemradio", { name: "In progress" }).click();
+  await expect(cell("Write copy", "Status")).toHaveText("In progress");
+  await expect(cell("Write copy", "Status")).toBeFocused();
+  await reload(member);
+  await expect(cell("Write copy", "Status")).toHaveText("In progress");
+  await expect(cell("Write copy", "Priority")).toHaveAccessibleName(/Urgent$/);
+  await expect(cell("Write copy", "Assignees")).toHaveAccessibleName(/Mia Member/);
+  await shot(member, "list");
+
+  // Sorting is part of the address. Tasks without a value stay last both ways.
+  await header("Due").getByRole("button").click();
+  await expect(header("Due")).toHaveAttribute("aria-sort", "ascending");
+  await expect.poll(titles).toEqual(["Fix the header", "Write copy", "Pick fonts"]);
+  await header("Due").getByRole("button").click();
+  await expect(member).toHaveURL(/sort=-due/);
+  await expect.poll(titles).toEqual(["Write copy", "Fix the header", "Pick fonts"]);
+  await reload(member);
+  await expect(header("Due")).toHaveAttribute("aria-sort", "descending");
+  await shot(member, "list-sorted");
+  await header("Due").getByRole("button").click();
+  await expect(member).not.toHaveURL(/sort=/);
+
+  await member.setViewportSize({ width: 1280, height: 220 });
+  await member.mouse.move(700, 150);
+  await member.mouse.wheel(0, 90);
+  await expect.poll(() => member.evaluate(() => window.scrollY)).toBeGreaterThan(40);
+  expect((await header("Due").boundingBox())!.y).toBe(0);
+  await member.setViewportSize({ width: 1280, height: 800 });
+
+  // A click on an empty part of the row opens the task. Then everything goes back for the tests below.
+  await row("Pick fonts").click({ position: { x: 320, y: 16 } });
+  await expect(member.getByRole("dialog")).toBeVisible();
+  await member.keyboard.press("Escape");
+  await expect(member.getByRole("dialog")).toHaveCount(0);
+  await cell("Write copy", "Status").click();
+  await member.getByRole("menuitemradio", { name: status! }).click();
+  await cell("Write copy", "Assignees").click();
+  await member.getByRole("menuitemcheckbox", { name: "Mia Member" }).click();
+  await member.getByRole("menuitemcheckbox", { name: "Olive Operator" }).click();
+  await member.keyboard.press("Escape");
+  await saved(member);
+  await admin.goto(`${board}?task=WEB-2`);
+  await expect(admin.getByRole("dialog").getByLabel("Priority")).toHaveValue("urgent");
+});
+
 test("files are attached, downloaded and deleted", async () => {
   await member.goto(`${board}?task=WEB-1`);
   const files = member.getByRole("dialog").getByRole("region", { name: "Attachments" });
@@ -753,6 +849,7 @@ test("a viewer reads everything and has no controls", async () => {
   await expect(card(viewer, "Fix the header")).toBeVisible();
   expect(await viewer.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await shot(viewer, "list-viewer-mobile-dark");
+  await expect(viewer.getByRole("button", { name: /^(Rename|Add a task)| of WEB-/ })).toHaveCount(0);
   expect((await viewer.goto(`${board}/settings`))?.status()).toBe(404);
 });
 
