@@ -170,6 +170,30 @@ test("a member adds and moves tasks by mouse and keyboard", async () => {
   await expect(cards(member, "In progress")).toContainText(["Fix header", "Pick fonts"]);
 });
 
+test("focus follows a task moved at the moment an earlier move is saved", async () => {
+  await member.goto(board);
+  await card(member, "Pick fonts").focus();
+  await member.keyboard.press("[");
+  await expect(cards(member, "To do").filter({ hasText: "Pick fonts" })).toBeFocused();
+  await saved(member);
+  // Too short a moment to hit with real keys: the save is on screen, but its effects have not run yet.
+  await member.evaluate(() => {
+    const seen = new MutationObserver(() => {
+      if (document.querySelector("[data-saving]")) return;
+      seen.disconnect();
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "[", bubbles: true, cancelable: true }));
+    });
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "]", bubbles: true, cancelable: true }));
+    // Once the first move shows as being saved.
+    requestAnimationFrame(() => seen.observe(document.body, { attributes: true, attributeFilter: ["data-saving"], subtree: true }));
+  });
+  await expect(cards(member, "To do").filter({ hasText: "Pick fonts" })).toBeFocused();
+  await saved(member);
+  await member.keyboard.press("]");
+  await expect(cards(member, "In progress").filter({ hasText: "Pick fonts" })).toBeFocused();
+  await saved(member);
+});
+
 test("a refused move goes back and says why", async () => {
   await member.goto(board);
   await member.route(`**${board}*`, (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
@@ -341,6 +365,8 @@ test("a description is written as it will look", async () => {
 
   // Pasted Markdown becomes formatting.
   await edit.click();
+  // Focus is the last thing the opening editor sets, after the cursor. Selecting before that would be undone.
+  await expect(editor(member)).toBeFocused();
   await editor(member).press("ControlOrMeta+a");
   await editor(member).evaluate((element) => {
     const clipboardData = new DataTransfer();

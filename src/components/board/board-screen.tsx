@@ -3,7 +3,7 @@
 import { ArchiveIcon, Columns3Icon, KeyboardIcon, ListIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { createTaskAction, deleteFilterAction, editTasksAction, moveColumnAction, saveFilterAction } from "@/app/w/[slug]/b/actions";
 import { SidebarRevealButton } from "@/components/common/workspace-shell";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -324,7 +324,9 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
     undo: { notice: undoing.notice, error: undoing.error, hide: undoing.hide, run: undoLast },
   };
 
-  useEffect(() => {
+  // A layout effect, so that it belongs to the render that moves the task. The effects of an earlier render can
+  // still be waiting when a key is pressed, and would look for the task before it has moved.
+  useLayoutEffect(() => {
     if (!refocus.current) return;
     const button = taskButton(refocus.current);
     if (button && document.activeElement !== button) button.focus();
