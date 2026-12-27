@@ -22,12 +22,25 @@ Open http://localhost:3000 and sign in with that address. Local email arrives at
 
 ## Roles
 
-| | Admin | Member | Viewer |
+Workspace admins manage people, invitations, labels, imports, workspace settings and all boards.
+Only they can create, reorder, delete or change the visibility of a board.
+
+| Board permission | Admin | Member | Viewer |
 |---|:-:|:-:|:-:|
-| Read the workspace | ✓ | ✓ | ✓ |
-| Create, edit, move and archive tasks; comment; attach files | ✓ | ✓ | |
-| Manage boards, columns and labels; delete tasks | ✓ | | |
-| Manage people, invitations and settings | ✓ | | |
+| Read tasks, comments and files, save personal filters | ✓ | ✓ | ✓ |
+| Create, edit, move and archive tasks, comment and attach files | ✓ | ✓ | |
+| Rename the board, manage columns and board members | ✓ | | |
+| Delete tasks and moderate comments and files | ✓ | | |
+
+**Workspace** boards inherit workspace roles. **Restricted** boards admit workspace admins and
+explicitly added members only. Both modes allow per-board roles above or below a person's workspace
+role. Workspace admins always have full access. Existing boards and new boards default to Workspace.
+
+Use **Workspace settings → People** to invite someone. After they join, use **Board settings** to
+grant a board role. To keep someone on a board when restricting it, add them explicitly first.
+Resetting a role on a workspace-wide board restores inheritance. Removing someone from a restricted
+board clears their access, assignments and notifications there. Removing a workspace member deletes
+their board roles too. Rejoining does not restore those grants.
 
 **Operators**, added with `pnpm plank:bootstrap`, can also create workspaces. They cannot see workspaces they
 do not belong to.

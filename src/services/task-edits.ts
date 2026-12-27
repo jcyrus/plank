@@ -6,7 +6,7 @@ import { labels, taskAssignees, taskLabels, tasks } from "@/lib/db/schema";
 import { PRIORITIES } from "@/lib/roles";
 import { UserError } from "./errors";
 import { labelsKey, type Neighbours, takeTurns } from "./ordering";
-import { requireEditor } from "./tasks";
+import { requireEditor } from "./access";
 
 /** The same changes as one task can have, except for its title. */
 const place = { aboveId: z.uuid().nullable(), belowId: z.uuid().nullable() };
@@ -42,7 +42,7 @@ type Edit = z.infer<typeof editTasksInput>["edits"][number];
  * changed them again, which happens only when undoing.
  */
 export async function editTasks(ctx: WorkspaceContext, { boardId, edits }: z.infer<typeof editTasksInput>): Promise<number> {
-  requireEditor(ctx);
+  await requireEditor(ctx, sql`app.board_role(${boardId})`, "Those tasks no longer exist on this board.");
   // Several rows are touched at once, so everyone doing that takes turns, or they could deadlock.
   await takeTurns(ctx.db, boardId);
   if (edits.some((edit) => "labelId" in edit.change)) await takeTurns(ctx.db, labelsKey(ctx.workspace.id));

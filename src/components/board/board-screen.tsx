@@ -1,6 +1,6 @@
 "use client";
 
-import { ArchiveIcon, Columns3Icon, KeyboardIcon, ListIcon, PlusIcon, SettingsIcon } from "lucide-react";
+import { ArchiveIcon, LockIcon, Columns3Icon, KeyboardIcon, ListIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
@@ -418,6 +418,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
         >
           <div className="mr-auto flex min-w-0 items-center gap-2">
             <SidebarRevealButton />
+            {board.visibility === "restricted" && <LockIcon aria-label="Restricted" className="size-4" />}
             <h1 className="truncate">{board.name}</h1>
             <span
               aria-label={`${visible.length} visible tasks`}

@@ -364,12 +364,8 @@ describe("notifications", () => {
     await expect(attempt("member", ws.alpha, [ws.alpha, ids.admin, ids.member, task], "assigned")).rejects.toMatchObject(DENIED);
     await expect(attempt("viewer", ws.alpha, [ws.alpha, ids.admin, ids.viewer, task])).rejects.toMatchObject(DENIED);
     await expect(attempt("member", ws.bravo, [ws.bravo, ids.other, ids.member, foreignTask])).rejects.toMatchObject(DENIED);
-    await expect(attempt("member", ws.alpha, [ws.alpha, ids.other, ids.member, task])).rejects.toMatchObject({
-      constraint: "notifications_recipient_fk",
-    });
-    await expect(attempt("member", ws.alpha, [ws.alpha, ids.admin, ids.member, foreignTask])).rejects.toMatchObject({
-      constraint: "notifications_task_fk",
-    });
+    await expect(attempt("member", ws.alpha, [ws.alpha, ids.other, ids.member, task])).rejects.toMatchObject(DENIED);
+    await expect(attempt("member", ws.alpha, [ws.alpha, ids.admin, ids.member, foreignTask])).rejects.toMatchObject(DENIED);
     for (const statement of [
       "select email_attempts from notifications",
       "update notifications set emailed_at = null",

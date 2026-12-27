@@ -1,3 +1,4 @@
+import { requireBoardAdmin } from "./access";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { z } from "zod";
@@ -15,6 +16,7 @@ const columnName = z.string().trim().min(1, "Enter a column name.").max(50, "Use
 const neighbours = { aboveId: z.uuid().nullable(), belowId: z.uuid().nullable() };
 
 export const newBoardInput = z.object({
+  visibility: z.enum(["workspace", "restricted"]).optional(),
   name: boardName,
   key: z
     .string()
@@ -37,6 +39,7 @@ export const editLabelInput = labelInput.extend({ labelId: z.uuid() });
 export const deleteLabelInput = z.object({ labelId: z.uuid() });
 
 export interface BoardSummary {
+  visibility: "workspace" | "restricted";
   id: string;
   key: string;
   name: string;
@@ -70,7 +73,7 @@ export interface TaskCard {
 
 export function listBoards({ db, workspace }: WorkspaceContext): Promise<BoardSummary[]> {
   return db
-    .select({ id: boards.id, key: boards.key, name: boards.name })
+    .select({ id: boards.id, key: boards.key, name: boards.name, visibility: boards.visibility })
     .from(boards)
     .where(eq(boards.workspaceId, workspace.id))
     .orderBy(asc(boards.position));
@@ -78,7 +81,7 @@ export function listBoards({ db, workspace }: WorkspaceContext): Promise<BoardSu
 
 export async function findBoard({ db, workspace }: WorkspaceContext, key: string): Promise<BoardSummary | null> {
   const [board] = await db
-    .select({ id: boards.id, key: boards.key, name: boards.name })
+    .select({ id: boards.id, key: boards.key, name: boards.name, visibility: boards.visibility })
     .from(boards)
     .where(and(eq(boards.workspaceId, workspace.id), eq(boards.key, key)));
   return board ?? null;
@@ -101,12 +104,12 @@ export function listLabels({ db, workspace }: WorkspaceContext): Promise<Label[]
 }
 
 /** Everyone a task can be assigned to. */
-export function listPeople({ db, workspace }: WorkspaceContext): Promise<Person[]> {
+export function listPeople({ db, workspace }: WorkspaceContext, boardId:string): Promise<Person[]> {
   return db
     .select({ id: users.id, name: sql<string>`coalesce(nullif(${users.name}, ''), ${users.email})` })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
-    .where(eq(memberships.workspaceId, workspace.id))
+    .where(and(eq(memberships.workspaceId, workspace.id), sql`app.board_person(${boardId},${memberships.userId})`))
     .orderBy(asc(sql`lower(${users.name})`), asc(users.email));
 }
 
@@ -170,7 +173,7 @@ export async function createBoard(ctx: WorkspaceContext, input: z.infer<typeof n
 }
 
 export async function renameBoard(ctx: WorkspaceContext, input: z.infer<typeof renameBoardInput>): Promise<void> {
-  requireAdmin(ctx);
+  await requireBoardAdmin(ctx, input.boardId);
   await ctx.db
     .update(boards)
     .set({ name: input.name })
@@ -221,7 +224,7 @@ export async function columnBoard({ db, workspace }: WorkspaceContext, columnId:
 }
 
 export async function createColumn(ctx: WorkspaceContext, input: z.infer<typeof newColumnInput>): Promise<void> {
-  requireAdmin(ctx);
+  await requireBoardAdmin(ctx, input.boardId);
   const workspaceId = ctx.workspace.id;
   await takeTurns(ctx.db, input.boardId);
   const last = (await siblingColumns(ctx.db, workspaceId, input.boardId)).at(-1);
@@ -231,7 +234,7 @@ export async function createColumn(ctx: WorkspaceContext, input: z.infer<typeof 
 }
 
 export async function renameColumn(ctx: WorkspaceContext, input: z.infer<typeof renameColumnInput>): Promise<void> {
-  requireAdmin(ctx);
+  await requireBoardAdmin(ctx, await columnBoard(ctx, input.columnId));
   await ctx.db
     .update(columns)
     .set({ name: input.name })
@@ -239,8 +242,8 @@ export async function renameColumn(ctx: WorkspaceContext, input: z.infer<typeof 
 }
 
 export async function moveColumn(ctx: WorkspaceContext, input: z.infer<typeof moveColumnInput>): Promise<void> {
-  requireAdmin(ctx);
   const boardId = await columnBoard(ctx, input.columnId);
+  await requireBoardAdmin(ctx, boardId);
   await takeTurns(ctx.db, boardId);
   const position = positionFor(await siblingColumns(ctx.db, ctx.workspace.id, boardId), input.columnId, input);
   await ctx.db.update(columns).set({ position }).where(eq(columns.id, input.columnId));
@@ -248,9 +251,9 @@ export async function moveColumn(ctx: WorkspaceContext, input: z.infer<typeof mo
 
 /** Moves the column's tasks, archived ones included, to the end of another column, then deletes it. */
 export async function deleteColumn(ctx: WorkspaceContext, input: z.infer<typeof deleteColumnInput>): Promise<void> {
-  requireAdmin(ctx);
   const { db, workspace } = ctx;
   const boardId = await columnBoard(ctx, input.columnId);
+  await requireBoardAdmin(ctx,boardId);
   // Keeps tasks from arriving in the doomed column, and two deletions from removing the last two columns.
   await takeTurns(db, boardId);
   const siblings = await siblingColumns(db, workspace.id, boardId);

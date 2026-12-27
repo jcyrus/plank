@@ -108,6 +108,33 @@ test("an admin sets up a board, its columns and labels", async () => {
   await shot(admin, "labels");
 });
 
+test("a workspace viewer administers a restricted board without workspace privileges", async () => {
+  await admin.goto(board + "/settings");
+  admin.once("dialog", (dialog) => dialog.accept());
+  await admin.getByRole("button", { name: "Restrict board" }).click();
+  await expect(admin.getByRole("button", { name: "Open to workspace" })).toBeVisible();
+  expect((await viewer.goto(board))?.status()).toBe(404);
+  await admin.getByLabel("New board role for Vic Viewer").selectOption("admin");
+  await admin.getByRole("button", { name: "Add Vic Viewer" }).click();
+  await expect(admin.getByLabel("Board role for Vic Viewer", { exact: true })).toHaveValue("admin");
+  await viewer.goto(board + "/settings");
+  await expect(viewer.getByRole("heading", { name: "Columns" })).toBeVisible();
+  await expect(viewer.getByRole("button", { name: "Delete board" })).toHaveCount(0);
+  await expect(viewer.getByRole("button", { name: "Open to workspace" })).toHaveCount(0);
+  await viewer.getByLabel("New column").fill("Temporary");
+  await viewer.getByRole("button", { name: "Add column" }).click();
+  await viewer.getByRole("button", { name: "Delete Temporary" }).click();
+  await viewer.getByRole("button", { name: "Delete column" }).click();
+  await expect(viewer.getByLabel("Column name for Temporary")).toHaveCount(0);
+  admin.once("dialog", (dialog) => dialog.accept());
+  await admin.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(admin.getByRole("button", { name: "Add Vic Viewer" })).toBeVisible();
+  expect((await viewer.goto(board + "/settings"))?.status()).toBe(404);
+  admin.once("dialog", (dialog) => dialog.accept());
+  await admin.getByRole("button", { name: "Open to workspace" }).click();
+  await expect(admin.getByRole("button", { name: "Restrict board" })).toBeVisible();
+});
+
 test("a member adds and moves tasks by mouse and keyboard", async () => {
   await member.goto(board);
   await shortcut(member, "c", member.getByLabel("Task title"));

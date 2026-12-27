@@ -4,16 +4,8 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-
 import { CSS } from "@dnd-kit/utilities";
 import { EllipsisIcon, GripVerticalIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
-import { deleteColumnAction, renameColumnAction } from "@/app/w/[slug]/b/actions";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { renameColumnAction } from "@/app/w/[slug]/b/actions";
+import {DeleteColumn} from "./delete-column";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -22,8 +14,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { useMutation } from "@/hooks/use-mutation";
 import { cn } from "@/lib/utils";
 import type { BoardColumn } from "@/services/boards";
@@ -59,7 +49,7 @@ function columnDotColor(name: string, index: number, total: number): string {
 }
 
 export function Column({ column, index, columnCount, cards, total, otherColumns, composing, onCompose, newTitle, onNewTitle, onCreateTask }: Props) {
-  const { canEdit, isAdmin } = useBoard();
+  const { canEdit, isAdmin, slug } = useBoard();
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
     id: column.id,
     data: { type: "column", name: column.name },
@@ -162,7 +152,7 @@ export function Column({ column, index, columnCount, cards, total, otherColumns,
           </div>
         )}
       </div>
-      <DeleteColumn column={column} destinations={otherColumns} open={deleting} onOpenChange={setDeleting} />
+      <DeleteColumn slug={slug} column={column} destinations={otherColumns} open={deleting} onOpenChange={setDeleting} />
     </section>
   );
 }
@@ -196,61 +186,5 @@ function RenameColumn({ column, onClose }: { column: BoardColumn; onClose: () =>
         Save
       </Button>
     </form>
-  );
-}
-
-function DeleteColumn({
-  column,
-  destinations,
-  open,
-  onOpenChange,
-}: {
-  column: BoardColumn;
-  destinations: BoardColumn[];
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const { slug } = useBoard();
-  const { mutate, pending, error } = useMutation();
-  const [chosen, setChosen] = useState<string>();
-  const destinationId = destinations.find(({ id }) => id === chosen)?.id ?? destinations[0]?.id ?? null;
-  return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete {column.name}?</AlertDialogTitle>
-          <AlertDialogDescription>Its tasks are kept, including archived ones.</AlertDialogDescription>
-        </AlertDialogHeader>
-        <div className="grid gap-1.5">
-          <Label htmlFor={`destination-${column.id}`}>Move its tasks to</Label>
-          <NativeSelect
-            id={`destination-${column.id}`}
-            value={destinationId ?? ""}
-            onChange={(event) => setChosen(event.target.value)}
-          >
-            {destinations.map(({ id, name }) => (
-              <NativeSelectOption key={id} value={id}>
-                {name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          {error && (
-            <p role="alert" className="text-destructive">
-              {error}
-            </p>
-          )}
-        </div>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <Button
-            variant="destructive"
-            disabled={pending}
-            onClick={() => mutate(() => deleteColumnAction(slug, { columnId: column.id, destinationId }))}
-          >
-            Delete column
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }
