@@ -1,4 +1,4 @@
-import type { TaskCard } from "@/services/boards";
+import type { Label, Person, TaskCard } from "@/services/boards";
 import { PRIORITIES, type Priority } from "./roles";
 
 export const DUE_FILTERS = ["overdue", "week", "none"] as const;
@@ -11,6 +11,12 @@ export interface Filters {
   priorities: Priority[];
   due: DueFilter | null;
 }
+/** Known by its name, whatever the case of its letters. */
+export interface SavedFilter {
+  name: string;
+  filters: Filters;
+}
+export const NO_FILTERS: Filters = { assignees: [], labels: [], priorities: [], due: null };
 
 const list = (params: URLSearchParams, name: string): string[] => params.get(name)?.split(",").filter(Boolean) ?? [];
 
@@ -39,6 +45,35 @@ export function writeFilters(params: URLSearchParams, filters: Filters): URLSear
     else next.delete(name);
   }
   return next;
+}
+
+export function sameFilters(a: Filters, b: Filters): boolean {
+  const same = (one: string[], other: string[]) => one.length === other.length && one.every((value) => other.includes(value));
+  return a.due === b.due && same(a.assignees, b.assignees) && same(a.labels, b.labels) && same(a.priorities, b.priorities);
+}
+
+/**
+ * The filters without people and labels that are gone. Null if that leaves nothing of what one of them
+ * asked for, because dropping it would show more tasks than were meant.
+ */
+export function knownFilters(filters: Filters, people: Pick<Person, "id">[], labels: Pick<Label, "id">[]): Filters | null {
+  const assignees = filters.assignees.filter((id) => id === UNASSIGNED || people.some((person) => person.id === id));
+  const known = filters.labels.filter((id) => labels.some((label) => label.id === id));
+  if (filters.assignees.length && !assignees.length) return null;
+  if (filters.labels.length && !known.length) return null;
+  return { ...filters, assignees, labels: known };
+}
+
+const names = new Intl.Collator("en", { numeric: true });
+export const inNameOrder = (saved: SavedFilter[]): SavedFilter[] => saved.toSorted((a, b) => names.compare(a.name, b.name));
+export const findSaved = (saved: SavedFilter[], name: string): SavedFilter | undefined =>
+  saved.find((one) => one.name.toLowerCase() === name.trim().toLowerCase());
+
+/** The list once a filter is saved under this name, or deleted if there is none. */
+export function changeSaved(saved: SavedFilter[], { name, filters }: { name: string; filters: Filters | null }): SavedFilter[] {
+  const old = findSaved(saved, name);
+  const rest = saved.filter((one) => one !== old);
+  return filters ? inNameOrder([...rest, { name, filters }]) : rest;
 }
 
 /** A calendar date in the viewer's own time zone, as YYYY-MM-DD. */

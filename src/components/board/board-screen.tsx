@@ -4,13 +4,13 @@ import { ArchiveIcon, KeyboardIcon, PlusIcon, SettingsIcon } from "lucide-react"
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
-import { createTaskAction, editTasksAction, moveColumnAction } from "@/app/w/[slug]/b/actions";
+import { createTaskAction, deleteFilterAction, editTasksAction, moveColumnAction, saveFilterAction } from "@/app/w/[slug]/b/actions";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsClient } from "@/hooks/use-is-client";
 import { useMutation } from "@/hooks/use-mutation";
 import { useUndo } from "@/hooks/use-undo";
-import { matches, readFilters, writeFilters } from "@/lib/filters";
+import { changeSaved, type Filters, findSaved, matches, readFilters, type SavedFilter, writeFilters } from "@/lib/filters";
 import { moveItem } from "@/lib/move-item";
 import { readSort, writeSort } from "@/lib/sort";
 import {
@@ -31,6 +31,7 @@ import { BoardContext, type BoardContextValue, type ShownCard } from "./board-co
 import { FilterBar } from "./filter-bar";
 import { type Drop, Kanban } from "./kanban";
 import { ListView } from "./list-view";
+import { SavedFilters } from "./saved-filters";
 import { sendChange } from "./send-change";
 import { ErrorBanner, PRIORITY_NAMES } from "./task-bits";
 
@@ -41,6 +42,7 @@ interface Props {
   cards: TaskCard[];
   labels: Label[];
   people: Person[];
+  savedFilters: SavedFilter[];
   userId: string;
   canEdit: boolean;
   isAdmin: boolean;
@@ -70,7 +72,7 @@ let added = 0;
 
 const taskButton = (id: string) => document.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"]`);
 
-export function BoardScreen({ slug, board, columns, cards, labels, people, userId, canEdit, isAdmin, children }: Props) {
+export function BoardScreen({ slug, board, columns, cards, labels, people, savedFilters, userId, canEdit, isAdmin, children }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -91,6 +93,8 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
     const moved = current.find(({ id }) => id === drop.id);
     return moved ? moveItem(current, moved, drop) : current;
   });
+
+  const [shownFilters, changeSavedNow] = useOptimistic(savedFilters, changeSaved);
 
   const { remember: rememberEntry, undo, ...undoing } = useUndo();
   const names = useMemo(
@@ -187,6 +191,25 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
         setNewTitle((current) => current || title);
       },
     });
+  }
+  const filterButton = useRef<HTMLButtonElement>(null);
+  /** Saves these filters under the name, or deletes what has that name if there are none. */
+  function changeFilter(name: string, next: Filters | null) {
+    const old = findSaved(shownFilters, name);
+    const send = (name: string, filters: Filters | null) =>
+      filters ? saveFilterAction(slug, { boardId: board.id, name, filters }) : deleteFilterAction(slug, { boardId: board.id, name });
+    const back = old ?? { name, filters: null };
+    mutate(() => send(name, next), {
+      optimistic: () => changeSavedNow({ name, filters: next }),
+      explain: (message) => `The filter ${name} was not ${next ? "saved" : "deleted"}. ${message}`,
+      onError: rememberEntry({
+        text: `Filter ${name} ${next ? (old ? "replaced" : "saved") : "deleted"}`,
+        run: () => send(back.name, back.filters),
+        optimistic: () => changeSavedNow(back),
+      }),
+    });
+    // What was pressed goes away.
+    filterButton.current?.focus();
   }
   function moveColumn(drop: Drop) {
     const send = ({ id: columnId, aboveId, belowId }: Drop) => moveColumnAction(slug, { columnId, aboveId, belowId });
@@ -289,7 +312,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
         const target = event.target as HTMLElement;
         // Text fields have their own undo, and a task in mid-drag is not anywhere yet.
         if (event.defaultPrevented || target.closest("input:not([type=checkbox]), textarea, [contenteditable=true], [aria-pressed=true]")) return;
-        if (!canEdit || document.querySelector("[role=alertdialog][data-open]")) return;
+        if (document.querySelector("[role=alertdialog][data-open]")) return;
         event.preventDefault();
         undoLast();
         return;
@@ -369,6 +392,9 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
             ))}
           </div>
           <FilterBar
+            button={filterButton}
+            saved={shownFilters}
+            onSave={({ name, filters }) => changeFilter(name, filters)}
             filters={filters}
             onChange={(next) => setParams(writeFilters(params, next))}
             people={people}
@@ -411,6 +437,14 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
             </Button>
           )}
         </header>
+        <SavedFilters
+          saved={shownFilters}
+          filters={filters}
+          people={people}
+          labels={labels}
+          onChange={(next) => setParams(writeFilters(params, next))}
+          onDelete={({ name }) => changeFilter(name, null)}
+        />
         <ErrorBanner message={error} onDismiss={dismiss} />
         {children}
         {view === "board" ? (

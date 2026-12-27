@@ -8,6 +8,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   primaryKey,
@@ -17,6 +18,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { Filters } from "../filters";
 import { ACCENTS, NOTIFICATION_KINDS, PRIORITIES, WORKSPACE_ROLES } from "../roles";
 
 /*
@@ -359,6 +361,36 @@ export const taskLabels = pgTable(
       foreignColumns: [labels.workspaceId, labels.id],
     }).onDelete("cascade"),
     index("task_labels_label_idx").on(t.workspaceId, t.labelId),
+  ],
+).enableRLS();
+
+/** Each person's own. They go when the person leaves the workspace. */
+export const savedFilters = pgTable(
+  "saved_filters",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId(),
+    boardId: uuid("board_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    name: text("name").notNull(),
+    /** May name people and labels that no longer exist. */
+    filters: jsonb("filters").$type<Filters>().notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: "saved_filters_board_fk",
+      columns: [t.workspaceId, t.boardId],
+      foreignColumns: [boards.workspaceId, boards.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "saved_filters_member_fk",
+      columns: [t.workspaceId, t.userId],
+      foreignColumns: [memberships.workspaceId, memberships.userId],
+    }).onDelete("cascade"),
+    uniqueIndex("saved_filters_name_unique").on(t.workspaceId, t.boardId, t.userId, sql`lower(${t.name})`),
+    index("saved_filters_member_idx").on(t.workspaceId, t.userId),
+    check("saved_filters_name_length", sql`char_length(${t.name}) between 1 and 40`),
+    check("saved_filters_size", sql`char_length(${t.filters}::text) <= 20000`),
   ],
 ).enableRLS();
 

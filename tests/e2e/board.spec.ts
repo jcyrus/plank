@@ -434,6 +434,78 @@ test("filters and the list view share one address", async () => {
   await expect(member).toHaveURL(/view=list$/);
 });
 
+test("filters are saved, and come back in one click", async () => {
+  await member.goto(board);
+  const shown = member.locator("[data-task]");
+  const group = member.getByRole("group", { name: "Saved filters" });
+  const chip = (name: string) => group.getByRole("button", { name, exact: true });
+  const save = member.getByRole("button", { name: "Save filter" });
+  const total = await shown.count();
+  await expect(group).toHaveCount(0);
+  await expect(save).toHaveCount(0);
+
+  await member.getByRole("button", { name: "Filter" }).click();
+  await member.getByRole("menuitemcheckbox", { name: "Overdue" }).click();
+  await member.keyboard.press("Escape");
+  await save.click();
+  await member.getByRole("textbox", { name: "Filter name" }).fill("Late work");
+  await shot(member, "filter-save");
+  await member.keyboard.press("Enter");
+  await expect(chip("Late work")).toHaveAttribute("aria-pressed", "true");
+  await expect(save).toHaveCount(0);
+  await expect(member.getByRole("button", { name: "Filter (1)" })).toBeFocused();
+  await reload(member);
+  await expect(chip("Late work")).toHaveAttribute("aria-pressed", "true");
+  await shot(member, "filter-saved");
+
+  // Pressing it again clears it. It works the same in the list.
+  await chip("Late work").click();
+  await expect(shown).toHaveCount(total);
+  await expect(chip("Late work")).toHaveAttribute("aria-pressed", "false");
+  await member.getByRole("button", { name: "list", exact: true }).click();
+  await chip("Late work").click();
+  await expect(shown).toHaveCount(1);
+  await expect(member).toHaveURL(/view=list/);
+
+  // Saving under the same name says that it replaces, and undo brings the old one back.
+  await member.getByRole("button", { name: "Filter (1)" }).click();
+  await member.getByRole("menuitemcheckbox", { name: "No due date" }).click();
+  await member.keyboard.press("Escape");
+  await expect(chip("Late work")).toHaveAttribute("aria-pressed", "false");
+  await save.click();
+  await member.getByRole("textbox", { name: "Filter name" }).fill("late work");
+  await member.getByRole("button", { name: "Replace" }).click();
+  await expect(chip("late work")).toHaveAttribute("aria-pressed", "true");
+  await expect(group.locator("[aria-pressed]")).toHaveCount(1);
+  await member.keyboard.press("ControlOrMeta+z");
+  await expect(chip("Late work")).toHaveAttribute("aria-pressed", "false");
+
+  // Only its owner sees it, and a viewer can have their own.
+  await viewer.goto(`${board}?priority=urgent`);
+  await expect(viewer.getByRole("button", { name: "Save filter" })).toBeVisible();
+  await expect(viewer.getByRole("group", { name: "Saved filters" })).toHaveCount(0);
+  await viewer.getByRole("button", { name: "Save filter" }).click();
+  await viewer.getByRole("textbox", { name: "Filter name" }).fill("Urgent");
+  await viewer.keyboard.press("Enter");
+  await viewer.getByRole("button", { name: "Delete the saved filter Urgent" }).click();
+  await expect(viewer.getByRole("group", { name: "Saved filters" })).toHaveCount(0);
+  await viewer.keyboard.press("ControlOrMeta+z");
+  await expect(viewer.getByRole("button", { name: "Urgent", exact: true })).toBeVisible();
+  await viewer.getByRole("button", { name: "Delete the saved filter Urgent" }).click();
+  await reload(viewer);
+  await expect(viewer.getByRole("button", { name: "Save filter" })).toBeVisible();
+  await expect(viewer.getByRole("group", { name: "Saved filters" })).toHaveCount(0);
+
+  await member.setViewportSize({ width: 390, height: 700 });
+  await chip("Late work").click();
+  await shot(member, "filter-phone");
+  expect(await member.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await member.setViewportSize({ width: 1280, height: 800 });
+  await member.getByRole("button", { name: "Delete the saved filter Late work" }).click();
+  await expect(group).toHaveCount(0);
+  await saved(member);
+});
+
 test("the list sorts, keeps its header in view, and edits cells in place", async () => {
   await member.goto(`${board}?view=list`);
   const row = (title: string) => member.getByRole("row").filter({ has: card(member, title) });
