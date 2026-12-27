@@ -472,6 +472,22 @@ test("the list sorts, keeps its header in view, and edits cells in place", async
   await expect(cell("Write copy", "Assignees")).toHaveAccessibleName(/Mia Member/);
   await expect(cell("Write copy", "Assignees")).toHaveAccessibleName(/Olive Operator/);
 
+  // Someone quicker than the menu's fade keeps their place. Slowed down, so that the fade always loses.
+  const cdp = await member.context().newCDPSession(member);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+  for (let turn = 0; turn < 4; turn += 1) {
+    await cell("Write copy", "Assignees").click();
+    await expect(member.getByRole("menuitemcheckbox", { name: "Mia Member" })).toBeVisible();
+    await member.keyboard.press("Escape");
+    await card(member, "Pick fonts").focus();
+    await member.keyboard.press("F2");
+    await member.waitForTimeout(400);
+    await expect(member.getByRole("textbox", { name: "Title of WEB-3" })).toBeFocused();
+    await member.keyboard.press("Escape");
+    await expect(card(member, "Pick fonts")).toBeFocused();
+  }
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+
   // Renaming, by key.
   await card(member, "Pick fonts").focus();
   await member.keyboard.press("F2");

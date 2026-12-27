@@ -11,6 +11,7 @@ import {
   DropdownMenuRadioItem,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { returnFocus } from "@/lib/return-focus";
 import { PRIORITIES, type Priority } from "@/lib/roles";
 import { nextSort, type Sort, sortCards, type SortField } from "@/lib/sort";
 import type { TaskChange } from "@/lib/task-change";
@@ -244,7 +245,7 @@ export function ListView(props: Props) {
 
       {menu && menuCard && (
         <DropdownMenu open={editing === menu} onOpenChange={(open) => !open && setEditing(null)}>
-          <DropdownMenuContent anchor={menu.cell} finalFocus={() => menu.cell} className="max-h-72 w-52">
+          <DropdownMenuContent anchor={menu.cell} finalFocus={() => returnFocus(menu.cell)} className="max-h-72 w-52">
             <CellMenu field={menu.field} card={menuCard} onEdit={(change) => onEdit(menuCard, change)} />
           </DropdownMenuContent>
         </DropdownMenu>

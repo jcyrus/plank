@@ -4,6 +4,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { mayLeave } from "@/lib/leave";
+import { returnFocus } from "@/lib/return-focus";
 import { useBoard } from "./board-context";
 import { ErrorBanner } from "./task-bits";
 import { type LoadedTask, TaskPanel } from "./task-panel";
@@ -57,7 +58,7 @@ export function TaskSheet({ detail, missing }: Props) {
           // Not the title field: focusing that looks as if editing has begun.
           initialFocus={panel}
           // The card may have moved to another column, where it is a new element.
-          finalFocus={() => document.querySelector<HTMLElement>(`[data-task="${CSS.escape(shownId ?? "")}"]`) ?? true}
+          finalFocus={() => returnFocus(document.querySelector<HTMLElement>(`[data-task="${CSS.escape(shownId ?? "")}"]`))}
           className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
         >
           {task && <TaskPanel key={task.id} task={task} loaded={loaded} />}
