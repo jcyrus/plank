@@ -125,6 +125,9 @@ In the project's settings on vercel.com:
 3. **Environment Variables:** paste the contents of `app.env`. Select **Production only** and mark them as secret.
    Check that `MIGRATION_DATABASE_URL` is not in the list.
 
+To offer the chat that drafts tasks, also set `AI_PROVIDER`, `AI_API_KEY` and `AI_MODEL`. Set a spending limit with the
+provider too. Chat stays off until you set limits in Plank, under **AI usage and limits** in the account menu.
+
 Do not connect a Git repository yet, and decline if `vercel link` offers to. The first release needs its database
 tables before it goes live, so it is deployed by command. Step 10 connects GitHub afterwards.
 

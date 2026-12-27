@@ -43,7 +43,8 @@ board clears their access, assignments and notifications there. Removing a works
 their board roles too. Rejoining does not restore those grants.
 
 **Operators**, added with `pnpm plank:bootstrap`, can also create workspaces. They cannot see workspaces they
-do not belong to.
+do not belong to, with one exception: the AI usage page shows them the names of workspaces and people who used AI,
+with totals. It never shows tasks or chats.
 
 ## Connect Claude, ChatGPT or Gemini
 
@@ -75,6 +76,20 @@ claude plugin install plank@plank
 git clone https://github.com/jcyrus/plank
 gemini extensions install ./plank/integrations/gemini-cli
 ```
+
+## Chat that drafts tasks
+
+People can also describe work in a chat on the board and get draft tasks to edit, add or discard. Nothing reaches the
+board until someone adds it. This uses the operator's own API key, so it costs the operator money, within limits:
+
+1. Set `AI_PROVIDER` (`anthropic`, `openai` or `google`), `AI_API_KEY` and `AI_MODEL` on the server. Choose a model that
+   supports tool calling. `AI_BASE_URL` is only for a gateway or another service that speaks the same API.
+2. An operator opens **AI usage and limits** from the account menu and sets how many tokens the instance and each person
+   may use a month. The same page then shows use, and an estimated cost if you enter prices.
+3. A workspace admin turns on **Workspace settings → AI → Allow chat in Plank**. It is off by default.
+
+The AI service receives what people type, the names of the board and its columns, labels and people, and the titles of
+similar tasks. It never receives email addresses, unless someone types one. Plank does not store chats, only counts.
 
 ## Deploy
 
