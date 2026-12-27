@@ -1,0 +1,20 @@
+{
+  "name": "plank",
+  "version": "1.0.0",
+  "description": "Read your Plank boards and create tasks on them.",
+  "contextFileName": "GEMINI.md",
+  "settings": [
+    {
+      "name": "Assistant address",
+      "description": "The address on the Assistants page of your Plank, such as https://plank.example.com/api/mcp",
+      "envVar": "PLANK_ADDRESS",
+      "sensitive": false
+    }
+  ],
+  "mcpServers": {
+    "plank": {
+      "type": "http",
+      "url": "${PLANK_ADDRESS}"
+    }
+  }
+}

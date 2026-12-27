@@ -12,4 +12,4 @@ export function proxy(request: NextRequest): NextResponse {
   return NextResponse.next({ request: { headers } });
 }
 
-export const config = { matcher: "/w/:path*" };
+export const config = { matcher: ["/w/:path*", "/connect"] };

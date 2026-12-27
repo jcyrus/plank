@@ -1,0 +1,22 @@
+{
+  "name": "plank",
+  "displayName": "Plank",
+  "version": "1.0.0",
+  "description": "Read your Plank boards and create tasks on them.",
+  "repository": "https://github.com/jcyrus/plank",
+  "license": "AGPL-3.0-only",
+  "userConfig": {
+    "address": {
+      "type": "string",
+      "title": "Assistant address",
+      "description": "The address on the Assistants page of your Plank, such as https://plank.example.com/api/mcp",
+      "required": true
+    }
+  },
+  "mcpServers": {
+    "plank": {
+      "type": "http",
+      "url": "${user_config.address}"
+    }
+  }
+}

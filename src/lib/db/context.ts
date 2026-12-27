@@ -22,11 +22,29 @@ export class WorkspaceNotFoundError extends Error {
   }
 }
 
+/** An outside assistant asked for a workspace it may not use, or asked too often. */
+export class AssistantRefusedError extends Error {
+  constructor(readonly tooMany: boolean) {
+    super(tooMany ? "Too many requests" : "Assistant has no access");
+    this.name = "AssistantRefusedError";
+  }
+}
+
 export interface TenantDb {
   /** Runs as a signed-in user with no active workspace. Pass null for a signed-out visitor. */
   withUser<T>(userId: string | null, fn: (db: Tx) => Promise<T>): Promise<T>;
   /** Runs as a user inside one workspace. Throws WorkspaceNotFoundError unless they are a member. */
   withWorkspace<T>(userId: string, slug: string, fn: (ctx: WorkspaceContext) => Promise<T>): Promise<T>;
+  /**
+   * The same, for someone's outside assistant. Throws AssistantRefusedError unless they still let it use
+   * this workspace, and the workspace still allows assistants.
+   */
+  withAssistant<T>(
+    assistant: { userId: string; clientId: string },
+    slug: string,
+    creating: boolean,
+    fn: (ctx: WorkspaceContext) => Promise<T>,
+  ): Promise<T>;
 }
 
 /** Drizzle and Postgres errors quote row values such as email addresses; keep those out of logs. */
@@ -54,26 +72,48 @@ export function createTenantDb(pool: Pool): TenantDb {
         throw withoutQueryValues(error);
       });
 
+  const withWorkspace: TenantDb["withWorkspace"] = (userId, slug, fn) =>
+    withUser(userId, async (tx) => {
+      const { workspaces, memberships } = schema;
+      const [found] = await tx
+        .select({
+          id: workspaces.id,
+          slug: workspaces.slug,
+          name: workspaces.name,
+          accent: workspaces.accent,
+          role: memberships.role,
+        })
+        .from(workspaces)
+        .innerJoin(memberships, and(eq(memberships.workspaceId, workspaces.id), eq(memberships.userId, userId)))
+        .where(eq(workspaces.slug, slug));
+      if (!found) throw new WorkspaceNotFoundError();
+      const { role, ...workspace } = found;
+      await tx.execute(sql`select set_config('app.workspace_id', ${workspace.id}, true)`);
+      return fn({ db: tx, userId, workspace, role });
+    });
+
   return {
     withUser,
-    withWorkspace: (userId, slug, fn) =>
-      withUser(userId, async (tx) => {
-        const { workspaces, memberships } = schema;
-        const [found] = await tx
-          .select({
-            id: workspaces.id,
-            slug: workspaces.slug,
-            name: workspaces.name,
-            accent: workspaces.accent,
-            role: memberships.role,
-          })
-          .from(workspaces)
-          .innerJoin(memberships, and(eq(memberships.workspaceId, workspaces.id), eq(memberships.userId, userId)))
-          .where(eq(workspaces.slug, slug));
-        if (!found) throw new WorkspaceNotFoundError();
-        const { role, ...workspace } = found;
-        await tx.execute(sql`select set_config('app.workspace_id', ${workspace.id}, true)`);
-        return fn({ db: tx, userId, workspace, role });
-      }),
+    withWorkspace,
+    withAssistant: async ({ userId, clientId }, slug, creating, fn) => {
+      // Counted separately, so that requests which fail count too.
+      const within = await withUser(userId, async (tx) => {
+        const { rows } = await tx.execute<{ within: boolean | null }>(
+          sql`select app.count_assistant_call(${clientId}, ${slug}, ${creating}) as within`,
+        );
+        return rows[0]?.within ?? null;
+      });
+      if (!within) throw new AssistantRefusedError(within === false);
+      return withWorkspace(userId, slug, async (ctx) => {
+        const { workspaces, assistantGrants: g } = schema;
+        const [grant] = await ctx.db
+          .select({ clientId: g.clientId })
+          .from(g)
+          .innerJoin(workspaces, and(eq(workspaces.id, g.workspaceId), workspaces.assistantsAllowed))
+          .where(and(eq(g.workspaceId, ctx.workspace.id), eq(g.userId, userId), eq(g.clientId, clientId)));
+        if (!grant) throw new AssistantRefusedError(false);
+        return fn(ctx);
+      });
+    },
   };
 }

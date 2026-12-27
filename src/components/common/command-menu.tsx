@@ -39,6 +39,7 @@ function commandsFor({ slug, boards, isAdmin }: Props, query: string, tasks: Fou
     ...boards.map(({ key, name }): Command => ({ id: key, group: "Boards", label: name, hint: key, href: `${base}/b/${key}` })),
     { id: "inbox", group: "Go to", label: "Inbox", href: `${base}/inbox` },
     { id: "members", group: "Go to", label: "Members", href: `${base}/members` },
+    { id: "assistants", group: "Go to", label: "Assistants", href: `${base}/assistants` },
     ...(isAdmin
       ? ([
           { id: "settings", group: "Go to", label: "Workspace settings", href: `${base}/settings` },

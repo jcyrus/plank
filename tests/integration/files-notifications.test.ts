@@ -487,6 +487,7 @@ describe("the worker role", () => {
     expect(functions.rows.map(({ name }) => name)).toEqual([
       "claim_notification_emails",
       "claim_storage_deletions",
+      "expire_assistants",
       "expire_uploads",
       "finish_notification_email",
       "finish_storage_deletion",
