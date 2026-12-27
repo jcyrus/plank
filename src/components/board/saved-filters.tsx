@@ -25,8 +25,10 @@ export function SavedFilters({ saved, filters, people, labels, onChange, onDelet
           <span
             key={one.name}
             className={cn(
-              "flex h-7 shrink-0 items-center rounded-full border text-xs transition-colors max-md:h-9",
-              active ? "border-primary/40 bg-primary/10" : usable && "hover:bg-accent",
+              "flex h-7 shrink-0 items-center rounded-full border text-[12px] transition-colors max-md:h-9",
+              active
+                ? "border-primary/35 bg-primary/10 text-primary-text"
+                : usable && "bg-card shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:bg-secondary/70 dark:bg-white/[0.04]",
             )}
           >
             <button

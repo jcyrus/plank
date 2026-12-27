@@ -162,7 +162,7 @@ function RichText({ initial, people, onMention, onDirty, onSave, handle }: Descr
     [editor, initial, start],
   );
   return (
-    <div className="rounded-lg border border-input transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/10">
+    <div className="overflow-hidden rounded-xl border border-input bg-card transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30 dark:bg-white/[0.04]">
       <Tools editor={editor} />
       <div className="relative">
         <EditorContent editor={editor} />
@@ -239,8 +239,8 @@ function Tools({ editor }: { editor: Editor }) {
   }
 
   return (
-    <div className="border-b">
-      <Toolbar.Root aria-label="Formatting" className="flex flex-wrap gap-0.5 p-1">
+    <div className="border-b bg-column/55">
+      <Toolbar.Root aria-label="Formatting" className="flex flex-wrap gap-0.5 p-1.5">
         {tools.map(([key, label, Icon, act]) => (
           <Toolbar.Button
             key={key}

@@ -11,9 +11,11 @@ import type { PastImport } from "@/services/imports";
 export function PastImports({ slug, imports }: { slug: string; imports: PastImport[] }) {
   if (!imports.length) return null;
   return (
-    <section className="grid gap-3" aria-labelledby="past-imports">
-      <h2 id="past-imports">Past imports</h2>
-      <ul className="divide-y border-y">
+    <section className="grid gap-2.5" aria-labelledby="past-imports">
+      <h2 id="past-imports" className="px-1">
+        Past imports
+      </h2>
+      <ul className="divide-y divide-border/60 rounded-2xl border border-border/80 bg-card shadow-(--card-shadow)">
         {imports.map((item) => (
           <Row key={item.id} slug={slug} item={item} />
         ))}
@@ -27,7 +29,7 @@ function Row({ slug, item }: { slug: string; item: PastImport }) {
   const { mutate, pending, error } = useMutation();
   const tasks = `${item.tasks} ${item.tasks === 1 ? "task" : "tasks"}`;
   return (
-    <li className="grid gap-2 py-2">
+    <li className="grid gap-2 px-4 py-3">
       <div className="flex items-center justify-between gap-4">
         <span className="grid min-w-0">
           <span className="truncate">

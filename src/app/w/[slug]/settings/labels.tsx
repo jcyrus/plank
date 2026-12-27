@@ -21,7 +21,7 @@ const COLOURS: Record<Accent, string> = {
 function ColourSelect({ value, onChange, label }: { value: Accent; onChange: (value: Accent) => void; label: string }) {
   return (
     <span data-accent={value} className="flex items-center gap-2">
-      <span aria-hidden className="size-3 rounded-[2px] bg-(--flag)" />
+      <span aria-hidden className="size-3 shrink-0 rounded-full bg-(--flag) ring-1 ring-black/10 dark:ring-white/15" />
       <NativeSelect aria-label={label} value={value} onChange={(e) => onChange(e.target.value as Accent)}>
         {ACCENTS.map((accent) => (
           <NativeSelectOption key={accent} value={accent}>
@@ -38,10 +38,13 @@ export function LabelSettings({ slug, labels }: { slug: string; labels: Label[] 
   const [name, setName] = useState("");
   const [color, setColor] = useState<Accent>("harbor");
   return (
-    <section className="grid gap-3 border-t pt-6" aria-labelledby="labels">
+    <section
+      className="grid gap-4 rounded-2xl border border-border/80 bg-card p-5 shadow-(--card-shadow)"
+      aria-labelledby="labels"
+    >
       <h2 id="labels">Labels</h2>
       {labels.length > 0 && (
-        <ul className="divide-y border-y">
+        <ul className="divide-y divide-border/60 rounded-xl border border-border/75 bg-column/35">
           {labels.map((label) => (
             <LabelRow key={`${label.id}-${label.name}-${label.color}`} slug={slug} label={label} />
           ))}
@@ -64,7 +67,7 @@ export function LabelSettings({ slug, labels }: { slug: string; labels: Label[] 
           onChange={(event) => setName(event.target.value)}
         />
         <ColourSelect value={color} onChange={setColor} label="New label colour" />
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" className="h-8.5" disabled={pending}>
           Add label
         </Button>
       </form>
@@ -84,7 +87,7 @@ function LabelRow({ slug, label }: { slug: string; label: Label }) {
   const { mutate, pending, error } = useMutation();
   const changed = name.trim() !== label.name || color !== label.color;
   return (
-    <li className="grid gap-1 py-2">
+    <li className="grid gap-1.5 px-3 py-2.5">
       <form
         className="flex flex-wrap items-center gap-2"
         onSubmit={(event) => {

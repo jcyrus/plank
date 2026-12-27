@@ -33,18 +33,19 @@ export function UndoBar({ className }: { className?: string }) {
       {text && (
         <div
           className={cn(
-            "pointer-events-auto flex animate-in items-center gap-3 rounded-lg border bg-popover py-1.5 pr-1.5 pl-3 text-popover-foreground shadow-lg duration-150 fade-in-0 slide-in-from-bottom-2",
+            "glass-floating pointer-events-auto flex animate-in items-center gap-3 rounded-2xl py-1.5 pr-1.5 pl-4 text-[13px] text-popover-foreground duration-150 fade-in-0 slide-in-from-bottom-2",
             !notice && "border-destructive/40 text-destructive",
           )}
         >
-          <span className="min-w-0 py-0.5 wrap-anywhere">{text}</span>
+          <span className="min-w-0 py-0.5 font-medium wrap-anywhere">{text}</span>
           {notice?.offer && (
-            <Button variant="secondary" size="sm" title="Undo (Ctrl Z or ⌘Z)" onClick={run}>
+            <Button variant="secondary" size="sm" className="rounded-[9px]" title="Undo (Ctrl Z or ⌘Z)" onClick={run}>
               Undo
+              <kbd aria-hidden className="ml-0.5 text-[10.5px] font-normal text-muted-foreground max-sm:hidden">⌘Z</kbd>
             </Button>
           )}
           {!notice && (
-            <Button variant="ghost" size="sm" onClick={hide}>
+            <Button variant="ghost" size="sm" className="rounded-[9px]" onClick={hide}>
               Dismiss
             </Button>
           )}

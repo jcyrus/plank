@@ -165,12 +165,14 @@ export function Kanban(props: Props) {
       }}
     >
       {/* relative: keeps screen-reader text, which is absolutely positioned, inside the scroll area. */}
-      <div className="relative -mx-4 flex min-h-0 flex-1 items-start gap-3 overflow-x-auto px-4 pb-3 md:-mx-6 md:px-6">
+      <div className="plank-scroll scroll-fade-x relative -mx-4 flex min-h-0 flex-1 items-start gap-3.5 overflow-x-auto px-4 pb-3 scroll-fade-4 md:-mx-6 md:px-6">
         <SortableContext items={columns.map(({ id }) => id)} strategy={horizontalListSortingStrategy}>
-          {columns.map((column) => (
+          {columns.map((column, index) => (
             <Column
               key={column.id}
               column={column}
+              index={index}
+              columnCount={columns.length}
               cards={(shown.get(column.id) ?? []).flatMap((id) => byId.get(id) ?? [])}
               // Counts the task being dragged where it is now, not where it came from.
               total={
@@ -186,23 +188,35 @@ export function Kanban(props: Props) {
           ))}
         </SortableContext>
         {isAdmin && (
-          <div className="w-60 shrink-0">
+          <div className="w-[16rem] shrink-0">
             {addingColumn ? (
-              <Composer
-                label="Column name"
-                submit="Add column"
-                action={(name) => createColumnAction(slug, { boardId, name })}
-                onClose={() => setAddingColumn(false)}
-              />
+              <div className="rounded-2xl border bg-column p-2.5">
+                <Composer
+                  label="Column name"
+                  submit="Add column"
+                  action={(name) => createColumnAction(slug, { boardId, name })}
+                  onClose={() => setAddingColumn(false)}
+                />
+              </div>
             ) : (
-              <Button variant="ghost" className="text-muted-foreground" onClick={() => setAddingColumn(true)}>
+              <Button
+                variant="ghost"
+                className="h-11 w-full justify-start rounded-2xl border border-dashed border-border/90 px-3.5 text-muted-foreground hover:border-input hover:bg-column/70 hover:text-foreground"
+                onClick={() => setAddingColumn(true)}
+              >
                 <PlusIcon /> Add column
               </Button>
             )}
           </div>
         )}
       </div>
-      <DragOverlay dropAnimation={reducedMotion ? null : DROP}>{active && <CardFace card={active} lifted />}</DragOverlay>
+      <DragOverlay dropAnimation={reducedMotion ? null : DROP}>
+        {active && (
+          <div className="motion-safe:rotate-[1.25deg] motion-safe:scale-[1.02]">
+            <CardFace card={active} lifted />
+          </div>
+        )}
+      </DragOverlay>
     </DndContext>
   );
 }

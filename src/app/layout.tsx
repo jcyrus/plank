@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import { Archivo } from "next/font/google";
+import { Geist_Mono } from "next/font/google";
 import { headers } from "next/headers";
 import { ThemeProvider } from "next-themes";
 import "./globals.css";
 
-const archivo = Archivo({ variable: "--font-archivo", subsets: ["latin", "latin-ext"], axes: ["wdth"] });
+const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: { default: "Plank", template: "%s · Plank" },
@@ -16,7 +16,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   // Every page depends on the visitor, so opt the whole app out of static rendering.
   await headers();
   return (
-    <html lang="en" className={archivo.variable} suppressHydrationWarning>
+    <html lang="en" className={geistMono.variable} suppressHydrationWarning>
       <body>
         <ThemeProvider attribute="class" disableTransitionOnChange>
           {children}

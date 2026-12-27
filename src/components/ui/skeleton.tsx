@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 
 /** A grey stand-in for text or a control. Wrap a group of them in Loading. */
 export function Skeleton({ className }: { className?: string }) {
-  return <span aria-hidden className={cn("block rounded-sm bg-foreground/10", className)} />;
+  return <span aria-hidden className={cn("block rounded-md bg-foreground/[0.06]", className)} />;
 }
 
 /**
@@ -26,9 +26,12 @@ export function ListLoading({ title }: { title: string }) {
       <div className="flex min-h-8 items-center">
         <h1>{title}</h1>
       </div>
-      <Loading label={`Loading ${title.toLowerCase()}`} className="divide-y border-y">
+      <Loading
+        label={`Loading ${title.toLowerCase()}`}
+        className="divide-y divide-border/60 rounded-2xl border bg-card shadow-(--card-shadow)"
+      >
         {["w-1/2", "w-2/3", "w-2/5", "w-3/5", "w-1/2"].map((width, row) => (
-          <div key={row} className="grid gap-2 px-2 py-3">
+          <div key={row} className="grid gap-2 px-4 py-3.5">
             <Skeleton className={cn("h-3.5", width)} />
             <Skeleton className="h-3 w-1/3" />
           </div>

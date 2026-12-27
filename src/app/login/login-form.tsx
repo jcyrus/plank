@@ -112,7 +112,7 @@ export function LoginForm({ next, google, initialError }: Props) {
               autoComplete="one-time-code"
               required
               autoFocus
-              className="h-10 text-lg tracking-[0.2em] tabular-nums md:text-lg"
+              className="h-11 font-mono text-lg tracking-[0.22em] tabular-nums md:text-lg"
               value={code}
               onChange={(event) => setCode(event.target.value)}
             />
@@ -134,9 +134,16 @@ export function LoginForm({ next, google, initialError }: Props) {
         {error}
       </p>
       {google && step === "email" && (
-        <Button type="button" variant="outline" size="lg" disabled={pending} onClick={() => void continueWithGoogle()}>
-          Continue with Google
-        </Button>
+        <>
+          <div className="flex items-center gap-3 text-[11.5px] text-muted-foreground">
+            <span className="h-px flex-1 bg-border" />
+            <span>or</span>
+            <span className="h-px flex-1 bg-border" />
+          </div>
+          <Button type="button" variant="outline" size="lg" disabled={pending} onClick={() => void continueWithGoogle()}>
+            Continue with Google
+          </Button>
+        </>
       )}
     </div>
   );

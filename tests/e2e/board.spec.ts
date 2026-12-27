@@ -622,6 +622,7 @@ test("changes can be undone, but not over someone else's", async () => {
   await member.goto(board);
   const undo = member.getByRole("button", { name: "Undo", exact: true });
   const order = async (name: string) => (await cards(member, name).allTextContents()).map((text) => /WEB-\d+/.exec(text)?.[0]);
+  await expect(cards(member, "In progress")).toHaveCount(2);
   const before = await order("In progress");
   expect(before).toHaveLength(2);
   const first = member.locator("[data-task]", { hasText: before[0]! });
@@ -701,6 +702,7 @@ test("several tasks are changed at once, and one undo takes it back", async () =
   const total = await tasks.count();
   expect(total).toBeGreaterThanOrEqual(3);
   await expect(bar).toHaveCount(0);
+  await expect(row("Fix the header")).toContainText("2020");
   const before = await table();
 
   // Ticking a box does not open the task. Shift ticks everything in between.

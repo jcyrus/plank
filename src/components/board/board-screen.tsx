@@ -1,10 +1,11 @@
 "use client";
 
-import { ArchiveIcon, KeyboardIcon, PlusIcon, SettingsIcon } from "lucide-react";
+import { ArchiveIcon, Columns3Icon, KeyboardIcon, ListIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { createTaskAction, deleteFilterAction, editTasksAction, moveColumnAction, saveFilterAction } from "@/app/w/[slug]/b/actions";
+import { SidebarRevealButton } from "@/components/common/workspace-shell";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsClient } from "@/hooks/use-is-client";
@@ -374,22 +375,45 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
     <BoardContext value={context}>
       <div
         data-saving={pending || undoing.pending || undefined}
-        className={cn("group/board flex flex-col gap-4", view === "board" && "h-[calc(100dvh-5rem)] md:h-[calc(100dvh-3rem)]")}
+        data-inline-sidebar-reveal=""
+        className={cn("group/board flex flex-col gap-3.5", view === "board" && "h-[calc(100dvh-5.25rem)] md:h-[calc(100dvh-2.5rem)]")}
       >
-        <header className="flex flex-wrap items-center gap-2">
-          <h1 className="mr-auto truncate">{board.name}</h1>
-          <div role="group" aria-label="View" className="flex rounded-md border p-0.5">
-            {(["board", "list"] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={view === option}
-                onClick={() => setView(option)}
-                className="rounded-sm px-2 py-1 text-xs text-muted-foreground capitalize transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-accent aria-pressed:font-medium aria-pressed:text-foreground"
-              >
-                {option}
-              </button>
-            ))}
+        <header
+          className={cn(
+            "glass-chrome -mx-4 -mt-4 flex flex-wrap items-center gap-2 border-b px-4 py-2.5 md:-mx-6 md:-mt-5 md:px-6",
+            view === "board" && "sticky top-0 z-20",
+          )}
+        >
+          <div className="mr-auto flex min-w-0 items-center gap-2">
+            <SidebarRevealButton />
+            <h1 className="truncate">{board.name}</h1>
+            <span
+              aria-label={`${visible.length} visible tasks`}
+              className="shrink-0 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-[11.5px] font-medium text-muted-foreground tabular-nums max-sm:hidden"
+            >
+              {visible.length === shownCards.length ? shownCards.length : `${visible.length} / ${shownCards.length}`}
+            </span>
+          </div>
+          <div
+            role="group"
+            aria-label="View"
+            className="flex items-center rounded-[10px] bg-(--segment-track) p-[3px]"
+          >
+            {(["board", "list"] as const).map((option) => {
+              const Icon = option === "board" ? Columns3Icon : ListIcon;
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={view === option}
+                  onClick={() => setView(option)}
+                  className="flex h-6.5 items-center gap-1.5 rounded-[7px] px-2.5 text-[12.5px] font-medium text-muted-foreground capitalize transition-[color,background-color,box-shadow] duration-150 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/40 aria-pressed:bg-(--segment-active) aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.08),0_0_0_1px_rgba(15,23,42,0.04)] dark:aria-pressed:shadow-none"
+                >
+                  <Icon aria-hidden className="size-3.5" />
+                  <span>{option}</span>
+                </button>
+              );
+            })}
           </div>
           <FilterBar
             button={filterButton}
@@ -401,33 +425,39 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
             labels={labels}
             userId={userId}
           />
-          <div className="flex">
+          <div className="flex items-center gap-0.5 rounded-[9px] bg-foreground/[0.045] p-0.5">
             <Button
               variant="ghost"
               size="icon-sm"
               aria-label="Keyboard shortcuts"
               title="Keyboard shortcuts (?)"
-              className="max-md:hidden"
+              className="size-6.5 rounded-[7px] text-muted-foreground hover:bg-card hover:text-foreground hover:shadow-xs max-md:hidden dark:hover:bg-white/[0.1]"
               onClick={() => setShowShortcuts(true)}
             >
-              <KeyboardIcon />
+              <KeyboardIcon className="size-3.5" />
             </Button>
             <Link
               href={`/w/${slug}/b/${board.key}/archive`}
               aria-label="Archived tasks"
               title="Archived tasks"
-              className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+              className={cn(
+                buttonVariants({ variant: "ghost", size: "icon-sm" }),
+                "size-6.5 rounded-[7px] text-muted-foreground hover:bg-card hover:text-foreground hover:shadow-xs dark:hover:bg-white/[0.1]",
+              )}
             >
-              <ArchiveIcon />
+              <ArchiveIcon className="size-3.5" />
             </Link>
             {isAdmin && (
               <Link
                 href={`/w/${slug}/b/${board.key}/settings`}
                 aria-label="Board settings"
                 title="Board settings"
-                className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+                className={cn(
+                  buttonVariants({ variant: "ghost", size: "icon-sm" }),
+                  "size-6.5 rounded-[7px] text-muted-foreground hover:bg-card hover:text-foreground hover:shadow-xs dark:hover:bg-white/[0.1]",
+                )}
               >
-                <SettingsIcon />
+                <SettingsIcon className="size-3.5" />
               </Link>
             )}
           </div>
@@ -478,14 +508,18 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
       </div>
       <Sheet open={showShortcuts} onOpenChange={setShowShortcuts}>
         <SheetContent>
-          <SheetHeader>
+          <SheetHeader className="border-b pb-3.5">
             <SheetTitle>Keyboard shortcuts</SheetTitle>
           </SheetHeader>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 px-4">
+          <dl className="plank-scroll grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-2.5 overflow-y-auto px-5 pb-6">
             {SHORTCUTS.map(([keys, action]) => (
               <div key={keys} className="contents">
-                <dt className="font-medium">{keys}</dt>
-                <dd className="text-muted-foreground">{action}</dd>
+                <dt>
+                  <kbd className="inline-flex rounded-[6px] border bg-column px-1.5 py-0.5 text-[11px] font-medium text-foreground shadow-[0_1px_0_rgba(15,23,42,0.06)]">
+                    {keys}
+                  </kbd>
+                </dt>
+                <dd className="text-[13px] text-muted-foreground">{action}</dd>
               </div>
             ))}
           </dl>

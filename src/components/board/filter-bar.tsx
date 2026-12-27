@@ -67,8 +67,28 @@ export function FilterBar({ button, saved, onSave, filters, onChange, people, la
   return (
     <div className="flex items-center gap-1">
       <DropdownMenu>
-        <DropdownMenuTrigger ref={button} render={<Button variant="outline" size="sm" />}>
-          <ListFilterIcon /> Filter{count > 0 && ` (${count})`}
+        <DropdownMenuTrigger
+          ref={button}
+          render={
+            <Button
+              variant="outline"
+              size="sm"
+              className={count > 0 ? "border-primary/30 bg-primary/[0.08] text-primary-text hover:bg-primary/[0.12]" : undefined}
+            />
+          }
+        >
+          <ListFilterIcon /> Filter
+          {count > 0 && (
+            <>
+              <span className="sr-only"> ({count})</span>
+              <span
+                aria-hidden
+                className="ml-0.5 rounded-full bg-primary px-1.5 text-[10.5px] leading-4 font-semibold text-primary-foreground tabular-nums"
+              >
+                {count}
+              </span>
+            </>
+          )}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52">
           <DropdownMenuSub>
@@ -164,7 +184,7 @@ function SaveFilter({ saved, onSave }: { saved: SavedFilter[]; onSave: (name: st
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
-          <Button type="submit" size="sm" className="h-8">
+          <Button type="submit" size="sm" className="h-8.5">
             {taken ? "Replace" : "Save"}
           </Button>
         </form>

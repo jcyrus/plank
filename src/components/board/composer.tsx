@@ -70,7 +70,7 @@ export function TaskComposer({
 }) {
   return (
     <form
-      className="grid gap-2"
+      className="grid gap-2 rounded-[11px] bg-card p-2.5 shadow-(--card-shadow) ring-1 ring-ring/35"
       onSubmit={(event) => {
         event.preventDefault();
         if (value.trim()) onCreate(value.trim());
@@ -86,7 +86,7 @@ export function TaskComposer({
         maxLength={500}
         value={value}
         onChange={(event) => onValueChange(event.target.value)}
-        className="bg-background"
+        className="border-transparent bg-transparent px-1 shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
       />
       <div className="flex gap-1.5">
         <Button type="submit" size="sm">

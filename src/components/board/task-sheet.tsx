@@ -40,7 +40,9 @@ export function TaskSheet({ detail, missing }: Props) {
   return (
     <>
       {/* An open panel covers the page, so the bar moves into it. */}
-      {!open && <UndoBar className="fixed inset-x-4 bottom-4 md:left-60 md:group-has-data-bulk-bar/board:bottom-18" />}
+      {!open && (
+        <UndoBar className="fixed inset-x-4 bottom-4 md:left-[14.75rem] md:group-data-[sidebar-collapsed]/shell:left-0 md:group-has-data-bulk-bar/board:bottom-18" />
+      )}
       {missing && !openId && params.has("task") && (
         <ErrorBanner
           message="That task does not exist, or it has been deleted."
@@ -59,7 +61,7 @@ export function TaskSheet({ detail, missing }: Props) {
           initialFocus={panel}
           // The card may have moved to another column, where it is a new element.
           finalFocus={() => returnFocus(document.querySelector<HTMLElement>(`[data-task="${CSS.escape(shownId ?? "")}"]`))}
-          className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
+          className="plank-scroll gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-[38rem]"
         >
           {task && <TaskPanel key={task.id} task={task} loaded={loaded} />}
           {open && <UndoBar className="sticky bottom-4 mt-auto px-4" />}

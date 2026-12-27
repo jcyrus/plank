@@ -20,9 +20,11 @@ export default async function ImportPage({ params }: PageProps<"/w/[slug]/import
   });
   if (!data) notFound();
   return (
-    <div className="grid max-w-2xl gap-8">
+    <div className="grid max-w-2xl gap-6">
       <h1>Import tasks</h1>
-      <Importer slug={slug} boards={data.boards} members={data.members} />
+      <section className="rounded-2xl border border-border/80 bg-card p-5 shadow-(--card-shadow)">
+        <Importer slug={slug} boards={data.boards} members={data.members} />
+      </section>
       <PastImports slug={slug} imports={data.imports} />
     </div>
   );

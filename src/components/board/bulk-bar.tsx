@@ -27,7 +27,10 @@ interface Props {
 export function BulkBar({ ref, cards, onEdit, onArchive, onClear }: Props) {
   const { labels } = useBoard();
   return (
-    <div className="pointer-events-none fixed right-4 bottom-4 left-60 z-30 flex justify-center max-md:hidden" data-bulk-bar>
+    <div
+      className="pointer-events-none fixed right-4 bottom-4 left-[14.75rem] z-30 flex justify-center transition-[left] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] group-data-[sidebar-collapsed]/shell:left-0 max-md:hidden"
+      data-bulk-bar
+    >
       <div
         ref={ref}
         role="toolbar"
@@ -38,9 +41,11 @@ export function BulkBar({ ref, cards, onEdit, onArchive, onClear }: Props) {
           event.preventDefault();
           onClear();
         }}
-        className="pointer-events-auto flex animate-in items-center gap-0.5 rounded-xl bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/10 duration-150 fade-in-0 slide-in-from-bottom-2"
+        className="glass-floating pointer-events-auto flex animate-in items-center gap-0.5 rounded-2xl p-1.5 text-popover-foreground duration-150 fade-in-0 slide-in-from-bottom-2"
       >
-        <span className="px-2 font-medium whitespace-nowrap tabular-nums">{cards.length} selected</span>
+        <span className="mr-1 border-r border-border/80 pr-3 pl-2.5 text-[13px] font-semibold whitespace-nowrap tabular-nums">
+          {cards.length} selected
+        </span>
         {MENUS.filter(({ field }) => field !== "labels" || labels.length).map(({ field, name, Icon }) => (
           <DropdownMenu key={field}>
             <DropdownMenuTrigger render={<Button variant="ghost" size="sm" />}>

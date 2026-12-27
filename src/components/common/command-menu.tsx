@@ -1,6 +1,6 @@
 "use client";
 
-import { SearchIcon } from "lucide-react";
+import { ArrowRightIcon, FileTextIcon, KanbanIcon, SearchIcon, SunMoonIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
@@ -25,6 +25,13 @@ interface Props {
   boards: { key: string; name: string }[];
   isAdmin: boolean;
 }
+
+const GROUP_ICONS = {
+  Tasks: FileTextIcon,
+  Boards: KanbanIcon,
+  "Go to": ArrowRightIcon,
+  Appearance: SunMoonIcon,
+} as const;
 
 function commandsFor({ slug, boards, isAdmin }: Props, query: string, tasks: FoundTask[]): Command[] {
   const base = `/w/${slug}`;
@@ -141,71 +148,111 @@ export function CommandMenu({ slug, boards, isAdmin }: Props) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex items-center gap-2 rounded-md px-2 py-1.5 text-muted-foreground -outline-offset-2 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:mt-2"
+        className="flex h-8.5 items-center gap-2 rounded-[9px] bg-card/85 px-2.5 text-[13px] text-muted-foreground shadow-[0_1px_2px_rgba(15,23,42,0.04),0_0_0_1px_rgba(15,23,42,0.06)] -outline-offset-2 transition-[color,background-color,box-shadow] duration-150 hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:size-8 max-md:justify-center max-md:bg-transparent max-md:px-0 max-md:shadow-none dark:bg-white/[0.06] dark:shadow-[0_0_0_1px_rgba(255,255,255,0.07)] dark:hover:bg-white/[0.1]"
       >
-        <SearchIcon className="size-4 shrink-0" />
+        <SearchIcon className="size-3.5 shrink-0" />
         <span className="max-md:sr-only">Search</span>
-        <kbd className="ml-auto font-sans text-xs max-md:hidden" aria-hidden>
+        <kbd
+          className="ml-auto rounded-[5px] bg-foreground/[0.05] px-1.5 py-0.5 text-[11px] leading-none font-medium text-muted-foreground max-md:hidden"
+          aria-hidden
+        >
           {isClient && (/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘K" : "Ctrl K")}
         </kbd>
       </button>
       {/* Removed at once on closing. Left to fade out, it could be reused behind a task, hidden from screen readers. */}
       {open && (
         <Dialog open onOpenChange={change}>
-          <DialogContent showCloseButton={false} className="top-[15%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-lg">
+          <DialogContent showCloseButton={false} className="top-[14%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-[540px]">
             <DialogTitle className="sr-only">Search</DialogTitle>
-            <input
-              autoFocus
-              role="combobox"
-              aria-label="Search tasks and boards"
-              aria-expanded={commands.length > 0}
-              aria-controls={id}
-              aria-activedescendant={commands.length ? `${id}-${index}` : undefined}
-              placeholder="Search tasks by title or key, or go to a board"
-              value={text}
-              maxLength={200}
-              onChange={(event) => {
-                setText(event.target.value);
-                setActive(0);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                  event.preventDefault();
-                  move(event.key === "ArrowDown" ? 1 : -1);
-                }
-                if (event.key !== "Enter") return;
-                // Never open a match for older text: wait for the results, then open the first.
-                if (settled) run(commands[index]);
-                else submitted.current = query;
-              }}
-              className="w-full border-b bg-transparent px-4 py-3 text-base outline-none placeholder:text-muted-foreground md:text-sm"
-            />
-            <ul ref={list} id={id} role="listbox" aria-label="Results" className="max-h-80 overflow-y-auto p-1.5">
-              {commands.map((command, i) => (
-                <li key={`${command.group}-${command.id}`} role="presentation">
-                  {command.group !== commands[i - 1]?.group && (
-                    <div aria-hidden className="px-2.5 pt-2 pb-1 text-xs text-muted-foreground">
-                      {command.group}
+            <div className="flex items-center gap-2.5 border-b border-border/80 px-4">
+              <SearchIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              <input
+                autoFocus
+                role="combobox"
+                aria-label="Search tasks and boards"
+                aria-expanded={commands.length > 0}
+                aria-controls={id}
+                aria-activedescendant={commands.length ? `${id}-${index}` : undefined}
+                placeholder="Search tasks by title or key, or go to a board"
+                value={text}
+                maxLength={200}
+                onChange={(event) => {
+                  setText(event.target.value);
+                  setActive(0);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                    event.preventDefault();
+                    move(event.key === "ArrowDown" ? 1 : -1);
+                  }
+                  if (event.key !== "Enter") return;
+                  // Never open a match for older text: wait for the results, then open the first.
+                  if (settled) run(commands[index]);
+                  else submitted.current = query;
+                }}
+                className="w-full bg-transparent py-3.5 text-[15px] outline-none placeholder:text-muted-foreground/80"
+              />
+              <kbd
+                aria-hidden
+                className="shrink-0 rounded-[5px] border bg-foreground/[0.04] px-1.5 py-0.5 text-[10.5px] leading-none font-medium text-muted-foreground"
+              >
+                Esc
+              </kbd>
+            </div>
+            <ul ref={list} id={id} role="listbox" aria-label="Results" className="plank-scroll max-h-80 overflow-y-auto p-1.5">
+              {commands.map((command, i) => {
+                const Icon = GROUP_ICONS[command.group];
+                return (
+                  <li key={`${command.group}-${command.id}`} role="presentation">
+                    {command.group !== commands[i - 1]?.group && (
+                      <div aria-hidden className="px-2.5 pt-2.5 pb-1 text-[11px] font-semibold text-muted-foreground/85">
+                        {command.group}
+                      </div>
+                    )}
+                    <div
+                      id={`${id}-${i}`}
+                      role="option"
+                      aria-selected={i === index}
+                      onMouseMove={() => i !== index && setActive(i)}
+                      onClick={() => run(command)}
+                      className={cn(
+                        "flex cursor-pointer items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-[13.5px] transition-colors",
+                        i === index && "bg-primary/10 text-foreground dark:bg-primary/20",
+                      )}
+                    >
+                      <Icon
+                        aria-hidden
+                        className={cn(
+                          "size-4 shrink-0 text-muted-foreground",
+                          i === index && "text-primary-text",
+                        )}
+                      />
+                      <span className="min-w-0 flex-1 truncate font-medium">{command.label}</span>
+                      {command.hint && (
+                        <span className="shrink-0 rounded-[5px] bg-foreground/[0.05] px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                          {command.hint}
+                        </span>
+                      )}
                     </div>
-                  )}
-                  <div
-                    id={`${id}-${i}`}
-                    role="option"
-                    aria-selected={i === index}
-                    onMouseMove={() => i !== index && setActive(i)}
-                    onClick={() => run(command)}
-                    className={cn("flex cursor-pointer items-center gap-3 rounded-md px-2.5 py-1.5", i === index && "bg-accent")}
-                  >
-                    <span className="min-w-0 flex-1 truncate">{command.label}</span>
-                    {command.hint && <span className="shrink-0 text-xs text-muted-foreground">{command.hint}</span>}
-                  </div>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
-            <p role="status" className="px-4 pb-3 text-muted-foreground empty:hidden">
+            <p role="status" className="px-4 py-3 text-[13px] text-muted-foreground empty:hidden">
               {query && settled && results.failed && "Search is not responding. Try again in a moment."}
               {query && settled && !results.failed && !commands.length && `Nothing matches "${query}".`}
             </p>
+            <div className="flex items-center gap-4 border-t border-border/70 bg-foreground/[0.025] px-4 py-2 text-[11px] text-muted-foreground max-md:hidden">
+              <span className="flex items-center gap-1">
+                <kbd className="rounded-[4px] border bg-card/80 px-1 py-0.5 leading-none">↑↓</kbd> Navigate
+              </span>
+              <span className="flex items-center gap-1">
+                <kbd className="rounded-[4px] border bg-card/80 px-1 py-0.5 leading-none">↵</kbd> Open
+              </span>
+              <span className="flex items-center gap-1">
+                <kbd className="rounded-[4px] border bg-card/80 px-1 py-0.5 leading-none">Esc</kbd> Close
+              </span>
+            </div>
           </DialogContent>
         </Dialog>
       )}

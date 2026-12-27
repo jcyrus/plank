@@ -107,7 +107,7 @@ export function Attachments({ slug, taskId, files, userId, canEdit, isAdmin, lim
         )}
       </div>
       {files.length > 0 && (
-        <ul className="divide-y border-y">
+        <ul className="divide-y divide-border/60 rounded-xl border bg-card">
           {files.map((file) => (
             <FileRow key={file.id} slug={slug} file={file} canDelete={isAdmin || (canEdit && file.uploadedBy === userId)} />
           ))}
@@ -135,17 +135,19 @@ function FileRow({ slug, file, canDelete }: { slug: string; file: Attachment; ca
   const [confirming, setConfirming] = useState(false);
   const { mutate, pending, error, dismiss } = useMutation();
   return (
-    <li className="grid gap-1 py-1.5">
+    <li className="grid gap-1 px-3 py-2.5">
       <div className="flex items-center gap-2">
         <a
           href={`/w/${slug}/files/${file.id}`}
           download
-          className="flex min-w-0 items-center gap-2 underline-offset-4 hover:underline"
+          className="flex min-w-0 items-center gap-2 font-medium underline-offset-4 hover:underline"
         >
-          <DownloadIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <DownloadIcon aria-hidden className="size-4 shrink-0 text-primary-text" />
           <span className="truncate">{file.name}</span>
         </a>
-        <span className="shrink-0 text-xs text-muted-foreground">{formatSize(file.size)}</span>
+        <span className="shrink-0 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-[11px] text-muted-foreground tabular-nums">
+          {formatSize(file.size)}
+        </span>
         {canDelete && !confirming && (
           <Button
             variant="ghost"

@@ -27,7 +27,7 @@ export function NewBoardForm({ slug }: { slug: string }) {
           name="key"
           required
           maxLength={10}
-          className="w-32"
+          className="w-32 font-mono uppercase"
           value={key}
           onChange={(e) => setCustomKey(e.target.value.toUpperCase())}
         />

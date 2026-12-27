@@ -111,11 +111,14 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
 
   const attached = labels.filter(({ id }) => shown.labelIds.includes(id));
   return (
-    <div data-saving={pending || undefined} className="grid gap-5 p-5">
-      <div className="grid gap-1 pr-8">
-        <p className="text-xs text-muted-foreground tabular-nums">
+    <div data-saving={pending || undefined} className="flex min-h-full flex-col">
+      <div className="glass-chrome sticky top-0 z-10 flex items-center gap-2 border-b px-5 py-3 pr-14 sm:rounded-t-2xl">
+        <span className="inline-flex items-center rounded-[6px] bg-foreground/[0.06] px-2 py-0.5 font-mono text-[11.5px] font-medium text-muted-foreground tabular-nums">
           {boardKey}-{task.number}
-        </p>
+        </span>
+      </div>
+      <div className="grid flex-1 content-start gap-5 p-5">
+      <div className="grid gap-1">
         <SheetTitle className="sr-only">{shown.title}</SheetTitle>
         {canEdit ? (
           <TitleEditor
@@ -124,13 +127,13 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
             onDraft={(dirty) => setDraft("title", dirty)}
           />
         ) : (
-          <p className="text-lg font-semibold wrap-anywhere">{shown.title}</p>
+          <p className="text-[19px] leading-snug font-semibold tracking-[-0.02em] wrap-anywhere">{shown.title}</p>
         )}
       </div>
       <ErrorBanner message={error} onDismiss={dismiss} />
       {task.archived && (
-        <div className="flex items-center justify-between gap-3 rounded-md bg-muted px-3 py-2">
-          <p>This task is archived.</p>
+        <div className="flex items-center justify-between gap-3 rounded-[11px] border bg-column/80 px-3.5 py-2.5">
+          <p className="text-[13px] font-medium">This task is archived.</p>
           {canEdit && (
             <Button size="sm" variant="outline" onClick={() => edit({ archived: false, aboveId: null, belowId: null })}>
               Restore
@@ -139,7 +142,7 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
         </div>
       )}
 
-      <dl className="grid grid-cols-[6rem_1fr] items-center gap-y-2 [&_dt]:text-muted-foreground">
+      <dl className="grid grid-cols-[6.5rem_1fr] items-center gap-x-2 gap-y-2.5 rounded-xl border border-border/75 bg-column/60 p-3.5 [&_dt]:text-[12.5px] [&_dt]:font-medium [&_dt]:text-muted-foreground">
         <dt id="field-column">Column</dt>
         <dd>
           {canEdit && !task.archived ? (
@@ -284,7 +287,7 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
       )}
 
       {canEdit && (
-        <div className="flex gap-2 border-t pt-4">
+        <div className="flex items-center gap-2 border-t pt-4">
           {!task.archived && (
             <Button
               variant="outline"
@@ -320,6 +323,7 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
           )}
         </div>
       )}
+      </div>
     </div>
   );
 }
@@ -368,10 +372,10 @@ function Comments({
     },
   ]);
   return (
-    <section className="grid gap-4 border-t pt-4" aria-label="Comments">
+    <section className="grid gap-4 border-t pt-5" aria-label="Comments">
       <h2>Comments</h2>
       {shown.length > 0 && (
-        <ul className="grid gap-4">
+        <ul className="grid gap-3">
           {shown.map((comment) => (
             <CommentItem
               key={comment.id}
@@ -439,7 +443,7 @@ function TitleEditor({
         event.preventDefault();
         event.currentTarget.blur();
       }}
-      className="-ml-2 min-h-0 resize-none border-transparent bg-transparent px-2 py-1 text-lg leading-snug font-semibold hover:border-input md:text-lg dark:bg-transparent"
+      className="-ml-2 min-h-0 resize-none rounded-[9px] border-transparent bg-transparent px-2 py-1 text-[19px] leading-snug font-semibold tracking-[-0.02em] shadow-none hover:border-border hover:bg-column/50 focus-visible:border-ring focus-visible:bg-card md:text-[19px] dark:bg-transparent dark:hover:bg-white/[0.04] dark:focus-visible:bg-white/[0.06]"
     />
   );
 }
@@ -535,7 +539,13 @@ function Description({
             </Button>
           )}
         </div>
-        {task.description ? rendered : <p className="text-muted-foreground">No description.</p>}
+        {task.description ? (
+          <div className="rounded-xl border border-border/60 bg-column/25 p-3.5">{rendered}</div>
+        ) : (
+          <p className="rounded-xl border border-dashed border-border/90 px-3.5 py-4 text-[13px] text-muted-foreground">
+            No description.
+          </p>
+        )}
       </section>
     );
   }
@@ -669,7 +679,7 @@ function CommentEditor({
           {error}
         </p>
       )}
-      <div className="flex gap-2">
+      <div className="flex items-center gap-2">
         <Button type="submit" size="sm" disabled={pending || !body.trim()}>
           {submit}
         </Button>
@@ -686,6 +696,9 @@ function CommentEditor({
             Cancel
           </Button>
         )}
+        <span className="ml-auto text-[11px] text-muted-foreground max-md:hidden">
+          <kbd className="rounded-[4px] border bg-column px-1 py-0.5 leading-none">⌘↵</kbd> to send
+        </span>
       </div>
     </form>
   );
@@ -711,10 +724,21 @@ function CommentItem({
 }) {
   const [mode, setMode] = useState<"read" | "edit" | "delete">("read");
   const { mutate, pending, error } = useMutation();
+  const initials = (comment.author || "?")
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => [...word][0]?.toUpperCase())
+    .join("");
   return (
-    <li className="grid gap-1">
+    <li className="grid gap-2 rounded-xl border border-border/75 bg-column/35 p-3.5">
       <div className="flex min-h-6 items-center gap-2 text-xs text-muted-foreground">
-        <span className="font-medium text-foreground">{comment.author}</span>
+        <span
+          aria-hidden
+          className="grid size-5.5 shrink-0 place-items-center rounded-full bg-secondary text-[10px] font-semibold text-secondary-foreground"
+        >
+          {initials}
+        </span>
+        <span className="font-semibold text-foreground">{comment.author}</span>
         {saving ? <span>Saving</span> : <LocalTime date={comment.createdAt} />}
         {comment.authorId === null && <span>Imported</span>}
         {comment.edited && <span>Edited</span>}
