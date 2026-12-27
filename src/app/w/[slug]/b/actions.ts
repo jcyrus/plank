@@ -5,6 +5,7 @@ import type { z } from "zod";
 import type { ActionState } from "@/lib/action";
 import { workspaceAction } from "@/lib/workspace-action";
 import * as boards from "@/services/boards";
+import * as saved from "@/services/saved-filters";
 import * as taskEdits from "@/services/task-edits";
 import * as tasks from "@/services/tasks";
 
@@ -94,6 +95,14 @@ export async function deleteLabelAction(
   input: z.input<typeof boards.deleteLabelInput>,
 ): Promise<ActionState> {
   return workspaceAction(slug, boards.deleteLabelInput, input, boards.deleteLabel);
+}
+
+export async function saveFilterAction(slug: string, input: z.input<typeof saved.saveFilterInput>): Promise<ActionState> {
+  return workspaceAction(slug, saved.saveFilterInput, input, saved.saveFilter, saved.savedFilterError);
+}
+
+export async function deleteFilterAction(slug: string, input: z.input<typeof saved.deleteFilterInput>): Promise<ActionState> {
+  return workspaceAction(slug, saved.deleteFilterInput, input, saved.deleteFilter);
 }
 
 export async function createTaskAction(slug: string, input: z.input<typeof tasks.newTaskInput>): Promise<ActionState> {

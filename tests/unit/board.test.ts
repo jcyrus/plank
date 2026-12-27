@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Filters, isOverdue, localDate, matches, readFilters, writeFilters } from "@/lib/filters";
+import { changeSaved, type Filters, isOverdue, knownFilters, localDate, matches, readFilters, sameFilters, writeFilters } from "@/lib/filters";
 import { moveItem } from "@/lib/move-item";
 import type { TaskCard } from "@/services/boards";
 
@@ -55,6 +55,23 @@ describe("filters", () => {
   });
   it("ignore values they do not know", () => {
     expect(readFilters(new URLSearchParams("priority=huge&due=someday"))).toEqual(none);
+  });
+  it("are the same whatever the order, and drop what is gone unless nothing would be left", () => {
+    const filters: Filters = { ...none, assignees: ["ann", "none"], labels: ["bug", "copy"] };
+    expect(sameFilters(filters, { ...filters, labels: ["copy", "bug"] })).toBe(true);
+    expect(sameFilters(filters, { ...filters, labels: ["copy"] })).toBe(false);
+    expect(sameFilters(filters, { ...filters, due: "week" })).toBe(false);
+    expect(knownFilters(filters, [], [{ id: "bug" }])).toEqual({ ...none, assignees: ["none"], labels: ["bug"] });
+    expect(knownFilters(filters, [{ id: "ann" }], [])).toBeNull();
+    expect(knownFilters({ ...none, assignees: ["ann"], due: "week" }, [], [])).toBeNull();
+  });
+  it("are saved in name order, replaced by name and deleted", () => {
+    const save = (name: string, filters: Filters | null = none) => ({ name, filters });
+    const saved = ["Week 10", "week 2", "Bugs"].reduce((list, name) => changeSaved(list, save(name)), [] as { name: string; filters: Filters }[]);
+    expect(saved.map(({ name }) => name)).toEqual(["Bugs", "week 2", "Week 10"]);
+    const replaced = changeSaved(saved, save("WEEK 2", { ...none, due: "week" }));
+    expect(replaced.map(({ name, filters }) => [name, filters.due])).toEqual([["Bugs", null], ["WEEK 2", "week"], ["Week 10", null]]);
+    expect(changeSaved(replaced, save("bugs", null)).map(({ name }) => name)).toEqual(["WEEK 2", "Week 10"]);
   });
   it("match any value within a filter and every filter together", () => {
     const task = card({ assigneeIds: ["u3", "u1"], labelIds: ["l1"], priority: "high", dueDate: "2026-02-06" });

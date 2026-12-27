@@ -37,6 +37,7 @@ import {
   taskError,
 } from "@/services/tasks";
 import { applyEdits, type BulkChange, reverseEdits } from "@/lib/task-change";
+import { deleteFilter, listSavedFilters, saveFilter, savedFilterError, saveFilterInput } from "@/services/saved-filters";
 import { editTasks, editTasksInput } from "@/services/task-edits";
 import { createPool } from "./database";
 
@@ -524,6 +525,63 @@ describe("changing several tasks", () => {
       ...taskIds.map((id) => move(id, cols[1]!, null, null)),
     ]);
     expect(await cards()).toHaveLength(4);
+  });
+});
+
+describe("saved filters", () => {
+  const urgent = { assignees: [], labels: [], priorities: ["urgent" as const], due: null };
+  const week = { ...urgent, priorities: [], due: "week" as const };
+  const save = (who: Who, name: string, filters: typeof urgent | typeof week = urgent) =>
+    run(who, (ctx) => saveFilter(ctx, { boardId: board, name, filters }));
+  const list = (who: Who) => run(who, (ctx) => listSavedFilters(ctx, board));
+
+  it("belong to one person, viewers included", async () => {
+    await save("viewer", "Mine");
+    await save("member", "Mine", week);
+    expect(await list("viewer")).toEqual([{ name: "Mine", filters: urgent }]);
+    expect(await list("member")).toEqual([{ name: "Mine", filters: week }]);
+    expect(await list("admin")).toEqual([]);
+    await run("admin", (ctx) => deleteFilter(ctx, { boardId: board, name: "Mine" }));
+    expect(await list("viewer")).toHaveLength(1);
+  });
+
+  it("stay private even if application code forgets to check", async () => {
+    await save("member", "Mine");
+    expect((await raw("admin", wsA, (c) => c.query("select * from saved_filters"))).rows).toEqual([]);
+    expect((await raw("other", wsB, (c) => c.query("select * from saved_filters"))).rows).toEqual([]);
+    expect((await raw("admin", wsA, (c) => c.query("delete from saved_filters"))).rowCount).toBe(0);
+    const insert = "insert into saved_filters (workspace_id, board_id, user_id, name, filters) values ($1, $2, $3, 'x', '{}')";
+    await expect(raw("admin", wsA, (c) => c.query(insert, [wsA, board, ids.member]))).rejects.toMatchObject(DENIED);
+    await expect(raw("other", wsA, (c) => c.query(insert, [wsA, board, ids.other]))).rejects.toMatchObject(DENIED);
+    await expect(raw("member", wsA, (c) => c.query("update saved_filters set name = 'y'"))).rejects.toMatchObject(DENIED);
+  });
+
+  it("are replaced by name, and limited in number", async () => {
+    await save("member", "My week");
+    await save("member", "MY WEEK", week);
+    expect(await list("member")).toEqual([{ name: "MY WEEK", filters: week }]);
+    for (let i = 1; i < 50; i += 1) await save("member", `f${i}`);
+    await expect(save("member", "one more")).rejects.toThrow("Delete one first");
+    await save("member", "f1", week);
+    expect(await list("member")).toHaveLength(50);
+  });
+
+  it("cannot reach another workspace's board, and refuse nonsense", async () => {
+    const error = await save("other", "x").catch((e: unknown) => savedFilterError(e));
+    expect(error).toBeInstanceOf(UserError);
+    const valid = (filters: unknown) => saveFilterInput.safeParse({ boardId: board, name: "x", filters }).success;
+    expect(valid(urgent)).toBe(true);
+    expect(valid({ ...urgent, priorities: [] })).toBe(false);
+    expect(valid({ ...urgent, assignees: ["<script>"] })).toBe(false);
+  });
+
+  it("go when the person leaves or the board is deleted", async () => {
+    await save("member", "x");
+    await save("viewer", "x");
+    await owner.query("delete from memberships where user_id = $1", [ids.member]);
+    expect((await owner.query("select user_id from saved_filters")).rows).toEqual([{ user_id: ids.viewer }]);
+    await owner.query("delete from boards where id = $1", [board]);
+    expect((await owner.query("select 1 from saved_filters")).rows).toEqual([]);
   });
 });
 
