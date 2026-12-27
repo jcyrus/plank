@@ -43,7 +43,7 @@ export default async function BoardSettingsPage({ params }: PageProps<"/w/[slug]
   const { board, order } = data;
   const index = order.indexOf(board.id);
   return (
-    <div className="grid max-w-2xl gap-6">
+    <div className="mx-auto grid w-full max-w-2xl gap-6">
       <div className="grid gap-1.5">
         <Link
           href={`/w/${slug}/b/${board.key}`}

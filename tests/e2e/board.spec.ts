@@ -108,6 +108,28 @@ test("an admin sets up a board, its columns and labels", async () => {
   await shot(admin, "labels");
 });
 
+test("narrow pages center within the workspace and fit mobile screens", async () => {
+  const original = admin.viewportSize()!;
+  try {
+    for (const path of ["settings", "members", "inbox", "import", "boards/new", "b/WEB/settings", "b/WEB/archive"]) {
+      await admin.setViewportSize({ width: 1800, height: 900 });
+      await admin.goto(`/w/${slug}/${path}`);
+      const main = admin.getByRole("main");
+      await expect(main.locator("h1")).toBeVisible();
+      const offset = await main.evaluate((el) => {
+        const area = el.getBoundingClientRect();
+        const content = el.querySelector("h1")!.closest("main > div")!.getBoundingClientRect();
+        return Math.abs((content.left - area.left) - (area.right - content.right));
+      });
+      expect(offset, path).toBeLessThan(2);
+      await admin.setViewportSize({ width: 390, height: 844 });
+      await expect.poll(() => admin.evaluate(() => document.documentElement.scrollWidth), { message: path }).toBeLessThanOrEqual(390);
+    }
+  } finally {
+    await admin.setViewportSize(original);
+  }
+});
+
 test("a workspace viewer administers a restricted board without workspace privileges", async () => {
   await admin.goto(board + "/settings");
   admin.once("dialog", (dialog) => dialog.accept());

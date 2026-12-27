@@ -20,7 +20,7 @@ export default async function SettingsPage({ params }: PageProps<"/w/[slug]/sett
   }));
   if (role !== "admin") notFound();
   return (
-    <div className="grid max-w-2xl gap-6">
+    <div className="mx-auto grid w-full max-w-2xl gap-6">
       <header className="grid gap-2">
         <h1>Workspace settings</h1>
         <nav aria-label="Settings sections" className="flex gap-5 text-sm font-medium text-primary-text">

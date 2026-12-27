@@ -17,7 +17,7 @@ export default async function ArchivePage({ params }: PageProps<"/w/[slug]/b/[ke
   const { board, cards } = data;
   const href = `/w/${slug}/b/${board.key}`;
   return (
-    <div className="grid max-w-2xl gap-5">
+    <div className="mx-auto grid w-full max-w-2xl gap-5">
       <div className="grid gap-1.5">
         <Link
           href={href}

@@ -10,7 +10,7 @@ export default async function NewBoardPage({ params }: PageProps<"/w/[slug]/boar
   const { slug } = await params;
   if ((await loadWorkspace(slug, async ({ role }) => role)) !== "admin") notFound();
   return (
-    <div className="grid max-w-lg gap-6">
+    <div className="mx-auto grid w-full max-w-lg gap-6">
       <h1>New board</h1>
       <section className="rounded-2xl border border-border/80 bg-card p-5 shadow-(--card-shadow)">
         <NewBoardForm slug={slug} />

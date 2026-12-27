@@ -30,7 +30,7 @@ export default async function ImportPage({ params }: PageProps<"/w/[slug]/import
   });
   if (!data) notFound();
   return (
-    <div className="grid max-w-2xl gap-6">
+    <div className="mx-auto grid w-full max-w-2xl gap-6">
       <h1>Import tasks</h1>
       <section className="rounded-2xl border border-border/80 bg-card p-5 shadow-(--card-shadow)">
         <Importer slug={slug} boards={data.boards} members={data.members} />
