@@ -260,6 +260,9 @@ describe("creating tasks", () => {
       { title: "Ship it", description: "**Now**", column_id: columns[1], created_by: ids.member },
     ]);
     expect((await owner.query("select recipient_id from notifications")).rows).toEqual([{ recipient_id: ids.admin }]);
+    expect((await owner.query("select user_id, source, label, requests, cards, input_tokens::int as tokens from ai_usage")).rows).toEqual([
+      { user_id: ids.member, source: "assistant", label: "Claude", requests: 1, cards: 1, tokens: 0 },
+    ]);
     expect(onCreated).toHaveBeenCalledOnce();
   });
 
