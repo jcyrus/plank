@@ -5,8 +5,9 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-sans: var(--font-archivo);
-  --font-heading: var(--font-archivo);
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-heading: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -15,6 +16,7 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-text: var(--primary-text);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -27,87 +29,185 @@
   --color-ring: var(--ring);
   --color-sidebar: var(--sidebar);
   --color-column: var(--column);
-  --radius-sm: 3px;
-  --radius-md: 5px;
-  --radius-lg: 6px;
-  --radius-xl: 8px;
+  --color-segment-track: var(--segment-track);
+  --color-segment-active: var(--segment-active);
+  --color-priority-high: var(--priority-high);
+  --color-priority-medium: var(--priority-medium);
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
 }
 
 :root {
   color-scheme: light;
-  --background: #ffffff;
-  --foreground: #14222c;
+  --background: #fbfbfd;
+  --foreground: #1d1d1f;
   --card: #ffffff;
-  --card-foreground: #14222c;
+  --card-foreground: #1d1d1f;
   --popover: #ffffff;
-  --popover-foreground: #14222c;
-  --primary: #0d5470;
+  --popover-foreground: #1d1d1f;
+  --primary: #0068d6;
   --primary-foreground: #ffffff;
-  --secondary: #e6ecef;
-  --secondary-foreground: #14222c;
-  --muted: #eef2f4;
-  --muted-foreground: #50616d;
-  --accent: #d3e1e8;
-  --accent-foreground: #14222c;
-  --destructive: #b3311f;
-  --border: #c2ced5;
-  --input: #7f919d;
-  --ring: #2a86a8;
-  --sidebar: #eef2f4;
-  /* Board columns. Cards sit on top, so they must be lighter in both themes. */
-  --column: #e4ebef;
+  --primary-text: #0062ce;
+  --secondary: #ededf2;
+  --secondary-foreground: #1d1d1f;
+  --muted: #f2f2f7;
+  --muted-foreground: #5c5c66;
+  --accent: rgba(15, 23, 42, 0.06);
+  --accent-foreground: #1d1d1f;
+  --destructive: #c92a22;
+  --border: rgba(15, 23, 42, 0.08);
+  --input: rgba(15, 23, 42, 0.16);
+  --ring: #007aff;
+  --sidebar: #f5f5f7;
+  --column: #f2f2f7;
   --flag-field: #ffffff;
+  --segment-track: rgba(118, 118, 128, 0.12);
+  --segment-active: #ffffff;
+  --glass-bg: rgba(255, 255, 255, 0.78);
+  --glass-border: rgba(15, 23, 42, 0.09);
+  --glass-highlight: rgba(255, 255, 255, 0.85);
+  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 0 0 1px rgba(15, 23, 42, 0.05);
+  --card-shadow-hover: 0 4px 12px rgba(15, 23, 42, 0.07), 0 1px 3px rgba(15, 23, 42, 0.05), 0 0 0 1px rgba(15, 23, 42, 0.09);
+  --card-shadow-lifted: 0 16px 36px rgba(15, 23, 42, 0.16), 0 4px 10px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(0, 104, 214, 0.35);
+  --priority-high: #c25900;
+  --priority-medium: #9a6700;
 }
 
 .dark {
   color-scheme: dark;
-  --background: #0e171d;
-  --foreground: #e2eaee;
-  --card: #22343f;
-  --card-foreground: #e2eaee;
-  --popover: #22343f;
-  --popover-foreground: #e2eaee;
-  --primary: #7cc4de;
-  --primary-foreground: #0b1a22;
-  --secondary: #3a5060;
-  --secondary-foreground: #e2eaee;
-  --muted: #1a2933;
-  --muted-foreground: #abbbc5;
-  --accent: #304857;
-  --accent-foreground: #e2eaee;
-  --destructive: #f6a394;
-  --border: #3a5060;
-  --input: #7a909e;
-  --ring: #5fb2d1;
-  --sidebar: #0a1217;
-  --column: #15222b;
-  --flag-field: #f1f5f7;
+  --background: #111113;
+  --foreground: #f5f5f7;
+  --card: #1e1e21;
+  --card-foreground: #f5f5f7;
+  --popover: #222226;
+  --popover-foreground: #f5f5f7;
+  --primary: #0a74e6;
+  --primary-foreground: #ffffff;
+  --primary-text: #4ca6ff;
+  --secondary: #2c2c30;
+  --secondary-foreground: #f5f5f7;
+  --muted: #1b1b1e;
+  --muted-foreground: #a1a1aa;
+  --accent: rgba(255, 255, 255, 0.08);
+  --accent-foreground: #f5f5f7;
+  --destructive: #ff6961;
+  --border: rgba(255, 255, 255, 0.09);
+  --input: rgba(255, 255, 255, 0.16);
+  --ring: #0a84ff;
+  --sidebar: #141416;
+  --column: #17171a;
+  --flag-field: #f5f5f7;
+  --segment-track: rgba(255, 255, 255, 0.08);
+  --segment-active: #2c2c30;
+  --glass-bg: rgba(28, 28, 32, 0.78);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-highlight: rgba(255, 255, 255, 0.09);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --card-shadow-hover: 0 6px 16px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.13);
+  --card-shadow-lifted: 0 20px 44px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(10, 132, 255, 0.45);
+  --priority-high: #ff9f2e;
+  --priority-medium: #f5c430;
 }
 
-/* Workspace and label colours. --flag-mark is for the signal flag, whose field is light in both themes. */
-[data-accent="harbor"] { --flag-mark: #17698a; --flag: #17698a; }
-[data-accent="kelp"] { --flag-mark: #2f7a55; --flag: #2f7a55; }
-[data-accent="signal"] { --flag-mark: #c5402a; --flag: #c5402a; }
-[data-accent="brass"] { --flag-mark: #b07c14; --flag: #b07c14; }
-[data-accent="plum"] { --flag-mark: #80497d; --flag: #80497d; }
-[data-accent="slate"] { --flag-mark: #566a7b; --flag: #566a7b; }
-/* Label swatches sit on dark cards, so they are lighter there. */
-.dark [data-accent="harbor"] { --flag: #4aa3c7; }
-.dark [data-accent="kelp"] { --flag: #56b083; }
-.dark [data-accent="signal"] { --flag: #ec6f58; }
-.dark [data-accent="brass"] { --flag: #d9a441; }
-.dark [data-accent="plum"] { --flag: #bd86ba; }
-.dark [data-accent="slate"] { --flag: #91a5b5; }
+/* Workspace and label colours. --flag-mark is for SignalFlag (light field in both themes); --flag is accessible text/dot; --flag-bg is soft tinted pill fill. */
+[data-accent="harbor"] { --flag-mark: #0066cc; --flag: #005bb5; --flag-bg: rgba(0, 102, 204, 0.1); }
+[data-accent="kelp"] { --flag-mark: #1f7a4c; --flag: #1b6b42; --flag-bg: rgba(31, 122, 76, 0.1); }
+[data-accent="signal"] { --flag-mark: #c93326; --flag: #b52a1e; --flag-bg: rgba(201, 51, 38, 0.1); }
+[data-accent="brass"] { --flag-mark: #a66a00; --flag: #8a5600; --flag-bg: rgba(166, 106, 0, 0.12); }
+[data-accent="plum"] { --flag-mark: #7c3f8a; --flag: #6f357c; --flag-bg: rgba(124, 63, 138, 0.1); }
+[data-accent="slate"] { --flag-mark: #515d6b; --flag: #4a5563; --flag-bg: rgba(81, 93, 107, 0.1); }
+
+.dark [data-accent="harbor"] { --flag: #66b2ff; --flag-bg: rgba(10, 132, 255, 0.16); }
+.dark [data-accent="kelp"] { --flag: #5cd68d; --flag-bg: rgba(48, 209, 88, 0.15); }
+.dark [data-accent="signal"] { --flag: #ff857a; --flag-bg: rgba(255, 69, 58, 0.16); }
+.dark [data-accent="brass"] { --flag: #f5c451; --flag-bg: rgba(255, 214, 10, 0.14); }
+.dark [data-accent="plum"] { --flag: #d69be6; --flag-bg: rgba(191, 90, 242, 0.16); }
+.dark [data-accent="slate"] { --flag: #b4bec9; --flag-bg: rgba(174, 174, 178, 0.15); }
+
+/* Liquid Glass functional-layer approximation for floating controls and navigation chrome only. */
+@utility glass-chrome {
+  background-color: var(--glass-bg);
+  -webkit-backdrop-filter: blur(24px) saturate(1.45);
+  backdrop-filter: blur(24px) saturate(1.45);
+  border-color: var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+
+  @media (prefers-reduced-transparency: reduce) {
+    background-color: var(--popover);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  @media (prefers-contrast: more) {
+    background-color: var(--popover);
+    border-color: var(--input);
+  }
+}
+
+@utility glass-floating {
+  background-color: var(--glass-bg);
+  -webkit-backdrop-filter: blur(28px) saturate(1.5);
+  backdrop-filter: blur(28px) saturate(1.5);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 12px 32px rgba(0, 0, 0, 0.12),
+    0 2px 8px rgba(0, 0, 0, 0.06);
+
+  &:where(.dark, .dark *) {
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      0 18px 42px rgba(0, 0, 0, 0.5),
+      0 4px 12px rgba(0, 0, 0, 0.35);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    background-color: var(--popover);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  @media (prefers-contrast: more) {
+    background-color: var(--popover);
+    border-color: var(--input);
+  }
+}
+
+/* macOS-style thin overlay scrollbars. */
+@utility plank-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(120, 120, 128, 0.28) transparent;
+
+  &::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  &::-webkit-scrollbar-thumb {
+    background-color: rgba(120, 120, 128, 0.26);
+    border-radius: 9999px;
+    border: 1px solid transparent;
+    background-clip: content-box;
+  }
+  &::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(120, 120, 128, 0.45);
+  }
+}
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background font-sans text-sm text-foreground antialiased;
+    @apply bg-background font-sans text-[13.5px] leading-[1.45] text-foreground antialiased;
+    caret-color: var(--primary);
   }
   ::selection {
-    background: color-mix(in oklch, var(--primary) 30%, transparent);
+    background: color-mix(in oklch, var(--primary) 22%, transparent);
   }
   /* Everything clickable says so. Utilities such as cursor-grab still win. */
   :is(button, select, summary, [role="button"]):not(:disabled),
@@ -115,12 +215,13 @@
     cursor: pointer;
   }
   h1 {
-    /* Archivo's width axis gives headings a painted-hull look. */
-    font-stretch: 112%;
-    @apply text-lg font-semibold tracking-tight;
+    @apply font-heading text-[1.375rem] leading-tight font-semibold tracking-[-0.022em] text-balance;
   }
   h2 {
-    @apply text-sm font-semibold;
+    @apply text-[0.8125rem] font-semibold tracking-[-0.01em];
+  }
+  kbd {
+    @apply font-mono;
   }
 }
 
@@ -153,14 +254,13 @@
     animation: skeleton-in 200ms ease-out 150ms backwards;
   }
   .markdown {
-    @apply grid gap-2.5 leading-relaxed wrap-anywhere;
+    @apply grid gap-2.5 text-[13.5px] leading-relaxed wrap-anywhere;
   }
   .markdown :is(h1, h2, h3, h4) {
-    font-stretch: normal;
-    @apply mt-1.5 text-sm font-semibold tracking-normal;
+    @apply mt-2 text-[0.875rem] font-semibold tracking-[-0.01em];
   }
   .markdown h1 {
-    @apply text-base;
+    @apply text-base tracking-[-0.015em];
   }
   .markdown ul {
     @apply list-disc pl-5;
@@ -172,29 +272,38 @@
     @apply list-none pl-0;
   }
   .markdown a {
-    @apply text-primary underline underline-offset-2;
+    @apply text-primary-text underline decoration-primary-text/40 underline-offset-2 transition-colors hover:decoration-primary-text;
   }
   .markdown code {
-    @apply rounded-sm bg-muted px-1 py-0.5 font-mono text-[0.9em];
+    @apply rounded-[5px] bg-muted px-1.5 py-0.5 font-mono text-[0.86em] text-foreground;
   }
   .markdown pre {
-    @apply overflow-x-auto rounded-md bg-muted p-3;
+    @apply overflow-x-auto rounded-[10px] border bg-muted p-3.5;
   }
   .markdown pre code {
     @apply bg-transparent p-0;
   }
   .markdown blockquote {
-    @apply border-l-2 pl-3 text-muted-foreground;
+    @apply border-l-2 border-input pl-3.5 text-muted-foreground;
+  }
+  .markdown hr {
+    @apply my-2 border-border;
   }
   .markdown table {
-    @apply block overflow-x-auto;
+    @apply block overflow-x-auto rounded-[10px] border;
   }
   .markdown :is(th, td) {
-    @apply border px-2 py-1 text-left;
+    @apply border-b border-r px-2.5 py-1.5 text-left last:border-r-0;
+  }
+  .markdown th {
+    @apply bg-muted/60 font-semibold;
+  }
+  .markdown tr:last-child td {
+    @apply border-b-0;
   }
   /* The description editor. It is also .markdown, so text looks the same while it is edited. */
   .rich-text {
-    @apply min-h-40 content-start px-3 py-2.5 outline-none;
+    @apply min-h-40 content-start px-3.5 py-3 outline-none;
   }
   .rich-text .is-editor-empty:first-child::before {
     content: attr(data-placeholder);

@@ -13,28 +13,30 @@ export function CardFace({ card, lifted }: { card: ShownCard; lifted?: boolean }
   return (
     <span
       className={cn(
-        "grid w-full gap-1.5 rounded-md border bg-card px-2.5 py-2 text-left transition-[translate,border-color,background-color] duration-150 ease-out",
+        "grid w-full gap-2 rounded-[11px] bg-card px-3 py-2.5 text-left transition-[translate,box-shadow,background-color] duration-150 ease-[cubic-bezier(0.32,0.72,0,1)]",
         lifted
-          ? "cursor-grabbing border-primary shadow-lg"
-          : "group-hover/card:border-primary group-active/card:bg-accent motion-safe:group-hover/card:-translate-y-px motion-safe:group-active/card:translate-y-0",
+          ? "cursor-grabbing shadow-(--card-shadow-lifted)"
+          : "shadow-(--card-shadow) group-hover/card:shadow-(--card-shadow-hover) group-active/card:bg-secondary/40 motion-safe:group-hover/card:-translate-y-px motion-safe:group-active/card:translate-y-0",
       )}
     >
-      <span className="leading-snug wrap-anywhere">{card.title}</span>
+      <span className="text-[13.5px] leading-[1.38] font-medium tracking-[-0.006em] text-foreground wrap-anywhere">
+        {card.title}
+      </span>
       {attached.length > 0 && (
-        <span className="flex flex-wrap gap-x-2.5 gap-y-0.5">
+        <span className="flex flex-wrap gap-1.5">
           {attached.map((label) => (
             <LabelChip key={label.id} label={label} />
           ))}
         </span>
       )}
-      <span className="flex min-h-5 items-center gap-2 text-muted-foreground">
-        <span className="text-xs tabular-nums">
+      <span className="flex min-h-5.5 items-center gap-2 text-muted-foreground">
+        <span className="font-mono text-[11px] font-medium text-muted-foreground/85 tabular-nums">
           {card.pending ? "Saving" : `${boardKey}-${card.number}`}
         </span>
         <PriorityIcon priority={card.priority} />
         <DueDate card={card} doneColumnId={doneColumnId} />
         {card.comments > 0 && (
-          <span className="flex items-center gap-0.5 text-xs">
+          <span className="flex items-center gap-1 text-[11.5px] tabular-nums">
             <MessageSquareIcon aria-hidden className="size-3" />
             {card.comments}
             <span className="sr-only">{card.comments === 1 ? "comment" : "comments"}</span>
@@ -63,7 +65,7 @@ export function SortableCard({ card, columnId }: { card: ShownCard; columnId: st
         disabled={card.pending}
         {...(canEdit && !card.pending ? { ...attributes, ...listeners } : {})}
         onClick={(event) => openTask(card, event)}
-        className="group/card block w-full disabled:opacity-60 touch-manipulation rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/60"
+        className="group/card block w-full touch-manipulation rounded-[11px] outline-none focus-visible:ring-3 focus-visible:ring-ring/55 disabled:opacity-60"
       >
         <CardFace card={card} />
       </button>

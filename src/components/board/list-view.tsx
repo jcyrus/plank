@@ -39,7 +39,7 @@ const FIELDS: { field: Field; name: string; sort?: SortField; className: string 
   { field: "labels", name: "Labels", className: "w-36 max-xl:hidden" },
   { field: "due", name: "Due", sort: "due", className: "w-24 max-md:w-19" },
   { field: "priority", name: "Priority", sort: "priority", className: "w-24 max-lg:w-20 max-md:w-14" },
-  { field: "assignees", name: "Assignees", sort: "assignee", className: "w-24 max-lg:w-26 max-md:w-17" },
+  { field: "assignees", name: "Assignees", sort: "assignee", className: "w-28 max-lg:w-26 max-md:w-17" },
 ];
 const widths = Object.fromEntries(FIELDS.map(({ field, className }) => [field, className])) as Record<Field, string>;
 
@@ -216,11 +216,12 @@ export function ListView(props: Props) {
         {chosen.length > 0 && `${chosen.length} selected. Press E for actions.`}
       </span>
       {sort && composingIn && composer(composingIn)}
+      <div className="overflow-x-clip rounded-2xl border border-border/80 bg-card shadow-(--card-shadow)">
       <table ref={table} onClick={onClick} onKeyDown={onKeyDown} className="w-full table-fixed border-separate border-spacing-0">
         <thead>
           <tr>
             {canEdit && (
-              <th scope="col" className={cn(SELECT, "sticky top-0 z-20 h-9 border-b bg-background p-0")}>
+              <th scope="col" className={cn(SELECT, "sticky top-0 z-20 h-9.5 border-b bg-sidebar/90 p-0 backdrop-blur-md [@media(prefers-reduced-transparency:reduce)]:bg-sidebar [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none")}>
                 {tickAll(shown, "Select all tasks")}
               </th>
             )}
@@ -232,7 +233,10 @@ export function ListView(props: Props) {
                   key={field}
                   scope="col"
                   aria-sort={sorted}
-                  className={cn("sticky top-0 z-20 h-9 border-b bg-background p-0 text-left text-xs font-medium text-muted-foreground", className)}
+                  className={cn(
+                    "sticky top-0 z-20 h-9.5 border-b bg-sidebar/90 p-0 text-left text-[11.5px] font-semibold text-muted-foreground backdrop-blur-md [@media(prefers-reduced-transparency:reduce)]:bg-sidebar [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none",
+                    className,
+                  )}
                 >
                   {by ? (
                     <button
@@ -240,8 +244,8 @@ export function ListView(props: Props) {
                       title={`Sort by ${name.toLowerCase()}`}
                       onClick={() => onSort(nextSort(sort, by))}
                       className={cn(
-                        "group/sort flex h-full w-full items-center gap-1 rounded-sm px-2 -outline-offset-2 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
-                        field !== "title" && "max-md:px-1",
+                        "group/sort flex h-full w-full items-center gap-1 rounded-[7px] px-2.5 -outline-offset-2 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+                        field !== "title" && "max-md:px-1.5",
                       )}
                     >
                       <span className={cn("truncate", sorted && "text-foreground")}>{name}</span>
@@ -249,13 +253,13 @@ export function ListView(props: Props) {
                         aria-hidden
                         className={cn(
                           "size-3.5 shrink-0 transition-opacity",
-                          sorted ? "text-foreground" : "opacity-0 group-hover/sort:opacity-50 group-focus-visible/sort:opacity-50",
+                          sorted ? "text-primary-text" : "opacity-0 group-hover/sort:opacity-50 group-focus-visible/sort:opacity-50",
                           !sorted && "max-md:hidden",
                         )}
                       />
                     </button>
                   ) : (
-                    <span className="px-2">{name}</span>
+                    <span className="px-2.5">{name}</span>
                   )}
                 </th>
               );
@@ -268,13 +272,15 @@ export function ListView(props: Props) {
             column && (
               <Line
                 key={column.id}
-                className="sticky top-9 z-10 border-b bg-background"
+                className="sticky top-[2.375rem] z-10 border-b bg-column/85 backdrop-blur-sm [@media(prefers-reduced-transparency:reduce)]:bg-column [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none"
                 select={canEdit ? tickAll(rows, `Select all tasks in ${column.name}`) : undefined}
                 title={
-                  <span className="flex h-10 items-center justify-between gap-2 px-2 pt-2">
-                    <span className="min-w-0 truncate font-semibold">
-                      {column.name}
-                      <span className="ml-2 text-xs font-normal text-muted-foreground">{rows.length}</span>
+                  <span className="flex h-10 items-center justify-between gap-2 px-2.5">
+                    <span className="flex min-w-0 items-center gap-2 text-[13px] font-semibold">
+                      <span className="truncate">{column.name}</span>
+                      <span className="shrink-0 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-[11px] leading-none font-medium text-muted-foreground tabular-nums">
+                        {rows.length}
+                      </span>
                     </span>
                     {canEdit && (
                       <button
@@ -282,7 +288,7 @@ export function ListView(props: Props) {
                         aria-label={`Add a task to ${column.name}`}
                         title="Add a task"
                         onClick={() => onCompose(column.id)}
-                        className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                        className="grid size-6.5 shrink-0 place-items-center rounded-[7px] text-muted-foreground transition-colors hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring dark:hover:bg-white/[0.1]"
                       >
                         <PlusIcon aria-hidden className="size-4" />
                       </button>
@@ -314,13 +320,14 @@ export function ListView(props: Props) {
               <Line
                 key={`empty-${column?.id}`}
                 select={canEdit ? null : undefined}
-                title={<span className="block px-2 py-2 text-muted-foreground">No tasks</span>}
+                title={<span className="block px-2.5 py-3 text-[13px] text-muted-foreground">No tasks</span>}
               />
             ),
             column && composingIn === column.id && <Line key={`new-${column.id}`} select={canEdit ? null : undefined} title={composer(column.id)} />,
           ])}
         </tbody>
       </table>
+      </div>
 
       {menu && menuCard && (
         <DropdownMenu open={editing === menu} onOpenChange={(open) => !open && setEditing(null)}>
@@ -372,7 +379,7 @@ function Line({ title, select, heading, className }: { title: ReactNode; select?
   const First = heading ? "th" : "td";
   return (
     <tr>
-      {select !== undefined && <td className={cn("p-0", SELECT, className, heading && "[&>span]:top-6")}>{select}</td>}
+      {select !== undefined && <td className={cn("p-0", SELECT, className)}>{select}</td>}
       <First scope={heading ? "rowgroup" : undefined} className={cn("p-0 text-left", className)}>
         {title}
       </First>
@@ -384,7 +391,7 @@ function Line({ title, select, heading, className }: { title: ReactNode; select?
 }
 
 const CELL =
-  "flex min-h-8 w-full min-w-0 items-center rounded-md px-2 text-left -outline-offset-2 scroll-mt-24 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring max-md:px-1";
+  "flex min-h-9.5 w-full min-w-0 items-center rounded-[7px] px-2.5 text-left -outline-offset-2 scroll-mt-32 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring max-md:px-1.5";
 
 interface RowProps {
   card: ShownCard;
@@ -439,10 +446,9 @@ const Row = memo(function Row({ card, status, boardKey, people, labels, doneColu
       data-row={card.id}
       className={cn(
         "group/row transition-colors duration-150",
-        card.pending ? "opacity-60" : "cursor-pointer hover:bg-accent active:bg-accent/70",
-        editing && "bg-accent",
-        // The avatars have nearly the same color as the row now has.
-        selected && "bg-primary/10 hover:bg-primary/15 active:bg-primary/20 [&_.bg-secondary]:bg-background",
+        card.pending ? "opacity-60" : "cursor-pointer hover:bg-foreground/[0.025] active:bg-foreground/[0.045]",
+        editing && "bg-foreground/[0.035]",
+        selected && "bg-primary/[0.07] hover:bg-primary/[0.1] active:bg-primary/[0.14]",
       )}
     >
       {selected !== undefined && (
@@ -470,8 +476,12 @@ const Row = memo(function Row({ card, status, boardKey, people, labels, doneColu
               disabled={card.pending}
               className={cn(CELL, "max-lg:flex-col max-lg:items-start max-lg:justify-center max-lg:py-1.5 max-md:pl-2")}
             >
-              <span className="w-16 shrink-0 text-xs text-muted-foreground tabular-nums">{card.pending ? "Saving" : key}</span>
-              <span className="min-w-0 truncate max-lg:w-full max-md:line-clamp-2 max-md:whitespace-normal">{card.title}</span>
+              <span className="w-[4.75rem] shrink-0 font-mono text-[11.5px] font-medium text-muted-foreground tabular-nums">
+                {card.pending ? "Saving" : key}
+              </span>
+              <span className="min-w-0 truncate text-[13.5px] font-medium max-lg:w-full max-md:line-clamp-2 max-md:whitespace-normal">
+                {card.title}
+              </span>
             </button>
             {canEdit && (
               <button

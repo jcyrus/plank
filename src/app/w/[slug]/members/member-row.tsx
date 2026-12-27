@@ -36,15 +36,27 @@ export function MemberRow({ slug, member, isSelf, canManage }: Props) {
     startTransition(() => changeRole(form));
   }
 
+  const initials = name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => [...word][0]?.toUpperCase())
+    .join("");
+
   return (
-    <li className="grid gap-1 py-2">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <li className="grid gap-1 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span
+          aria-hidden
+          className="grid size-8 shrink-0 place-items-center rounded-full bg-column text-[11.5px] font-semibold text-foreground"
+        >
+          {initials}
+        </span>
         <div className="min-w-40 flex-1">
-          <p className="truncate font-medium">
+          <p className="truncate text-[13.5px] font-medium">
             {name}
             {isSelf && <span className="font-normal text-muted-foreground"> (you)</span>}
           </p>
-          {member.name && <p className="truncate text-xs text-muted-foreground">{member.email}</p>}
+          {member.name && <p className="truncate text-[12px] text-muted-foreground">{member.email}</p>}
         </div>
         {canManage ? (
           <>

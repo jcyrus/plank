@@ -14,7 +14,10 @@ export function MoveBoard(props: { slug: string; boardId: string; isFirst: boole
   const { mutate, pending, error } = useMutation();
   const move = (direction: "up" | "down") => mutate(() => moveBoardAction(slug, { boardId, direction }));
   return (
-    <section className="grid gap-2" aria-labelledby="order">
+    <section
+      className="grid gap-3 rounded-2xl border border-border/80 bg-card p-5 shadow-(--card-shadow)"
+      aria-labelledby="order"
+    >
       <h2 id="order">Place in the sidebar</h2>
       <div className="flex gap-2">
         <Button variant="outline" size="sm" disabled={pending || isFirst} onClick={() => move("up")}>
@@ -36,15 +39,24 @@ export function MoveBoard(props: { slug: string; boardId: string; isFirst: boole
 export function DeleteBoard({ slug, board }: { slug: string; board: BoardSummary }) {
   const [state, dispatch] = useActionState(deleteBoardAction.bind(null, slug), {});
   return (
-    <section className="grid gap-3 border-t pt-6" aria-labelledby="delete">
-      <h2 id="delete">Delete this board</h2>
-      <p className="text-muted-foreground">Deletes its tasks and comments for everyone, archived ones included. This cannot be undone.</p>
-      <form action={dispatch} className="grid gap-2">
+    <section
+      className="grid gap-3 rounded-2xl border border-destructive/25 bg-destructive/[0.03] p-5"
+      aria-labelledby="delete"
+    >
+      <h2 id="delete" className="text-destructive">
+        Delete this board
+      </h2>
+      <p className="text-[13px] text-muted-foreground">
+        Deletes its tasks and comments for everyone, archived ones included. This cannot be undone.
+      </p>
+      <form action={dispatch} className="grid gap-2.5">
         <input type="hidden" name="boardId" value={board.id} />
         <Label htmlFor="confirmation">Type {board.key} to confirm</Label>
         <div className="flex gap-2">
-          <Input id="confirmation" name="confirmation" required autoComplete="off" className="w-32" />
-          <SubmitButton variant="destructive">Delete board</SubmitButton>
+          <Input id="confirmation" name="confirmation" required autoComplete="off" className="w-32 font-mono" />
+          <SubmitButton variant="destructive" className="h-8.5">
+            Delete board
+          </SubmitButton>
         </div>
         <FormMessage state={state} />
       </form>

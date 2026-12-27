@@ -1,6 +1,6 @@
 "use client";
 
-import { TriangleAlertIcon } from "lucide-react";
+import { AlertCircleIcon, TriangleAlertIcon } from "lucide-react";
 import { useIsClient } from "@/hooks/use-is-client";
 import { isOverdue } from "@/lib/filters";
 import type { Priority } from "@/lib/roles";
@@ -15,13 +15,19 @@ export const PRIORITY_NAMES: Record<Priority, string> = {
   urgent: "Urgent",
 };
 const LEVELS = { low: 1, medium: 2, high: 3 };
+const PRIORITY_TONE: Record<Exclude<Priority, "none">, string> = {
+  low: "text-muted-foreground",
+  medium: "text-priority-medium",
+  high: "text-priority-high",
+  urgent: "rounded-[5px] bg-destructive/10 px-1 py-0.5 text-destructive",
+};
 
 /** Always three bars, so one filled bar reads as "low" and not as a speck. */
 function PriorityBars({ level }: { level: number }) {
   return (
-    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden className="size-4">
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden className="size-3.5">
       {[0, 1, 2].map((bar) => (
-        <rect key={bar} x={2 + bar * 4.5} y={10 - bar * 4} width="3" height={4 + bar * 4} rx="1" opacity={bar < level ? 1 : 0.3} />
+        <rect key={bar} x={2 + bar * 4.5} y={10 - bar * 4} width="3" height={4 + bar * 4} rx="1" opacity={bar < level ? 1 : 0.28} />
       ))}
     </svg>
   );
@@ -30,8 +36,8 @@ function PriorityBars({ level }: { level: number }) {
 export function PriorityIcon({ priority }: { priority: Priority }) {
   if (priority === "none") return null;
   return (
-    <span title={PRIORITY_NAMES[priority]} className={cn("inline-flex", priority === "urgent" && "text-destructive")}>
-      {priority === "urgent" ? <TriangleAlertIcon aria-hidden className="size-4" /> : <PriorityBars level={LEVELS[priority]} />}
+    <span title={PRIORITY_NAMES[priority]} className={cn("inline-flex items-center justify-center", PRIORITY_TONE[priority])}>
+      {priority === "urgent" ? <TriangleAlertIcon aria-hidden className="size-3.5" /> : <PriorityBars level={LEVELS[priority]} />}
       <span className="sr-only">{PRIORITY_NAMES[priority]} priority</span>
     </span>
   );
@@ -39,14 +45,32 @@ export function PriorityIcon({ priority }: { priority: Priority }) {
 
 export function LabelChip({ label }: { label: Label }) {
   return (
-    <span data-accent={label.color} className="inline-flex max-w-40 items-center gap-1 text-xs text-muted-foreground">
-      <span aria-hidden className="size-2 shrink-0 rounded-[1px] bg-(--flag)" />
+    <span
+      data-accent={label.color}
+      className="inline-flex max-w-44 items-center gap-1.5 rounded-full bg-(--flag-bg) px-2 py-0.5 text-[11px] leading-4 font-medium text-(--flag)"
+    >
+      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-(--flag)" />
       <span className="truncate">{label.name}</span>
     </span>
   );
 }
 
-export function Avatar({ person }: { person: Person }) {
+const AVATAR_TONES = [
+  "bg-[#e8f0fe] text-[#1a56b0] dark:bg-[#1e3152] dark:text-[#8ebdff]",
+  "bg-[#e6f5ec] text-[#18643c] dark:bg-[#1a3827] dark:text-[#7be0a5]",
+  "bg-[#fef2e4] text-[#9e4f0e] dark:bg-[#3f2814] dark:text-[#ffb873]",
+  "bg-[#f3eafc] text-[#6a329f] dark:bg-[#311f42] dark:text-[#d5a8ff]",
+  "bg-[#fdebed] text-[#a32638] dark:bg-[#3e1d23] dark:text-[#ff98a4]",
+  "bg-[#eceef2] text-[#424b57] dark:bg-[#2a2e35] dark:text-[#c7cfd9]",
+];
+
+function toneFor(name: string): string {
+  let hash = 0;
+  for (const ch of name) hash = (hash * 31 + (ch.codePointAt(0) ?? 0)) >>> 0;
+  return AVATAR_TONES[hash % AVATAR_TONES.length] ?? AVATAR_TONES[0]!;
+}
+
+export function Avatar({ person, className }: { person: Person; className?: string }) {
   const initials = person.name
     .split(/\s+/)
     .slice(0, 2)
@@ -55,7 +79,11 @@ export function Avatar({ person }: { person: Person }) {
   return (
     <span
       title={person.name}
-      className="grid size-5 shrink-0 place-items-center rounded-full bg-secondary text-[10px] font-semibold text-secondary-foreground"
+      className={cn(
+        "grid size-5.5 shrink-0 place-items-center rounded-full text-[10px] font-semibold",
+        toneFor(person.name),
+        className,
+      )}
     >
       <span aria-hidden>{initials}</span>
       <span className="sr-only">Assigned to {person.name}</span>
@@ -70,14 +98,14 @@ export function Assignees({ ids, people }: { ids: string[]; people: Person[] }) 
   const assigned = people.filter(({ id }) => ids.includes(id));
   const extra = assigned.slice(assigned.length > SHOWN ? SHOWN - 1 : SHOWN);
   return (
-    <span className="flex shrink-0 gap-0.5">
+    <span className="flex shrink-0 gap-1">
       {assigned.slice(0, assigned.length - extra.length).map((person) => (
         <Avatar key={person.id} person={person} />
       ))}
       {extra.length > 0 && (
         <span
           title={extra.map(({ name }) => name).join(", ")}
-          className="grid h-5 min-w-5 place-items-center rounded-full bg-secondary px-1 text-[10px] font-semibold text-secondary-foreground"
+          className="grid h-5.5 min-w-5.5 place-items-center rounded-full bg-secondary px-1 text-[10px] font-semibold text-secondary-foreground"
         >
           <span aria-hidden>+{extra.length}</span>
           <span className="sr-only">Assigned to {extra.map(({ name }) => name).join(", ")}</span>
@@ -98,7 +126,13 @@ export function DueDate({ card, doneColumnId }: { card: Pick<TaskCard, "dueDate"
   const overdue = isClient && isOverdue(card, doneColumnId, now);
   const otherYear = isClient && year !== now.getFullYear();
   return (
-    <time dateTime={card.dueDate} className={cn("text-xs whitespace-nowrap", overdue && "font-medium text-destructive")}>
+    <time
+      dateTime={card.dueDate}
+      className={cn(
+        "text-[11.5px] whitespace-nowrap tabular-nums",
+        overdue && "rounded-[5px] bg-destructive/10 px-1.5 py-0.5 font-medium text-destructive",
+      )}
+    >
       <span className="sr-only">{overdue ? "Overdue since " : "Due "}</span>
       {day} {MONTHS[(month ?? 1) - 1]}
       {otherYear && ` ${year}`}
@@ -120,14 +154,19 @@ export function LocalTime({ date }: { date: Date }) {
 export function ErrorBanner({ message, onDismiss }: { message?: string; onDismiss: () => void }) {
   if (!message) return null;
   return (
-    <p
+    <div
       role="alert"
-      className="flex items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
+      className="flex items-center gap-2.5 rounded-[11px] border border-destructive/30 bg-destructive/[0.08] px-3.5 py-2.5 text-[13px] text-destructive"
     >
-      {message}
-      <button type="button" className="shrink-0 underline underline-offset-2" onClick={onDismiss}>
+      <AlertCircleIcon aria-hidden className="size-4 shrink-0" />
+      <span className="min-w-0 flex-1">{message}</span>
+      <button
+        type="button"
+        className="shrink-0 rounded-[6px] px-2 py-0.5 text-[12px] font-medium transition-colors hover:bg-destructive/12"
+        onClick={onDismiss}
+      >
         Dismiss
       </button>
-    </p>
+    </div>
   );
 }

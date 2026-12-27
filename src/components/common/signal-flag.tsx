@@ -23,10 +23,14 @@ function patternFor(slug: string): string {
 /** A workspace's mark: a signal flag chosen by its address, in its colour. */
 export function SignalFlag({ slug, accent, className }: { slug: string; accent: Accent; className?: string }) {
   return (
-    <svg data-accent={accent} viewBox="0 0 20 20" aria-hidden className={cn("size-5 shrink-0 rounded-[2px]", className)}>
+    <svg
+      data-accent={accent}
+      viewBox="0 0 20 20"
+      aria-hidden
+      className={cn("size-5 shrink-0 overflow-hidden rounded-[5px] shadow-[0_1px_2px_rgba(15,23,42,0.12)] ring-1 ring-black/8 dark:ring-white/15", className)}
+    >
       <rect width="20" height="20" fill="var(--flag-field)" />
       <path d={patternFor(slug)} fill="var(--flag-mark)" fillRule="evenodd" />
-      <rect x=".5" y=".5" width="19" height="19" rx="1.5" fill="none" stroke="var(--flag-mark)" />
     </svg>
   );
 }

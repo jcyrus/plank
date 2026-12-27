@@ -1,3 +1,4 @@
+import { ArrowLeftIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -20,22 +21,26 @@ export default async function BoardSettingsPage({ params }: PageProps<"/w/[slug]
   const { board, order } = data;
   const index = order.indexOf(board.id);
   return (
-    <div className="grid max-w-md gap-8">
-      <div className="grid gap-1">
+    <div className="grid max-w-xl gap-6">
+      <div className="grid gap-1.5">
         <Link
           href={`/w/${slug}/b/${board.key}`}
-          className="justify-self-start text-muted-foreground underline-offset-4 hover:underline"
+          className="inline-flex items-center gap-1 justify-self-start rounded-full px-2 py-0.5 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
+          <ArrowLeftIcon aria-hidden className="size-3.5" />
           {board.name}
         </Link>
         <h1>Board settings</h1>
       </div>
-      <ActionForm action={renameBoardAction.bind(null, slug)} submit="Save changes">
-        <input type="hidden" name="boardId" value={board.id} />
-        <Field label="Board name" htmlFor="name">
-          <Input id="name" name="name" required maxLength={80} defaultValue={board.name} />
-        </Field>
-      </ActionForm>
+      <section className="grid gap-4 rounded-2xl border border-border/80 bg-card p-5 shadow-(--card-shadow)">
+        <h2>General</h2>
+        <ActionForm action={renameBoardAction.bind(null, slug)} submit="Save changes">
+          <input type="hidden" name="boardId" value={board.id} />
+          <Field label="Board name" htmlFor="name">
+            <Input id="name" name="name" required maxLength={80} defaultValue={board.name} />
+          </Field>
+        </ActionForm>
+      </section>
       {order.length > 1 && (
         <MoveBoard slug={slug} boardId={board.id} isFirst={index === 0} isLast={index === order.length - 1} />
       )}

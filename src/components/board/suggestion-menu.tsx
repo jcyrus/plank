@@ -117,7 +117,7 @@ export function SuggestionMenu({ store }: { store: SuggestionStore }) {
           role="listbox"
           aria-label={open.label}
           style={{ top: open.top, left: open.left, width: WIDTH }}
-          className="absolute z-10 rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+          className="glass-floating absolute z-10 rounded-[12px] p-1 text-popover-foreground"
         >
           {open.choices.map((choice, index) => (
             <li
@@ -128,7 +128,7 @@ export function SuggestionMenu({ store }: { store: SuggestionStore }) {
               // Keeps focus in the text, so the menu is not closed first.
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => open.choose(choice)}
-              className={cn("cursor-pointer truncate rounded-sm px-2 py-1 hover:bg-accent", index === open.index && "bg-accent")}
+              className={cn("cursor-pointer truncate rounded-[7px] px-2 py-1.5 text-[13px] transition-colors hover:bg-accent", index === open.index && "bg-primary/10 text-foreground dark:bg-primary/20")}
             >
               {choice.label}
             </li>

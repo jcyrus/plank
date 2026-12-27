@@ -1,3 +1,4 @@
+import { InboxIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LocalTime } from "@/components/board/task-bits";
@@ -16,14 +17,14 @@ export default async function InboxPage({ params }: PageProps<"/w/[slug]/inbox">
     emails: await wantsEmail(ctx),
   }));
   return (
-    <div className="grid max-w-2xl gap-6">
-      <div className="flex min-h-8 items-center justify-between">
+    <div className="grid max-w-2xl gap-5">
+      <div className="flex min-h-9 items-center justify-between gap-3">
         <h1>Inbox</h1>
         {items.some(({ read }) => !read) && <MarkAllRead slug={slug} />}
       </div>
       <EmailChoice slug={slug} on={emails} />
       {items.length ? (
-        <ul className="divide-y border-y">
+        <ul className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/80 bg-card shadow-(--card-shadow)">
           {items.map((item) => {
             const key = `${item.boardKey}-${item.taskNumber}`;
             return (
@@ -31,22 +32,27 @@ export default async function InboxPage({ params }: PageProps<"/w/[slug]/inbox">
                 <Link
                   href={`/w/${slug}/b/${item.boardKey}?task=${key}`}
                   prefetch={false}
-                  className="flex gap-3 px-2 py-2.5 -outline-offset-2 transition-colors duration-150 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                  className={cn(
+                    "flex items-start gap-3 px-4 py-3 -outline-offset-2 transition-colors duration-150 hover:bg-foreground/[0.03] focus-visible:outline-2 focus-visible:outline-ring",
+                    !item.read && "bg-primary/[0.03]",
+                  )}
                 >
                   <span
                     aria-hidden
-                    className={cn("mt-1.5 size-2 shrink-0 rounded-full", item.read ? "bg-transparent" : "bg-primary")}
+                    className={cn("mt-2 size-2 shrink-0 rounded-full", item.read ? "bg-transparent" : "bg-primary")}
                   />
                   <span className="grid min-w-0 flex-1 gap-0.5">
-                    <span className={cn("truncate", !item.read && "font-medium")}>
+                    <span className={cn("truncate text-[13.5px]", !item.read && "font-semibold")}>
                       {!item.read && <span className="sr-only">Unread: </span>}
                       {item.taskTitle}
                     </span>
-                    <span className="text-xs text-muted-foreground">
-                      {item.actor} {item.kind === "assigned" ? `assigned ${key} to you` : `mentioned you in ${key}`}
+                    <span className="text-[12px] text-muted-foreground">
+                      {item.actor} {item.kind === "assigned" ? "assigned " : "mentioned you in "}
+                      <span className="font-mono text-[11px]">{key}</span>
+                      {item.kind === "assigned" ? " to you" : ""}
                     </span>
                   </span>
-                  <span className="shrink-0 text-xs text-muted-foreground">
+                  <span className="shrink-0 text-[11.5px] text-muted-foreground tabular-nums">
                     <LocalTime date={item.createdAt} />
                   </span>
                 </Link>
@@ -55,7 +61,15 @@ export default async function InboxPage({ params }: PageProps<"/w/[slug]/inbox">
           })}
         </ul>
       ) : (
-        <p className="text-muted-foreground">Nothing here yet. Tasks assigned to you and mentions of you will appear here.</p>
+        <div className="grid justify-items-center gap-2 rounded-2xl border border-border/80 bg-card px-6 py-12 text-center shadow-(--card-shadow)">
+          <span className="grid size-10 place-items-center rounded-xl bg-column text-muted-foreground">
+            <InboxIcon aria-hidden className="size-5" />
+          </span>
+          <p className="font-semibold">All caught up</p>
+          <p className="max-w-sm text-[13px] text-muted-foreground">
+            Nothing here yet. Tasks assigned to you and mentions of you will appear here.
+          </p>
+        </div>
       )}
     </div>
   );

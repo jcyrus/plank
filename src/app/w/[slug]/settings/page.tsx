@@ -19,14 +19,17 @@ export default async function SettingsPage({ params }: PageProps<"/w/[slug]/sett
   }));
   if (role !== "admin") notFound();
   return (
-    <div className="grid max-w-md gap-8">
+    <div className="grid max-w-xl gap-6">
       <h1>Settings</h1>
-      <ActionForm action={updateWorkspaceAction.bind(null, slug)} submit="Save changes">
-        <Field label="Workspace name" htmlFor="name">
-          <Input id="name" name="name" required maxLength={80} defaultValue={workspace.name} />
-        </Field>
-        <AccentPicker slug={slug} defaultValue={workspace.accent} />
-      </ActionForm>
+      <section className="grid gap-4 rounded-2xl border border-border/80 bg-card p-5 shadow-(--card-shadow)">
+        <h2>General</h2>
+        <ActionForm action={updateWorkspaceAction.bind(null, slug)} submit="Save changes">
+          <Field label="Workspace name" htmlFor="name">
+            <Input id="name" name="name" required maxLength={80} defaultValue={workspace.name} />
+          </Field>
+          <AccentPicker slug={slug} defaultValue={workspace.accent} />
+        </ActionForm>
+      </section>
       <LabelSettings slug={slug} labels={labels} />
     </div>
   );
