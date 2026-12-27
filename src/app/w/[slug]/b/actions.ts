@@ -131,16 +131,19 @@ export async function assignAction(slug: string, input: z.input<typeof tasks.ass
   return workspaceAction(slug, tasks.assignInput, input, tasks.assign, tasks.taskError, true);
 }
 
-export async function setLabelsAction(slug: string, input: z.input<typeof tasks.setLabelsInput>): Promise<ActionState> {
-  return workspaceAction(slug, tasks.setLabelsInput, input, tasks.setLabels, tasks.taskError);
+export async function setLabelAction(slug: string, input: z.input<typeof tasks.setLabelInput>): Promise<ActionState> {
+  return workspaceAction(slug, tasks.setLabelInput, input, tasks.setLabel, tasks.taskError);
 }
 
 export async function archiveTaskAction(slug: string, input: z.input<typeof tasks.taskInput>): Promise<ActionState> {
   return workspaceAction(slug, tasks.taskInput, input, tasks.archiveTask);
 }
 
-export async function restoreTaskAction(slug: string, input: z.input<typeof tasks.taskInput>): Promise<ActionState> {
-  return workspaceAction(slug, tasks.taskInput, input, tasks.restoreTask);
+export async function restoreTaskAction(
+  slug: string,
+  input: z.input<typeof tasks.restoreTaskInput>,
+): Promise<ActionState> {
+  return workspaceAction(slug, tasks.restoreTaskInput, input, tasks.restoreTask);
 }
 
 export async function deleteTaskAction(slug: string, input: z.input<typeof tasks.taskInput>): Promise<ActionState> {

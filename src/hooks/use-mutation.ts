@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import type { ActionState } from "@/lib/action";
 
 interface Options {
   /** Shows the expected result at once. React reverts it if the change is refused. */
   optimistic?: () => void;
   onSuccess?: (state: ActionState) => void;
-  onError?: () => void;
+  /** Gets no state if the server could not be reached. */
+  onError?: (state?: ActionState) => void;
   /** Adds what failed to the message, for a change whose text is no longer on screen. */
   explain?: (error: string) => string;
 }
@@ -26,9 +27,9 @@ export function useMutation() {
   }, [pending]);
 
   function mutate(action: () => Promise<ActionState>, { optimistic, onSuccess, onError, explain = (error) => error }: Options = {}): void {
-    const fail = (message: string) => {
+    const fail = (message: string, state?: ActionState) => {
       setError(explain(message));
-      onError?.();
+      onError?.(state);
     };
     setError(undefined);
     startTransition(async () => {
@@ -40,9 +41,10 @@ export function useMutation() {
         fail("Plank could not be reached, so nothing was saved. Check your connection and try again.");
         return;
       }
-      if (state.error) fail(state.error);
+      if (state.error) fail(state.error, state);
       else onSuccess?.(state);
     });
   }
-  return { mutate, pending, error, dismiss: () => setError(undefined) };
+  const dismiss = useCallback(() => setError(undefined), []);
+  return { mutate, pending, error, dismiss };
 }

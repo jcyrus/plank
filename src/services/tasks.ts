@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { generateKeyBetween } from "fractional-indexing";
 import { z } from "zod";
 import type { WorkspaceContext } from "@/lib/db/tenant";
@@ -18,12 +18,18 @@ export const moveTaskInput = z.object({
   columnId: z.uuid(),
   aboveId: z.uuid().nullable(),
   belowId: z.uuid().nullable(),
+  /** Set when undoing: the column it must still be in. */
+  fromColumnId: z.uuid().optional(),
 });
-export const editTaskInput = z.object({
-  taskId: z.uuid(),
+const taskFields = z.object({
   title: title.optional(),
   priority: z.enum(PRIORITIES).optional(),
   dueDate: z.iso.date("Enter a valid date.").nullable().optional(),
+});
+export const editTaskInput = taskFields.extend({
+  taskId: z.uuid(),
+  /** Set when undoing: the values it must still have. */
+  expected: taskFields.optional(),
 });
 export const editDescriptionInput = z.object({
   taskId: z.uuid(),
@@ -33,8 +39,12 @@ export const editDescriptionInput = z.object({
   mentions: mentionsInput,
 });
 export const assignInput = z.object({ taskId: z.uuid(), userId: z.uuid(), assigned: z.boolean() });
-export const setLabelsInput = z.object({ taskId: z.uuid(), labelIds: z.array(z.uuid()).max(50) });
+export const setLabelInput = z.object({ taskId: z.uuid(), labelId: z.uuid(), on: z.boolean() });
 export const taskInput = z.object({ taskId: z.uuid() });
+export const restoreTaskInput = taskInput.extend({
+  aboveId: z.uuid().nullable().default(null),
+  belowId: z.uuid().nullable().default(null),
+});
 export const newCommentInput = z.object({ taskId: z.uuid(), body: commentBody, mentions: mentionsInput });
 export const editCommentInput = z.object({ commentId: z.uuid(), body: commentBody, mentions: mentionsInput });
 export const deleteCommentInput = z.object({ commentId: z.uuid() });
@@ -64,6 +74,7 @@ export interface TaskDetail {
 }
 
 const GONE = "That task no longer exists. Refresh to see the current board.";
+const CHANGED = "It has been changed again since, so it was left as it is.";
 
 function requireEditor({ role }: WorkspaceContext): void {
   if (role === "viewer") throw new UserError("Viewers can read tasks but not change them.");
@@ -72,14 +83,21 @@ function requireEditor({ role }: WorkspaceContext): void {
 const thisTask = ({ workspace }: WorkspaceContext, taskId: string) =>
   and(eq(tasks.workspaceId, workspace.id), eq(tasks.id, taskId));
 
-/** Applies one update and fails clearly if the task is gone. */
+/** Applies one update and fails clearly if the task is gone, or no longer as `unchanged` says. */
 async function updateTask(
   ctx: WorkspaceContext,
   taskId: string,
   values: Partial<typeof tasks.$inferInsert>,
+  unchanged?: SQL,
 ): Promise<void> {
-  const changed = await ctx.db.update(tasks).set(values).where(thisTask(ctx, taskId)).returning({ id: tasks.id });
-  if (!changed.length) throw new UserError(GONE);
+  const changed = await ctx.db
+    .update(tasks)
+    .set(values)
+    .where(and(thisTask(ctx, taskId), unchanged))
+    .returning({ id: tasks.id });
+  if (changed.length) return;
+  const [exists] = await ctx.db.select({ id: tasks.id }).from(tasks).where(thisTask(ctx, taskId));
+  throw new UserError(exists ? CHANGED : GONE);
 }
 
 export async function loadTask(ctx: WorkspaceContext, boardId: string, number: number): Promise<TaskDetail | null> {
@@ -160,15 +178,32 @@ export async function moveTask(ctx: WorkspaceContext, input: z.infer<typeof move
   requireEditor(ctx);
   await takeTurns(ctx.db, await columnBoard(ctx, input.columnId));
   const position = positionFor(await liveTasks(ctx, input.columnId), input.taskId, input);
-  await updateTask(ctx, input.taskId, { columnId: input.columnId, position });
+  const { fromColumnId } = input;
+  await updateTask(
+    ctx,
+    input.taskId,
+    { columnId: input.columnId, position },
+    fromColumnId ? eq(tasks.columnId, fromColumnId) : undefined,
+  );
 }
 
 export async function editTask(
   ctx: WorkspaceContext,
-  { taskId, ...changes }: z.infer<typeof editTaskInput>,
+  { taskId, expected = {}, ...changes }: z.infer<typeof editTaskInput>,
 ): Promise<void> {
   requireEditor(ctx);
-  if (Object.values(changes).some((value) => value !== undefined)) await updateTask(ctx, taskId, changes);
+  if (!Object.values(changes).some((value) => value !== undefined)) return;
+  const { title, priority, dueDate } = expected;
+  await updateTask(
+    ctx,
+    taskId,
+    changes,
+    and(
+      title === undefined ? undefined : eq(tasks.title, title),
+      priority === undefined ? undefined : eq(tasks.priority, priority),
+      dueDate === undefined ? undefined : dueDate === null ? isNull(tasks.dueDate) : eq(tasks.dueDate, dueDate),
+    ),
+  );
 }
 
 /** Returns false, saving nothing, if someone changed the description after this edit began. */
@@ -208,24 +243,25 @@ export async function assign(
   }
 }
 
-export async function setLabels(ctx: WorkspaceContext, input: z.infer<typeof setLabelsInput>): Promise<void> {
+/** Adds or removes one label, for the same reason. */
+export async function setLabel(ctx: WorkspaceContext, { taskId, labelId, on }: z.infer<typeof setLabelInput>): Promise<void> {
   requireEditor(ctx);
   const { db, workspace } = ctx;
   await takeTurns(db, labelsKey(workspace.id));
-  await db
-    .delete(taskLabels)
-    .where(and(eq(taskLabels.workspaceId, workspace.id), eq(taskLabels.taskId, input.taskId)));
-  if (!input.labelIds.length) return;
-  // Skips labels deleted while the menu was open.
-  const existing = await db
+  const row = { workspaceId: workspace.id, taskId, labelId };
+  if (!on) {
+    await db
+      .delete(taskLabels)
+      .where(and(eq(taskLabels.workspaceId, workspace.id), eq(taskLabels.taskId, taskId), eq(taskLabels.labelId, labelId)));
+    return;
+  }
+  const [label] = await db
     .select({ id: labels.id })
     .from(labels)
-    .where(and(eq(labels.workspaceId, workspace.id), inArray(labels.id, input.labelIds)));
-  if (!existing.length) return;
-  await db
-    .insert(taskLabels)
-    .values(existing.map(({ id }) => ({ workspaceId: workspace.id, taskId: input.taskId, labelId: id })))
-    .onConflictDoNothing();
+    .where(and(eq(labels.workspaceId, workspace.id), eq(labels.id, labelId)));
+  // It may have been deleted while the menu was open.
+  if (!label) return;
+  await db.insert(taskLabels).values(row).onConflictDoNothing();
 }
 
 export async function archiveTask(ctx: WorkspaceContext, input: z.infer<typeof taskInput>): Promise<void> {
@@ -233,18 +269,23 @@ export async function archiveTask(ctx: WorkspaceContext, input: z.infer<typeof t
   await updateTask(ctx, input.taskId, { archivedAt: new Date() });
 }
 
-/** Returns the task to the end of its column. */
-export async function restoreTask(ctx: WorkspaceContext, input: z.infer<typeof taskInput>): Promise<void> {
+/** Returns the task to its column: beside the tasks named, else at the end. */
+export async function restoreTask(ctx: WorkspaceContext, input: z.input<typeof restoreTaskInput>): Promise<void> {
   requireEditor(ctx);
   const find = () =>
-    ctx.db.select({ boardId: tasks.boardId, columnId: tasks.columnId }).from(tasks).where(thisTask(ctx, input.taskId));
+    ctx.db
+      .select({ boardId: tasks.boardId, columnId: tasks.columnId, archivedAt: tasks.archivedAt })
+      .from(tasks)
+      .where(thisTask(ctx, input.taskId));
   const [found] = await find();
   if (found) await takeTurns(ctx.db, found.boardId);
   // Read again: its column may have been deleted, and the task moved, while waiting.
   const [task] = await find();
   if (!task) throw new UserError(GONE);
-  const siblings = (await liveTasks(ctx, task.columnId)).filter(({ id }) => id !== input.taskId);
-  const position = generateKeyBetween(siblings.at(-1)?.position ?? null, null);
+  // Someone else already restored it, and may have moved it.
+  if (!task.archivedAt) return;
+  const { aboveId = null, belowId = null } = input;
+  const position = positionFor(await liveTasks(ctx, task.columnId), input.taskId, { aboveId, belowId });
   await updateTask(ctx, input.taskId, { archivedAt: null, position });
 }
 

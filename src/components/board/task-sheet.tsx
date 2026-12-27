@@ -7,6 +7,7 @@ import { mayLeave } from "@/lib/leave";
 import { useBoard } from "./board-context";
 import { ErrorBanner } from "./task-bits";
 import { type LoadedTask, TaskPanel } from "./task-panel";
+import { UndoBar } from "./undo-bar";
 
 interface Props {
   /** The task in the address, once the server has sent it. */
@@ -34,8 +35,11 @@ export function TaskSheet({ detail, missing }: Props) {
   // A kept copy can be older than the card.
   const task = loaded && (loaded === detail || !card) ? loaded.task : card && { ...card, archived: false };
 
+  const open = Boolean(openId && task);
   return (
     <>
+      {/* An open panel covers the page, so the bar moves into it. */}
+      {!open && <UndoBar className="fixed inset-x-4 bottom-4" />}
       {missing && !openId && params.has("task") && (
         <ErrorBanner
           message="That task does not exist, or it has been deleted."
@@ -47,7 +51,7 @@ export function TaskSheet({ detail, missing }: Props) {
           }}
         />
       )}
-      <Sheet open={Boolean(openId && task)} onOpenChange={(open) => !open && mayLeave() && closeTask()}>
+      <Sheet open={open} onOpenChange={(open) => !open && mayLeave() && closeTask()}>
         <SheetContent
           ref={panel}
           // Not the title field: focusing that looks as if editing has begun.
@@ -57,6 +61,7 @@ export function TaskSheet({ detail, missing }: Props) {
           className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
         >
           {task && <TaskPanel key={task.id} task={task} loaded={loaded} />}
+          {open && <UndoBar className="sticky bottom-4 mt-auto px-4" />}
         </SheetContent>
       </Sheet>
     </>

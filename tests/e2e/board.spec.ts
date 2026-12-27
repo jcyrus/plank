@@ -530,6 +530,76 @@ test("the list sorts, keeps its header in view, and edits cells in place", async
   await expect(admin.getByRole("dialog").getByLabel("Priority")).toHaveValue("urgent");
 });
 
+test("changes can be undone, but not over someone else's", async () => {
+  await member.goto(board);
+  const undo = member.getByRole("button", { name: "Undo", exact: true });
+  const order = async (name: string) => (await cards(member, name).allTextContents()).map((text) => /WEB-\d+/.exec(text)?.[0]);
+  const before = await order("In progress");
+  expect(before).toHaveLength(2);
+  const first = member.locator("[data-task]", { hasText: before[0]! });
+
+  // Moved by key, and back to the same place by the button.
+  await first.focus();
+  await member.keyboard.press("]");
+  await expect(member.getByText(`${before[0]} moved to Client review`)).toBeVisible();
+  await expect(cards(member, "Client review")).toHaveCount(1);
+  await shot(member, "undo");
+  await undo.click();
+  await expect(member.getByText(`Undone: ${before[0]} moved to Client review`)).toBeVisible();
+  await expect.poll(() => order("In progress")).toEqual(before);
+  await expect(first).toBeFocused();
+  await reload(member);
+  expect(await order("In progress")).toEqual(before);
+
+  // In the panel, several steps by shortcut. Text fields keep their own undo.
+  await card(member, "Write copy").click();
+  const panel = member.getByRole("dialog");
+  const priority = panel.getByLabel("Priority");
+  await expect(panel.getByRole("button", { name: "Edit description" })).toBeVisible();
+  const was = await priority.inputValue();
+  await priority.selectOption("low");
+  await priority.selectOption("medium");
+  await expect(panel.getByText("WEB-2 set to medium priority")).toBeVisible();
+  await panel.getByLabel("Add a comment").fill("Draft");
+  await member.keyboard.press("ControlOrMeta+z");
+  await expect(panel.getByLabel("Add a comment")).toHaveValue("");
+  await expect(priority).toHaveValue("medium");
+  await priority.focus();
+  await member.keyboard.press("ControlOrMeta+z");
+  await expect(priority).toHaveValue("low");
+  await member.keyboard.press("ControlOrMeta+z");
+  await expect(priority).toHaveValue(was);
+
+  // Archiving closes the panel. Undo puts the task back where it was.
+  await saved(member);
+  await panel.getByRole("button", { name: "Archive task" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(card(member, "Write copy")).toHaveCount(0);
+  await undo.click();
+  await expect(card(member, "Write copy")).toBeVisible();
+  await reload(member);
+  await expect(card(member, "Write copy")).toBeVisible();
+
+  // Someone else has changed it since, so theirs stays.
+  await member.goto(`${board}?view=list`);
+  const cell = member.getByRole("button", { name: /^Priority of WEB-2/ });
+  await cell.click();
+  await member.getByRole("menuitemradio", { name: "Low" }).click();
+  await expect(cell).toHaveAccessibleName(/Low$/);
+  await saved(member);
+  await admin.goto(`${board}?task=WEB-2`);
+  await admin.getByRole("dialog").getByLabel("Priority").selectOption("high");
+  await saved(admin);
+  await admin.waitForTimeout(300);
+  await member.keyboard.press("ControlOrMeta+z");
+  await expect(member.getByText("Not undone: WEB-2 set to low priority.")).toBeVisible();
+  await expect(cell).toHaveAccessibleName(/High$/);
+  await member.getByRole("button", { name: "Dismiss" }).click();
+  await expect(member.getByText("Not undone")).toHaveCount(0);
+  await admin.getByRole("dialog").getByLabel("Priority").selectOption(was);
+  await saved(admin);
+});
+
 test("files are attached, downloaded and deleted", async () => {
   await member.goto(`${board}?task=WEB-1`);
   const files = member.getByRole("dialog").getByRole("region", { name: "Attachments" });

@@ -4,16 +4,10 @@ import { ChevronDownIcon } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useEffect, useOptimistic, useRef, useState } from "react";
 import {
   addCommentAction,
-  archiveTaskAction,
-  assignAction,
   deleteCommentAction,
   deleteTaskAction,
   editCommentAction,
   editDescriptionAction,
-  editTaskAction,
-  moveTaskAction,
-  restoreTaskAction,
-  setLabelsAction,
 } from "@/app/w/[slug]/b/actions";
 import { onLeave } from "@/lib/leave";
 import { markReadAction } from "@/app/w/[slug]/inbox/actions";
@@ -48,6 +42,8 @@ import { Attachments } from "./attachments";
 import { useBoard } from "./board-context";
 import { MentionTextarea } from "./mention-textarea";
 import { type DescriptionHandle, PlainDescription } from "./plain-description";
+import { changedFields, type TaskChange } from "@/lib/task-change";
+import { sendChange } from "./send-change";
 import { DueDate, ErrorBanner, LabelChip, LocalTime, PRIORITY_NAMES } from "./task-bits";
 
 const loadEditor = () => import("./description-editor");
@@ -74,7 +70,7 @@ export interface LoadedTask {
 }
 
 export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTask | null }) {
-  const { slug, boardKey, columns, labels, people, userId, canEdit, isAdmin, closeTask } = useBoard();
+  const { slug, boardKey, columns, labels, people, userId, canEdit, isAdmin, closeTask, remember } = useBoard();
   const hasUnread = loaded?.hasUnread ?? false;
   const others = people.filter(({ id }) => id !== userId);
   const { mutate, pending, error, dismiss } = useMutation();
@@ -105,8 +101,12 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
   }
   useEffect(() => onLeave(mayDiscard), []);
 
-  function edit(change: { title?: string; priority?: Priority; dueDate?: string | null }, onSuccess?: () => void) {
-    mutate(() => editTaskAction(slug, { taskId, ...change }), { optimistic: () => patch(change), onSuccess });
+  function edit(change: TaskChange, onSuccess?: () => void) {
+    mutate(() => sendChange(slug, taskId, change), {
+      optimistic: () => patch(changedFields(shown, change)),
+      onSuccess,
+      onError: remember(shown, change),
+    });
   }
 
   const attached = labels.filter(({ id }) => shown.labelIds.includes(id));
@@ -132,7 +132,7 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
         <div className="flex items-center justify-between gap-3 rounded-md bg-muted px-3 py-2">
           <p>This task is archived.</p>
           {canEdit && (
-            <Button size="sm" variant="outline" onClick={() => mutate(() => restoreTaskAction(slug, { taskId }))}>
+            <Button size="sm" variant="outline" onClick={() => edit({ archived: false, aboveId: null, belowId: null })}>
               Restore
             </Button>
           )}
@@ -147,12 +147,7 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
               size="sm"
               aria-labelledby="field-column"
               value={shown.columnId}
-              onChange={(event) => {
-                const columnId = event.target.value;
-                mutate(() => moveTaskAction(slug, { taskId, columnId, aboveId: null, belowId: null }), {
-                  optimistic: () => patch({ columnId }),
-                });
-              }}
+              onChange={(event) => edit({ columnId: event.target.value, aboveId: null, belowId: null })}
             >
               {columns.map(({ id, name }) => (
                 <NativeSelectOption key={id} value={id}>
@@ -186,14 +181,7 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
                       key={id}
                       closeOnClick={false}
                       checked={checked}
-                      onCheckedChange={() => {
-                        const assigneeIds = checked
-                          ? shown.assigneeIds.filter((other) => other !== id)
-                          : [...shown.assigneeIds, id];
-                        mutate(() => assignAction(slug, { taskId, userId: id, assigned: !checked }), {
-                          optimistic: () => patch({ assigneeIds }),
-                        });
-                      }}
+                      onCheckedChange={(assigned) => edit({ userId: id, assigned })}
                     >
                       <span className="truncate">{name}</span>
                     </DropdownMenuCheckboxItem>
@@ -250,14 +238,7 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
                       key={label.id}
                       closeOnClick={false}
                       checked={checked}
-                      onCheckedChange={() => {
-                        const labelIds = checked
-                          ? shown.labelIds.filter((id) => id !== label.id)
-                          : [...shown.labelIds, label.id];
-                        mutate(() => setLabelsAction(slug, { taskId, labelIds }), {
-                          optimistic: () => patch({ labelIds }),
-                        });
-                      }}
+                      onCheckedChange={(on) => edit({ labelId: label.id, on })}
                     >
                       <LabelChip label={label} />
                     </DropdownMenuCheckboxItem>
@@ -308,7 +289,7 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
             <Button
               variant="outline"
               size="sm"
-              onClick={() => mutate(() => archiveTaskAction(slug, { taskId }), { onSuccess: closeTask })}
+              onClick={() => edit({ archived: true }, closeTask)}
             >
               Archive task
             </Button>

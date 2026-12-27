@@ -1,6 +1,8 @@
 "use client";
 
 import { createContext, type MouseEvent, useContext } from "react";
+import type { UndoNotice } from "@/hooks/use-undo";
+import type { ChangedTask, TaskChange } from "@/lib/task-change";
 import type { BoardColumn, Label, Person, TaskCard } from "@/services/boards";
 
 /** A card on screen. One that is still being saved has no number yet and cannot be opened or moved. */
@@ -23,6 +25,9 @@ export interface BoardContextValue {
   /** Opens the task panel, or a new tab when the click asks for one. */
   openTask: (card: TaskCard, event?: MouseEvent) => void;
   closeTask: () => void;
+  /** Makes a change undoable. Call it as the change is sent, and what it returns if saving fails. */
+  remember: (task: ChangedTask, change: TaskChange) => () => void;
+  undo: { notice: UndoNotice | null; error?: string; run: () => void; hide: () => void };
 }
 
 export const BoardContext = createContext<BoardContextValue | null>(null);

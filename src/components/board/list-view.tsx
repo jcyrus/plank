@@ -13,26 +13,19 @@ import {
 import { Input } from "@/components/ui/input";
 import { PRIORITIES, type Priority } from "@/lib/roles";
 import { nextSort, type Sort, sortCards, type SortField } from "@/lib/sort";
+import type { TaskChange } from "@/lib/task-change";
 import { cn } from "@/lib/utils";
 import type { BoardColumn, Label, Person } from "@/services/boards";
 import { type ShownCard, useBoard } from "./board-context";
 import { TaskComposer } from "./composer";
 import { Assignees, DueDate, LabelChip, PRIORITY_NAMES, PriorityIcon } from "./task-bits";
 
-export type CardChange =
-  | { title: string }
-  | { columnId: string }
-  | { priority: Priority }
-  | { dueDate: string | null }
-  | { userId: string; assigned: boolean }
-  | { labelIds: string[] };
-
 interface Props {
   columns: BoardColumn[];
   cards: ShownCard[];
   sort: Sort | null;
   onSort: (sort: Sort | null) => void;
-  onEdit: (card: ShownCard, change: CardChange) => void;
+  onEdit: (card: ShownCard, change: TaskChange) => void;
   composingIn: string | null;
   onCompose: (columnId: string | null) => void;
   newTitle: string;
@@ -85,7 +78,7 @@ export function ListView(props: Props) {
     setEditing(next);
     if (field !== "title" && field !== "due") setMenu(next);
   }
-  function finish(card: ShownCard, change: CardChange | null, byKey: boolean) {
+  function finish(card: ShownCard, change: TaskChange | null, byKey: boolean) {
     if (byKey && editing) returnTo.current = `[data-row="${CSS.escape(card.id)}"] [data-cell=${editing.field}]`;
     setEditing(null);
     if (change) onEdit(card, change);
@@ -287,7 +280,7 @@ interface RowProps {
   doneColumnId?: string;
   canEdit: boolean;
   editing: Field | null;
-  onFinish?: (change: CardChange | null, byKey: boolean) => void;
+  onFinish?: (change: TaskChange | null, byKey: boolean) => void;
 }
 
 const Row = memo(function Row({ card, status, boardKey, people, labels, doneColumnId, canEdit, editing, onFinish }: RowProps) {
@@ -460,11 +453,11 @@ function TextCell({
   );
 }
 
-function CellMenu({ field, card, onEdit }: { field: Field; card: ShownCard; onEdit: (change: CardChange) => void }) {
+function CellMenu({ field, card, onEdit }: { field: Field; card: ShownCard; onEdit: (change: TaskChange) => void }) {
   const { columns, people, labels } = useBoard();
   if (field === "status") {
     return (
-      <DropdownMenuRadioGroup value={card.columnId} onValueChange={(columnId: string) => onEdit({ columnId })}>
+      <DropdownMenuRadioGroup value={card.columnId} onValueChange={(columnId: string) => columnId !== card.columnId && onEdit({ columnId, aboveId: null, belowId: null })}>
         {columns.map(({ id, name }) => (
           <DropdownMenuRadioItem key={id} value={id} closeOnClick>
             <span className="truncate">{name}</span>
@@ -475,7 +468,7 @@ function CellMenu({ field, card, onEdit }: { field: Field; card: ShownCard; onEd
   }
   if (field === "priority") {
     return (
-      <DropdownMenuRadioGroup value={card.priority} onValueChange={(priority: Priority) => onEdit({ priority })}>
+      <DropdownMenuRadioGroup value={card.priority} onValueChange={(priority: Priority) => priority !== card.priority && onEdit({ priority })}>
         {[...PRIORITIES].reverse().map((priority) => (
           <DropdownMenuRadioItem key={priority} value={priority} closeOnClick>
             {PRIORITY_NAMES[priority]}
@@ -501,9 +494,7 @@ function CellMenu({ field, card, onEdit }: { field: Field; card: ShownCard; onEd
       key={label.id}
       closeOnClick={false}
       checked={card.labelIds.includes(label.id)}
-      onCheckedChange={(checked) =>
-        onEdit({ labelIds: checked ? [...card.labelIds, label.id] : card.labelIds.filter((id) => id !== label.id) })
-      }
+      onCheckedChange={(on) => onEdit({ labelId: label.id, on })}
     >
       <LabelChip label={label} />
     </DropdownMenuCheckboxItem>

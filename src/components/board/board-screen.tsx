@@ -3,29 +3,25 @@
 import { ArchiveIcon, KeyboardIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { type ReactNode, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
-import {
-  assignAction,
-  createTaskAction,
-  editTaskAction,
-  moveColumnAction,
-  moveTaskAction,
-  setLabelsAction,
-} from "@/app/w/[slug]/b/actions";
+import { type ReactNode, useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { createTaskAction, moveColumnAction } from "@/app/w/[slug]/b/actions";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsClient } from "@/hooks/use-is-client";
 import { useMutation } from "@/hooks/use-mutation";
+import { useUndo } from "@/hooks/use-undo";
 import { matches, readFilters, writeFilters } from "@/lib/filters";
 import { moveItem } from "@/lib/move-item";
 import { readSort, writeSort } from "@/lib/sort";
+import { applyChange, type ChangedTask, describeChange, reverseChange, type TaskChange } from "@/lib/task-change";
 import { cn } from "@/lib/utils";
 import type { BoardColumn, BoardSummary, Label, Person, TaskCard } from "@/services/boards";
 import { BoardContext, type BoardContextValue, type ShownCard } from "./board-context";
 import { FilterBar } from "./filter-bar";
 import { type Drop, Kanban } from "./kanban";
-import { type CardChange, ListView } from "./list-view";
-import { ErrorBanner } from "./task-bits";
+import { ListView } from "./list-view";
+import { sendChange } from "./send-change";
+import { ErrorBanner, PRIORITY_NAMES } from "./task-bits";
 
 interface Props {
   slug: string;
@@ -41,8 +37,7 @@ interface Props {
   children: ReactNode;
 }
 
-type Move = { columnId: string; drop: Drop };
-type Edit = { id: string; values: Partial<TaskCard> };
+type Edit = { card: TaskCard; change: TaskChange };
 
 const SHORTCUTS = [
   ["Ctrl K or ⌘K", "Search tasks and boards"],
@@ -52,6 +47,7 @@ const SHORTCUTS = [
   ["F2", "Rename the task, in the list"],
   ["[ and ]", "Move the task to the previous or next column"],
   ["Space", "Pick up the task, then use arrow keys and Space to drop it"],
+  ["Ctrl Z or ⌘Z", "Undo your last change to a task"],
   ["Esc", "Close the task"],
   ["?", "Show this list"],
 ] as const;
@@ -73,16 +69,34 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
   const [showShortcuts, setShowShortcuts] = useState(false);
   const { mutate, pending, error, dismiss } = useMutation();
 
-  const [shownCards, changeCardsNow] = useOptimistic<ShownCard[], ShownCard | Move | Edit>(cards, (current, change) => {
-    if ("values" in change) return current.map((card) => (card.id === change.id ? { ...card, ...change.values } : card));
-    if (!("drop" in change)) return [...current, change];
-    const moved = current.find(({ id }) => id === change.drop.id);
-    return moved ? moveItem(current, { ...moved, columnId: change.columnId }, change.drop) : current;
-  });
+  const [shownCards, changeCardsNow] = useOptimistic<ShownCard[], ShownCard | Edit>(cards, (current, next) =>
+    "change" in next ? applyChange(current, next.card, next.change) : [...current, next],
+  );
   const [shownColumns, moveColumnNow] = useOptimistic(columns, (current, drop: Drop) => {
     const moved = current.find(({ id }) => id === drop.id);
     return moved ? moveItem(current, moved, drop) : current;
   });
+
+  const { remember: rememberEntry, undo, ...undoing } = useUndo();
+  const remember = useCallback(
+    (task: ChangedTask, change: TaskChange) => {
+      const back = reverseChange(task, change, shownCards.filter((card) => !card.pending));
+      const card = shownCards.find(({ id }) => id === task.id);
+      return rememberEntry({
+        taskId: task.id,
+        text: describeChange(task, change, {
+          boardKey: board.key,
+          columns: shownColumns,
+          people,
+          labels,
+          priorities: PRIORITY_NAMES,
+        }),
+        run: () => sendChange(slug, task.id, back, change),
+        optimistic: () => card && changeCardsNow({ card, change: back }),
+      });
+    },
+    [rememberEntry, changeCardsNow, slug, board.key, shownCards, shownColumns, people, labels],
+  );
 
   const view = params.get("view") === "list" ? "list" : "board";
   const filters = readFilters(params);
@@ -109,34 +123,16 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
     if (columnId !== composingIn) setNewTitle("");
     setComposingIn(columnId);
   }
-  function moveTask(columnId: string, drop: Drop) {
-    const { id: taskId, aboveId, belowId } = drop;
-    mutate(() => moveTaskAction(slug, { taskId, columnId, aboveId, belowId }), {
-      optimistic: () => changeCardsNow({ columnId, drop }),
+  function changeCard(card: TaskCard, change: TaskChange) {
+    mutate(() => sendChange(slug, card.id, change), {
+      optimistic: () => changeCardsNow({ card, change }),
+      explain: (message) => `${board.key}-${card.number} was not changed. ${message}`,
+      onError: remember(card, change),
     });
   }
-  /** Saves one change made in the list. */
-  function editCard(card: TaskCard, change: CardChange) {
-    const { id: taskId } = card;
-    if ("columnId" in change) return moveTask(change.columnId, { id: taskId, aboveId: null, belowId: null });
-    let values: Edit["values"];
-    let action;
-    if ("userId" in change) {
-      const { userId, assigned } = change;
-      const others = card.assigneeIds.filter((id) => id !== userId);
-      values = { assigneeIds: assigned ? [...others, userId] : others };
-      action = () => assignAction(slug, { taskId, userId, assigned });
-    } else if ("labelIds" in change) {
-      values = change;
-      action = () => setLabelsAction(slug, { taskId, ...change });
-    } else {
-      values = change;
-      action = () => editTaskAction(slug, { taskId, ...change });
-    }
-    mutate(action, {
-      optimistic: () => changeCardsNow({ id: taskId, values }),
-      explain: (message) => `${board.key}-${card.number} was not changed. ${message}`,
-    });
+  function moveTask(columnId: string, { id, aboveId, belowId }: Drop) {
+    const card = shownCards.find((one) => one.id === id);
+    if (card) changeCard(card, { columnId, aboveId, belowId });
   }
   /** Shows the task at once. If it cannot be saved, its title comes back to be tried again. */
   function createTask(columnId: string, title: string) {
@@ -163,12 +159,32 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
     });
   }
   function moveColumn(drop: Drop) {
-    const { id: columnId, aboveId, belowId } = drop;
-    mutate(() => moveColumnAction(slug, { columnId, aboveId, belowId }), { optimistic: () => moveColumnNow(drop) });
+    const send = ({ id: columnId, aboveId, belowId }: Drop) => moveColumnAction(slug, { columnId, aboveId, belowId });
+    const index = shownColumns.findIndex(({ id }) => id === drop.id);
+    const back = { id: drop.id, aboveId: shownColumns[index - 1]?.id ?? null, belowId: shownColumns[index + 1]?.id ?? null };
+    mutate(() => send(drop), {
+      optimistic: () => moveColumnNow(drop),
+      onError: rememberEntry({
+        text: `${shownColumns[index]?.name} column moved`,
+        run: () => send(back),
+        optimistic: () => moveColumnNow(back),
+      }),
+    });
   }
 
-  const context = useMemo<BoardContextValue>(
+  // A task moved by a key or an undo can be a new element in its new place, so focus has to follow it.
+  const refocus = useRef<string | null>(null);
+  function undoLast() {
+    const entry = undo();
+    const panel = document.querySelector<HTMLElement>("[role=dialog][data-open]");
+    // The button that was pressed goes away.
+    if (panel) panel.focus();
+    else if (entry?.taskId) refocus.current = entry.taskId;
+  }
+
+  const base = useMemo<Omit<BoardContextValue, "undo">>(
     () => ({
+      remember,
       slug,
       boardId: board.id,
       boardKey: board.key,
@@ -205,6 +221,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
       },
     }),
     [
+      remember,
       slug,
       board.id,
       board.key,
@@ -224,8 +241,11 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
     ],
   );
 
-  // A task moved by [ or ] is a new element in its new column, so focus has to follow it.
-  const refocus = useRef<string | null>(null);
+  const context: BoardContextValue = {
+    ...base,
+    undo: { notice: undoing.notice, error: undoing.error, hide: undoing.hide, run: undoLast },
+  };
+
   useEffect(() => {
     if (!refocus.current) return;
     const button = taskButton(refocus.current);
@@ -235,6 +255,15 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "z") {
+        const target = event.target as HTMLElement;
+        // Text fields have their own undo, and a task in mid-drag is not anywhere yet.
+        if (event.defaultPrevented || target.closest("input, textarea, [contenteditable=true], [aria-pressed=true]")) return;
+        if (!canEdit || document.querySelector("[role=alertdialog][data-open]")) return;
+        event.preventDefault();
+        undoLast();
+        return;
+      }
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       // An open panel or dialog has the keyboard. One that is sliding away does not.
       if (document.querySelector("[role=dialog][data-open], [role=alertdialog][data-open]")) return;
@@ -291,7 +320,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
   return (
     <BoardContext value={context}>
       <div
-        data-saving={pending || undefined}
+        data-saving={pending || undoing.pending || undefined}
         className={cn("flex flex-col gap-4", view === "board" && "h-[calc(100dvh-5rem)] md:h-[calc(100dvh-3rem)]")}
       >
         <header className="flex flex-wrap items-center gap-2">
@@ -373,7 +402,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
             cards={visible}
             sort={readSort(params)}
             onSort={(sort) => setParams(writeSort(params, sort))}
-            onEdit={editCard}
+            onEdit={changeCard}
             composingIn={composingIn}
             onCompose={compose}
             newTitle={newTitle}
