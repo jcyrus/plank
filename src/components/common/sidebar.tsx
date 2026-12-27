@@ -90,7 +90,7 @@ export function Sidebar({ current, workspaces, isAdmin, canCreate, user, boards,
   return (
     <aside
       aria-label="Workspace navigation"
-      className="flex items-center gap-1 border-b bg-sidebar p-2 md:sticky md:top-0 md:h-dvh md:w-[14.75rem] md:flex-col md:items-stretch md:gap-0 md:border-r md:border-b-0 md:p-2.5"
+      className="flex items-center gap-1 border-b bg-sidebar p-2 md:h-full md:w-[14.75rem] md:flex-col md:items-stretch md:gap-0 md:border-r md:border-b-0 md:p-2.5"
     >
       <div className="flex min-w-0 items-center gap-1 md:mb-2">
         <DropdownMenu>

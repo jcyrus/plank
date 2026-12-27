@@ -18,7 +18,7 @@ interface Props {
 
 export function AiSettings({ slug, assistants, chat, service }: Props) {
   return (
-    <section id="ai" className="scroll-mt-4 divide-y divide-border/70 rounded-2xl border border-border/80 bg-card shadow-(--card-shadow)">
+    <section className="scroll-mt-4 divide-y divide-border/70 rounded-2xl border border-border/80 bg-card shadow-(--card-shadow)">
       <h2 className="px-5 py-4">AI</h2>
       <Choice
         name="Allow outside assistants"
