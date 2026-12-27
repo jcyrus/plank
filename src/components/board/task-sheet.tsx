@@ -40,7 +40,7 @@ export function TaskSheet({ detail, missing }: Props) {
   return (
     <>
       {/* An open panel covers the page, so the bar moves into it. */}
-      {!open && <UndoBar className="fixed inset-x-4 bottom-4" />}
+      {!open && <UndoBar className="fixed inset-x-4 bottom-4 md:left-60 md:group-has-data-bulk-bar/board:bottom-18" />}
       {missing && !openId && params.has("task") && (
         <ErrorBanner
           message="That task does not exist, or it has been deleted."

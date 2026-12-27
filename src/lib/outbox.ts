@@ -3,33 +3,56 @@ import type { NotificationEmail, WorkerDb } from "./db/worker";
 /** What each side effect needs. `deleteFile` is null when storage is not configured. */
 export interface Delivery {
   db: WorkerDb;
-  sendEmail: (email: NotificationEmail) => Promise<void>;
+  /** Gets several at once only if one person assigned them all to another. */
+  sendEmail: (emails: NotificationEmail[]) => Promise<void>;
   deleteFile: ((key: string) => Promise<void>) | null;
 }
 export interface Tally {
   done: number;
   failed: number;
 }
-const BATCH = 5;
+const AT_ONCE = 5;
+/** More than are sent at once, so that tasks assigned together are claimed, and emailed, together. */
+const EMAIL_BATCH = 50;
+
+/** Assigning many tasks sends one email, not one for each: providers limit how many go out in a day. */
+function together(emails: NotificationEmail[]): NotificationEmail[][] {
+  const groups = Map.groupBy(emails, ({ id, kind, email, actor_name, workspace_slug, board_key }) =>
+    kind === "assigned" ? JSON.stringify([email, actor_name, workspace_slug, board_key]) : id,
+  );
+  return [...groups.values()];
+}
 
 /**
- * Works through a queue until it is empty, time runs out, or a whole batch fails, which means the
- * service itself is down. Claimed items that fail are retried later.
+ * Works through a queue until it is empty, time runs out, or everything sent at once fails, which means
+ * the service itself is down. Claimed items that fail, or are not reached, are retried later.
  */
 async function drain<T extends { id: string }>(
   deadline: number,
+  batch: number,
   claim: (batch: number) => Promise<T[]>,
-  handle: (item: T) => Promise<void>,
+  group: (items: T[]) => T[][],
+  handle: (items: T[]) => Promise<void>,
   finish: (id: string) => Promise<void>,
 ): Promise<Tally> {
   const tally: Tally = { done: 0, failed: 0 };
   while (Date.now() < deadline) {
-    const items = await claim(BATCH);
-    const results = await Promise.allSettled(items.map((item) => handle(item).then(() => finish(item.id))));
-    const failed = results.filter(({ status }) => status === "rejected").length;
-    tally.done += items.length - failed;
-    tally.failed += failed;
-    if (items.length < BATCH || failed === items.length) break;
+    const items = await claim(batch);
+    const groups = group(items);
+    for (let start = 0; start < groups.length && Date.now() < deadline; start += AT_ONCE) {
+      const now = groups.slice(start, start + AT_ONCE);
+      const results = await Promise.allSettled(
+        now.map(async (one) => {
+          await handle(one);
+          for (const { id } of one) await finish(id);
+        }),
+      );
+      results.forEach(({ status }, index) => {
+        tally[status === "fulfilled" ? "done" : "failed"] += now[index]!.length;
+      });
+      if (results.every(({ status }) => status === "rejected")) return tally;
+    }
+    if (items.length < batch) break;
   }
   return tally;
 }
@@ -41,9 +64,16 @@ export async function deliver(
 ): Promise<{ emails: Tally; files: Tally }> {
   const deadline = Date.now() + budgetMs;
   const [emails, files] = await Promise.all([
-    drain(deadline, db.claimEmails, sendEmail, db.finishEmail),
+    drain(deadline, EMAIL_BATCH, db.claimEmails, together, sendEmail, db.finishEmail),
     deleteFile
-      ? drain(deadline, db.claimDeletions, ({ object_key }) => deleteFile(object_key), db.finishDeletion)
+      ? drain(
+          deadline,
+          AT_ONCE,
+          db.claimDeletions,
+          (files) => files.map((file) => [file]),
+          async ([file]) => deleteFile(file!.object_key),
+          db.finishDeletion,
+        )
       : { done: 0, failed: 0 },
   ]);
   return { emails, files };

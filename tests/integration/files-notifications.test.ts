@@ -28,6 +28,7 @@ import {
   editDescription,
   editTask,
 } from "@/services/tasks";
+import { editTasks } from "@/services/task-edits";
 import { createPool, urls } from "./database";
 
 const owner = createPool("owner");
@@ -370,7 +371,7 @@ describe("notifications", () => {
 
   it("emails no one until they ask, and then only about what is new", async () => {
     const sent: string[] = [];
-    const send = () => deliver({ db: worker, sendEmail: async ({ email }) => void sent.push(email), deleteFile: null }, 5000);
+    const send = () => deliver({ db: worker, sendEmail: async ([one]) => void sent.push(one!.email), deleteFile: null }, 5000);
     const choose = (who: Who, on: boolean) => run(who, (ctx) => wantEmail(ctx, { on }));
     await comment("member", "@Ada @Vic", [ids.admin, ids.viewer]);
     await send();
@@ -401,10 +402,10 @@ describe("notifications", () => {
     await assign("member", ids.admin);
     await comment("member", "@Vic", [ids.viewer]);
     const sent: NotificationEmail[] = [];
-    const sendEmail = async (email: NotificationEmail) => void sent.push(email);
-    const failMention = async (email: NotificationEmail) => {
-      if (email.kind === "mentioned") throw new Error("refused");
-      sent.push(email);
+    const sendEmail = async (emails: NotificationEmail[]) => void sent.push(...emails);
+    const failMention = async (emails: NotificationEmail[]) => {
+      if (emails[0]!.kind === "mentioned") throw new Error("refused");
+      sent.push(...emails);
     };
     expect((await deliver({ db: worker, sendEmail: failMention, deleteFile: null }, 5000)).emails).toEqual({ done: 1, failed: 1 });
     expect(sent).toMatchObject([
@@ -417,6 +418,22 @@ describe("notifications", () => {
 
     await assign("admin", ids.member);
     await run("member", (ctx) => markRead(ctx, {}));
+    expect(await worker.claimEmails(10)).toEqual([]);
+  });
+
+  it("sends one email for tasks assigned together, but one for each mention", async () => {
+    await everyoneWantsEmail();
+    for (const title of ["Two", "Three", "Four", "Five", "Six", "Seven"]) await addTask("member", title);
+    const boardId = (await run("member", (ctx) => findBoard(ctx, "WEB")))!.id;
+    const all = await run("member", (ctx) => listCards(ctx, boardId));
+    const change = { userId: ids.admin, assigned: true };
+    await run("member", (ctx) => editTasks(ctx, { boardId, edits: [{ taskIds: all.map(({ id }) => id), change }] }));
+    await comment("member", "@Ada one", [ids.admin]);
+    await comment("member", "@Ada two", [ids.admin]);
+    const sent: number[] = [];
+    const sendEmail = async (emails: NotificationEmail[]) => void sent.push(emails.length);
+    expect((await deliver({ db: worker, sendEmail, deleteFile: null }, 5000)).emails).toEqual({ done: all.length + 2, failed: 0 });
+    expect(sent.sort()).toEqual([1, 1, all.length]);
     expect(await worker.claimEmails(10)).toEqual([]);
   });
 

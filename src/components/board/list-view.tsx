@@ -1,23 +1,18 @@
 "use client";
 
-import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon } from "lucide-react";
-import { type KeyboardEvent, memo, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { ArrowDownIcon, ArrowUpIcon, CheckIcon, MinusIcon, PencilIcon, PlusIcon } from "lucide-react";
+import { type ComponentProps, type KeyboardEvent, memo, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { returnFocus } from "@/lib/return-focus";
-import { PRIORITIES, type Priority } from "@/lib/roles";
 import { nextSort, type Sort, sortCards, type SortField } from "@/lib/sort";
-import type { TaskChange } from "@/lib/task-change";
+import type { BulkChange, TaskChange } from "@/lib/task-change";
 import { cn } from "@/lib/utils";
 import type { BoardColumn, Label, Person } from "@/services/boards";
 import { type ShownCard, useBoard } from "./board-context";
+import { BulkBar } from "./bulk-bar";
+import { CellMenu, type MenuField } from "./cell-menu";
 import { TaskComposer } from "./composer";
 import { Assignees, DueDate, LabelChip, PRIORITY_NAMES, PriorityIcon } from "./task-bits";
 
@@ -27,6 +22,7 @@ interface Props {
   sort: Sort | null;
   onSort: (sort: Sort | null) => void;
   onEdit: (card: ShownCard, change: TaskChange) => void;
+  onEditMany: (cards: ShownCard[], change: BulkChange) => void;
   composingIn: string | null;
   onCompose: (columnId: string | null) => void;
   newTitle: string;
@@ -34,7 +30,7 @@ interface Props {
   onCreateTask: (columnId: string, title: string) => void;
 }
 
-type Field = "title" | "status" | "labels" | "due" | "priority" | "assignees";
+type Field = "title" | "due" | MenuField;
 
 /** Columns appear as the window gets room for them. A phone keeps what a card shows. */
 const FIELDS: { field: Field; name: string; sort?: SortField; className: string }[] = [
@@ -47,9 +43,9 @@ const FIELDS: { field: Field; name: string; sort?: SortField; className: string 
 ];
 const widths = Object.fromEntries(FIELDS.map(({ field, className }) => [field, className])) as Record<Field, string>;
 
-interface Editing {
+interface Editing<F = Field> {
   id: string;
-  field: Field;
+  field: F;
   /** The cell's button, which the menu opens from. */
   cell: HTMLElement;
   /** The rows as they stood. They stay put until the edit is done, even if it changes their order. */
@@ -58,12 +54,16 @@ interface Editing {
 
 /** Tasks as a table: in the board's columns, or sorted as one list. Cells are edited in place. */
 export function ListView(props: Props) {
-  const { columns, cards, sort, onSort, onEdit, composingIn, onCompose, newTitle, onNewTitle, onCreateTask } = props;
+  const { columns, cards, sort, onSort, onEdit, onEditMany, composingIn, onCompose, newTitle, onNewTitle, onCreateTask } = props;
   const { boardKey, canEdit, people, labels, doneColumnId, cards: allCards, openTask } = useBoard();
   const [started, setEditing] = useState<Editing | null>(null);
   const table = useRef<HTMLTableElement>(null);
   // Kept while the menu fades out, so that its content does not vanish first.
-  const [menu, setMenu] = useState<Editing | null>(null);
+  const [menu, setMenu] = useState<Editing<MenuField> | null>(null);
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  /** Where a range starts, and where focus goes when the selection is cleared. */
+  const lastTicked = useRef<string | null>(null);
+  const bar = useRef<HTMLDivElement>(null);
 
   const byId = new Map(allCards.map((card) => [card.id, card]));
   // Someone else may delete the task meanwhile, which ends the edit.
@@ -74,10 +74,54 @@ export function ListView(props: Props) {
     ? [{ column: null, rows }]
     : columns.map((column) => ({ column, rows: rows.filter(({ columnId }) => columnId === column.id) }));
 
+  const shown = groups.flatMap((group) => group.rows);
+  // A task that a filter hides is not selected, so that nothing changes out of sight.
+  const chosen = shown.filter(({ id, pending }) => ticked.has(id) && !pending);
+
+  function tick(ids: string[], on: boolean) {
+    setTicked((current) => {
+      const next = new Set(current);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
+  /** With Shift, every task from the last one ticked to this one follows it. */
+  function toggle(id: string, range: boolean) {
+    const ids = shown.map((card) => card.id);
+    const [from, to] = [ids.indexOf(lastTicked.current ?? ""), ids.indexOf(id)];
+    tick(range && from >= 0 ? ids.slice(Math.min(from, to), Math.max(from, to) + 1) : [id], !ticked.has(id));
+    lastTicked.current = id;
+  }
+  function archiveChosen() {
+    // Focus goes to the task that takes their place.
+    const after = shown.slice(shown.indexOf(chosen[0]!)).find(({ id }) => !ticked.has(id));
+    lastTicked.current = (after ?? shown.findLast(({ id }) => !ticked.has(id)))?.id ?? null;
+    onEditMany(chosen, { archived: true });
+    setTicked(new Set());
+  }
+  // The bar goes away with the selection, and focus with it if it was in there.
+  const hadChosen = useRef(false);
+  useEffect(() => {
+    if (chosen.length || !hadChosen.current) {
+      hadChosen.current = chosen.length > 0;
+      return;
+    }
+    hadChosen.current = false;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const box = (row: string) => table.current?.querySelector<HTMLElement>(`${row} input[type=checkbox]`);
+    (box(`[data-row="${CSS.escape(lastTicked.current ?? "")}"]`) ?? box("thead"))?.focus();
+  }, [chosen.length]);
+
   function edit(id: string, field: Field, cell: HTMLElement) {
-    const next = { id, field, cell, order: groups.flatMap((group) => group.rows.map((card) => card.id)) };
+    const at = { id, cell, order: shown.map((card) => card.id) };
+    if (field === "title" || field === "due") return setEditing({ ...at, field });
+    // The same object in both, which is how the menu knows that it is open.
+    const next = { ...at, field };
     setEditing(next);
-    if (field !== "title" && field !== "due") setMenu(next);
+    setMenu(next);
   }
   function finish(card: ShownCard, change: TaskChange | null, byKey: boolean) {
     if (byKey && editing) returnTo.current = `[data-row="${CSS.escape(card.id)}"] [data-cell=${editing.field}]`;
@@ -96,7 +140,9 @@ export function ListView(props: Props) {
   function onClick(event: MouseEvent<HTMLElement>) {
     const target = event.target as HTMLElement;
     const card = byId.get(target.closest<HTMLElement>("[data-row]")?.dataset.row ?? "");
-    if (!card || card.pending || target.closest("input")) return;
+    if (!card || card.pending) return;
+    if (target.closest("[data-cell=select]")) return toggle(card.id, event.shiftKey);
+    if (target.closest("input")) return;
     const button = target.closest<HTMLElement>("button");
     const field = button?.dataset.edit as Field | undefined;
     if (!button || !field) return openTask(card, event);
@@ -117,6 +163,21 @@ export function ListView(props: Props) {
     if (event.key === "F2" && canEdit) {
       event.preventDefault();
       edit(row.dataset.row!, "title", cell);
+      return;
+    }
+    if (event.key.toLowerCase() === "x" && canEdit) {
+      event.preventDefault();
+      toggle(row.dataset.row!, event.shiftKey);
+      return;
+    }
+    if (event.key.toLowerCase() === "e" && chosen.length) {
+      event.preventDefault();
+      bar.current?.querySelector("button")?.focus();
+      return;
+    }
+    if (event.key === "Escape" && chosen.length) {
+      event.preventDefault();
+      setTicked(new Set());
       return;
     }
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
@@ -141,13 +202,28 @@ export function ListView(props: Props) {
     </div>
   );
   const menuCard = menu && byId.get(menu.id);
+  /** Ticks all of these, or none if they all are already. */
+  const tickAll = (cards: ShownCard[], label: string) => {
+    const ids = cards.filter(({ pending }) => !pending).map(({ id }) => id);
+    const count = ids.filter((id) => ticked.has(id)).length;
+    const all = count > 0 && count === ids.length;
+    return ids.length > 0 && <Tick aria-label={label} checked={all} mixed={count > 0 && !all} onChange={() => tick(ids, !all)} />;
+  };
 
   return (
-    <div>
+    <div className={cn(chosen.length > 0 && "md:pb-16")}>
+      <span aria-live="polite" className="sr-only">
+        {chosen.length > 0 && `${chosen.length} selected. Press E for actions.`}
+      </span>
       {sort && composingIn && composer(composingIn)}
       <table ref={table} onClick={onClick} onKeyDown={onKeyDown} className="w-full table-fixed border-separate border-spacing-0">
         <thead>
           <tr>
+            {canEdit && (
+              <th scope="col" className={cn(SELECT, "sticky top-0 z-20 h-9 border-b bg-background p-0")}>
+                {tickAll(shown, "Select all tasks")}
+              </th>
+            )}
             {FIELDS.map(({ field, name, sort: by, className }) => {
               const sorted = by && sort?.field === by ? (sort.descending ? "descending" : "ascending") : undefined;
               const Arrow = sorted === "descending" ? ArrowDownIcon : ArrowUpIcon;
@@ -193,6 +269,7 @@ export function ListView(props: Props) {
               <Line
                 key={column.id}
                 className="sticky top-9 z-10 border-b bg-background"
+                select={canEdit ? tickAll(rows, `Select all tasks in ${column.name}`) : undefined}
                 title={
                   <span className="flex h-10 items-center justify-between gap-2 px-2 pt-2">
                     <span className="min-w-0 truncate font-semibold">
@@ -228,6 +305,7 @@ export function ListView(props: Props) {
                   doneColumnId={doneColumnId}
                   canEdit={canEdit && !card.pending}
                   editing={field}
+                  selected={canEdit ? ticked.has(card.id) : undefined}
                   onFinish={field ? (change, byKey) => finish(card, change, byKey) : undefined}
                 />
               );
@@ -235,10 +313,11 @@ export function ListView(props: Props) {
             rows.length === 0 && (
               <Line
                 key={`empty-${column?.id}`}
+                select={canEdit ? null : undefined}
                 title={<span className="block px-2 py-2 text-muted-foreground">No tasks</span>}
               />
             ),
-            column && composingIn === column.id && <Line key={`new-${column.id}`} title={composer(column.id)} />,
+            column && composingIn === column.id && <Line key={`new-${column.id}`} select={canEdit ? null : undefined} title={composer(column.id)} />,
           ])}
         </tbody>
       </table>
@@ -246,19 +325,54 @@ export function ListView(props: Props) {
       {menu && menuCard && (
         <DropdownMenu open={editing === menu} onOpenChange={(open) => !open && setEditing(null)}>
           <DropdownMenuContent anchor={menu.cell} finalFocus={() => returnFocus(menu.cell)} className="max-h-72 w-52">
-            <CellMenu field={menu.field} card={menuCard} onEdit={(change) => onEdit(menuCard, change)} />
+            <CellMenu field={menu.field} cards={[menuCard]} onEdit={(change) => onEdit(menuCard, change)} />
           </DropdownMenuContent>
         </DropdownMenu>
+      )}
+      {chosen.length > 0 && (
+        <BulkBar
+          ref={bar}
+          cards={chosen}
+          onEdit={(change) => onEditMany(chosen, change)}
+          onArchive={archiveChosen}
+          onClear={() => setTicked(new Set())}
+        />
       )}
     </div>
   );
 }
 
-/** A row with something in its first cell only. */
-function Line({ title, heading, className }: { title: ReactNode; heading?: boolean; className?: string }) {
+/** Too narrow a target for a phone, whose rows need the room. */
+const SELECT = "relative w-9 max-md:hidden";
+
+/** A checkbox that fills its cell, so that it is easy to hit. */
+function Tick({ mixed = false, ...props }: Omit<ComponentProps<"input">, "ref" | "type" | "className"> & { mixed?: boolean }) {
+  return (
+    <>
+      <input
+        type="checkbox"
+        ref={(input) => {
+          if (input) input.indeterminate = mixed;
+        }}
+        className="peer absolute inset-0 size-full cursor-pointer opacity-0"
+        {...props}
+      />
+      <span
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 left-1/2 grid size-4 -translate-1/2 place-items-center rounded-[5px] border border-muted-foreground/60 transition-colors duration-100 peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground peer-indeterminate:border-primary peer-indeterminate:bg-primary peer-indeterminate:text-primary-foreground peer-hover:border-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring"
+      >
+        {mixed ? <MinusIcon className="size-3" strokeWidth={3} /> : props.checked && <CheckIcon className="size-3" strokeWidth={3} />}
+      </span>
+    </>
+  );
+}
+
+/** A row with something in its first cells only. Leave `select` out if the table has no checkboxes. */
+function Line({ title, select, heading, className }: { title: ReactNode; select?: ReactNode; heading?: boolean; className?: string }) {
   const First = heading ? "th" : "td";
   return (
     <tr>
+      {select !== undefined && <td className={cn("p-0", SELECT, className, heading && "[&>span]:top-6")}>{select}</td>}
       <First scope={heading ? "rowgroup" : undefined} className={cn("p-0 text-left", className)}>
         {title}
       </First>
@@ -281,10 +395,12 @@ interface RowProps {
   doneColumnId?: string;
   canEdit: boolean;
   editing: Field | null;
+  /** Undefined if tasks cannot be selected here. */
+  selected?: boolean;
   onFinish?: (change: TaskChange | null, byKey: boolean) => void;
 }
 
-const Row = memo(function Row({ card, status, boardKey, people, labels, doneColumnId, canEdit, editing, onFinish }: RowProps) {
+const Row = memo(function Row({ card, status, boardKey, people, labels, doneColumnId, canEdit, editing, selected, onFinish }: RowProps) {
   const key = `${boardKey}-${card.number}`;
   const attached = labels.filter(({ id }) => card.labelIds.includes(id));
   const assigned = people.filter(({ id }) => card.assigneeIds.includes(id));
@@ -325,8 +441,15 @@ const Row = memo(function Row({ card, status, boardKey, people, labels, doneColu
         "group/row transition-colors duration-150",
         card.pending ? "opacity-60" : "cursor-pointer hover:bg-accent active:bg-accent/70",
         editing && "bg-accent",
+        // The avatars have nearly the same color as the row now has.
+        selected && "bg-primary/10 hover:bg-primary/15 active:bg-primary/20 [&_.bg-secondary]:bg-background",
       )}
     >
+      {selected !== undefined && (
+        <td className={cn("border-b p-0 select-none", SELECT)}>
+          {!card.pending && <Tick readOnly data-cell="select" aria-label={`Select ${key}`} title="Select (X)" checked={selected} />}
+        </td>
+      )}
       <td className="relative border-b p-0">
         {editing === "title" && onFinish ? (
           <TextCell
@@ -452,52 +575,4 @@ function TextCell({
       {...props}
     />
   );
-}
-
-function CellMenu({ field, card, onEdit }: { field: Field; card: ShownCard; onEdit: (change: TaskChange) => void }) {
-  const { columns, people, labels } = useBoard();
-  if (field === "status") {
-    return (
-      <DropdownMenuRadioGroup value={card.columnId} onValueChange={(columnId: string) => columnId !== card.columnId && onEdit({ columnId, aboveId: null, belowId: null })}>
-        {columns.map(({ id, name }) => (
-          <DropdownMenuRadioItem key={id} value={id} closeOnClick>
-            <span className="truncate">{name}</span>
-          </DropdownMenuRadioItem>
-        ))}
-      </DropdownMenuRadioGroup>
-    );
-  }
-  if (field === "priority") {
-    return (
-      <DropdownMenuRadioGroup value={card.priority} onValueChange={(priority: Priority) => priority !== card.priority && onEdit({ priority })}>
-        {[...PRIORITIES].reverse().map((priority) => (
-          <DropdownMenuRadioItem key={priority} value={priority} closeOnClick>
-            {PRIORITY_NAMES[priority]}
-          </DropdownMenuRadioItem>
-        ))}
-      </DropdownMenuRadioGroup>
-    );
-  }
-  if (field === "assignees") {
-    return people.map(({ id, name }) => (
-      <DropdownMenuCheckboxItem
-        key={id}
-        closeOnClick={false}
-        checked={card.assigneeIds.includes(id)}
-        onCheckedChange={(assigned) => onEdit({ userId: id, assigned })}
-      >
-        <span className="truncate">{name}</span>
-      </DropdownMenuCheckboxItem>
-    ));
-  }
-  return labels.map((label) => (
-    <DropdownMenuCheckboxItem
-      key={label.id}
-      closeOnClick={false}
-      checked={card.labelIds.includes(label.id)}
-      onCheckedChange={(on) => onEdit({ labelId: label.id, on })}
-    >
-      <LabelChip label={label} />
-    </DropdownMenuCheckboxItem>
-  ));
 }

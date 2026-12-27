@@ -76,7 +76,7 @@ export interface TaskDetail {
 const GONE = "That task no longer exists. Refresh to see the current board.";
 const CHANGED = "It has been changed again since, so it was left as it is.";
 
-function requireEditor({ role }: WorkspaceContext): void {
+export function requireEditor({ role }: WorkspaceContext): void {
   if (role === "viewer") throw new UserError("Viewers can read tasks but not change them.");
 }
 

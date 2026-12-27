@@ -36,6 +36,8 @@ import {
   setLabel,
   taskError,
 } from "@/services/tasks";
+import { applyEdits, type BulkChange, reverseEdits } from "@/lib/task-change";
+import { editTasks, editTasksInput } from "@/services/task-edits";
 import { createPool } from "./database";
 
 const owner = createPool("owner");
@@ -434,6 +436,94 @@ describe("undoing", () => {
     await run("admin", (ctx) => setLabel(ctx, { taskId: task, labelId: other, on: true }));
     await run("member", (ctx) => setLabel(ctx, { taskId: task, labelId: label, on: false }));
     expect((await cards()).find(({ id }) => id === task)?.labelIds).toEqual([other]);
+  });
+});
+
+describe("changing several tasks", () => {
+  const end = { aboveId: null, belowId: null };
+  const edit = (edits: Parameters<typeof editTasks>[1]["edits"], who: Who = "member") =>
+    run(who, (ctx) => editTasks(ctx, { boardId: board, edits }));
+
+  it("does what the screen shows, and undo puts everything back", async () => {
+    await add("a", "b", "c", "d", "e");
+    const label = await run("admin", async (ctx) => {
+      await createLabel(ctx, { name: "Bulk", color: "kelp" });
+      return (await listLabels(ctx)).find(({ name }) => name === "Bulk")!.id;
+    });
+    const [a, , c] = await cards();
+    await run("member", (ctx) => editTask(ctx, { taskId: a!.id, priority: "low", dueDate: "2030-01-01" }));
+    await move(c!.id, cols[1]!, null, null);
+    const before = await cards();
+    const plain = (list: TaskCard[]) =>
+      cols.map((id) => list.filter((one) => one.columnId === id).map((one) => ({ ...one, assigneeIds: [...one.assigneeIds].sort() })));
+    const chosen = before.filter(({ title }) => title !== "b");
+    const changes: BulkChange[] = [
+      { priority: "urgent" },
+      { dueDate: "2031-02-03" },
+      { userId: ids.admin, assigned: true },
+      { labelId: label, on: true },
+      { columnId: cols[2]!, ...end },
+      { archived: true },
+    ];
+    for (const change of changes) {
+      const edits = [{ taskIds: chosen.map(({ id }) => id), change }];
+      expect(await edit(edits)).toBe(0);
+      expect(plain(await cards())).toEqual(plain(applyEdits(before, chosen, edits)));
+      expect(await edit(reverseEdits(chosen, change, before))).toBe(0);
+      expect(plain(await cards())).toEqual(plain(before));
+    }
+  });
+
+  it("undoes only what nobody has changed again, and says how many it left", async () => {
+    const all = await add("a", "b", "c");
+    const taskIds = all.map(({ id }) => id);
+    const change = { priority: "high" } as const;
+    await edit([{ taskIds, change }]);
+    await run("admin", (ctx) => editTask(ctx, { taskId: taskIds[1]!, priority: "urgent" }));
+    const back = [{ taskIds, change: { priority: "none" } as const, undoing: change }];
+    expect(await edit(back)).toBe(1);
+    expect((await cards()).map(({ priority }) => priority)).toEqual(["none", "urgent", "none"]);
+    await expect(edit(back)).rejects.toThrow("changed again since");
+
+    const moved = { columnId: cols[1]!, ...end };
+    await edit([{ taskIds, change: moved }]);
+    await move(taskIds[0]!, cols[2]!, null, null);
+    expect(await edit([{ taskIds, change: { columnId: cols[0]!, ...end }, undoing: moved }])).toBe(1);
+    expect(await titles(cols[0]!)).toEqual(["b", "c"]);
+    expect(await titles(cols[2]!)).toEqual(["a"]);
+  });
+
+  it("changes all or none", async () => {
+    const taskIds = (await add("a", "b")).map(({ id }) => id);
+    const gone = "00000000-0000-4000-8000-000000000000";
+    await expect(
+      edit([{ taskIds, change: { priority: "high" } }, { taskIds, change: { columnId: gone, ...end } }]),
+    ).rejects.toThrow();
+    expect((await cards()).map(({ priority }) => priority)).toEqual(["none", "none"]);
+    await expect(edit([{ taskIds: [gone], change: { priority: "high" } }])).rejects.toThrow("no longer exist");
+    // One that has been deleted does not hold up the rest.
+    await edit([{ taskIds: [...taskIds, gone], change: { priority: "high" } }]);
+    expect((await cards()).map(({ priority }) => priority)).toEqual(["high", "high"]);
+  });
+
+  it("keeps out viewers, other workspaces and oversized requests", async () => {
+    const taskIds = (await add("a", "b")).map(({ id }) => id);
+    const edits = [{ taskIds, change: { archived: true } as const }];
+    await expect(edit(edits, "viewer")).rejects.toThrow("Viewers");
+    await expect(edit(edits, "other")).rejects.toThrow("no longer exist");
+    expect(await cards()).toHaveLength(2);
+    const ofSize = (n: number) => editTasksInput.safeParse({ boardId: board, edits: [{ ...edits[0]!, taskIds: Array(n).fill(taskIds[0]) }] });
+    expect(ofSize(1000).success).toBe(true);
+    expect(ofSize(1001).success).toBe(false);
+  });
+
+  it("survives everyone moving the same tasks at once", async () => {
+    const taskIds = (await add("a", "b", "c", "d")).map(({ id }) => id);
+    await Promise.all([
+      ...cols.map((columnId, i) => edit([{ taskIds: i % 2 ? taskIds : taskIds.toReversed(), change: { columnId, ...end } }], i % 2 ? "admin" : "member")),
+      ...taskIds.map((id) => move(id, cols[1]!, null, null)),
+    ]);
+    expect(await cards()).toHaveLength(4);
   });
 });
 

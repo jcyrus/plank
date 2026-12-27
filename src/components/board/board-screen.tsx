@@ -4,7 +4,7 @@ import { ArchiveIcon, KeyboardIcon, PlusIcon, SettingsIcon } from "lucide-react"
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
-import { createTaskAction, moveColumnAction } from "@/app/w/[slug]/b/actions";
+import { createTaskAction, editTasksAction, moveColumnAction } from "@/app/w/[slug]/b/actions";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsClient } from "@/hooks/use-is-client";
@@ -13,7 +13,18 @@ import { useUndo } from "@/hooks/use-undo";
 import { matches, readFilters, writeFilters } from "@/lib/filters";
 import { moveItem } from "@/lib/move-item";
 import { readSort, writeSort } from "@/lib/sort";
-import { applyChange, type ChangedTask, describeChange, reverseChange, type TaskChange } from "@/lib/task-change";
+import {
+  applyChange,
+  applyEdits,
+  type BulkChange,
+  type ChangedTask,
+  describeChange,
+  needsChange,
+  reverseChange,
+  reverseEdits,
+  type TaskChange,
+  type TaskEdit,
+} from "@/lib/task-change";
 import { cn } from "@/lib/utils";
 import type { BoardColumn, BoardSummary, Label, Person, TaskCard } from "@/services/boards";
 import { BoardContext, type BoardContextValue, type ShownCard } from "./board-context";
@@ -38,6 +49,7 @@ interface Props {
 }
 
 type Edit = { card: TaskCard; change: TaskChange };
+type BulkEdit = { cards: ShownCard[]; edits: TaskEdit[] };
 
 const SHORTCUTS = [
   ["Ctrl K or ⌘K", "Search tasks and boards"],
@@ -45,6 +57,8 @@ const SHORTCUTS = [
   ["Arrow keys", "Go between tasks"],
   ["Enter", "Open the task, or edit the chosen cell in the list"],
   ["F2", "Rename the task, in the list"],
+  ["X", "Select the task, in the list. Shift X selects every task from the last one to this"],
+  ["E", "Go to the actions for the selected tasks"],
   ["[ and ]", "Move the task to the previous or next column"],
   ["Space", "Pick up the task, then use arrow keys and Space to drop it"],
   ["Ctrl Z or ⌘Z", "Undo your last change to a task"],
@@ -69,33 +83,32 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
   const [showShortcuts, setShowShortcuts] = useState(false);
   const { mutate, pending, error, dismiss } = useMutation();
 
-  const [shownCards, changeCardsNow] = useOptimistic<ShownCard[], ShownCard | Edit>(cards, (current, next) =>
-    "change" in next ? applyChange(current, next.card, next.change) : [...current, next],
-  );
+  const [shownCards, changeCardsNow] = useOptimistic<ShownCard[], ShownCard | Edit | BulkEdit>(cards, (current, next) => {
+    if ("edits" in next) return applyEdits(current, next.cards, next.edits);
+    return "change" in next ? applyChange(current, next.card, next.change) : [...current, next];
+  });
   const [shownColumns, moveColumnNow] = useOptimistic(columns, (current, drop: Drop) => {
     const moved = current.find(({ id }) => id === drop.id);
     return moved ? moveItem(current, moved, drop) : current;
   });
 
   const { remember: rememberEntry, undo, ...undoing } = useUndo();
+  const names = useMemo(
+    () => ({ boardKey: board.key, columns: shownColumns, people, labels, priorities: PRIORITY_NAMES }),
+    [board.key, shownColumns, people, labels],
+  );
   const remember = useCallback(
     (task: ChangedTask, change: TaskChange) => {
       const back = reverseChange(task, change, shownCards.filter((card) => !card.pending));
       const card = shownCards.find(({ id }) => id === task.id);
       return rememberEntry({
         taskId: task.id,
-        text: describeChange(task, change, {
-          boardKey: board.key,
-          columns: shownColumns,
-          people,
-          labels,
-          priorities: PRIORITY_NAMES,
-        }),
+        text: describeChange(task, change, names),
         run: () => sendChange(slug, task.id, back, change),
         optimistic: () => card && changeCardsNow({ card, change: back }),
       });
     },
-    [rememberEntry, changeCardsNow, slug, board.key, shownCards, shownColumns, people, labels],
+    [rememberEntry, changeCardsNow, slug, shownCards, names],
   );
 
   const view = params.get("view") === "list" ? "list" : "board";
@@ -128,6 +141,23 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
       optimistic: () => changeCardsNow({ card, change }),
       explain: (message) => `${board.key}-${card.number} was not changed. ${message}`,
       onError: remember(card, change),
+    });
+  }
+  /** Changes several tasks as one step, which one undo takes back. */
+  function changeCards(chosen: ShownCard[], change: BulkChange) {
+    const changed = chosen.filter((card) => needsChange(card, change));
+    if (!changed.length) return;
+    if (changed.length === 1) return changeCard(changed[0]!, change);
+    const edits = [{ taskIds: changed.map(({ id }) => id), change }];
+    const back = reverseEdits(changed, change, shownCards.filter((card) => !card.pending));
+    mutate(() => editTasksAction(slug, { boardId: board.id, edits }), {
+      optimistic: () => changeCardsNow({ cards: changed, edits }),
+      explain: (message) => `${changed.length} tasks were not changed. ${message}`,
+      onError: rememberEntry({
+        text: describeChange(changed, change, names),
+        run: () => editTasksAction(slug, { boardId: board.id, edits: back }),
+        optimistic: () => changeCardsNow({ cards: changed, edits: back }),
+      }),
     });
   }
   function moveTask(columnId: string, { id, aboveId, belowId }: Drop) {
@@ -258,7 +288,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
       if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "z") {
         const target = event.target as HTMLElement;
         // Text fields have their own undo, and a task in mid-drag is not anywhere yet.
-        if (event.defaultPrevented || target.closest("input, textarea, [contenteditable=true], [aria-pressed=true]")) return;
+        if (event.defaultPrevented || target.closest("input:not([type=checkbox]), textarea, [contenteditable=true], [aria-pressed=true]")) return;
         if (!canEdit || document.querySelector("[role=alertdialog][data-open]")) return;
         event.preventDefault();
         undoLast();
@@ -268,7 +298,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
       // An open panel or dialog has the keyboard. One that is sliding away does not.
       if (document.querySelector("[role=dialog][data-open], [role=alertdialog][data-open]")) return;
       const target = event.target as HTMLElement;
-      if (target.closest("input, textarea, select, [contenteditable], [role=menu], [role=dialog], [role=alertdialog]")) return;
+      if (target.closest("input:not([type=checkbox]), textarea, select, [contenteditable], [role=menu], [role=dialog], [role=alertdialog]")) return;
 
       if (event.key === "?") {
         event.preventDefault();
@@ -321,7 +351,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
     <BoardContext value={context}>
       <div
         data-saving={pending || undoing.pending || undefined}
-        className={cn("flex flex-col gap-4", view === "board" && "h-[calc(100dvh-5rem)] md:h-[calc(100dvh-3rem)]")}
+        className={cn("group/board flex flex-col gap-4", view === "board" && "h-[calc(100dvh-5rem)] md:h-[calc(100dvh-3rem)]")}
       >
         <header className="flex flex-wrap items-center gap-2">
           <h1 className="mr-auto truncate">{board.name}</h1>
@@ -403,6 +433,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, userI
             sort={readSort(params)}
             onSort={(sort) => setParams(writeSort(params, sort))}
             onEdit={changeCard}
+            onEditMany={changeCards}
             composingIn={composingIn}
             onCompose={compose}
             newTitle={newTitle}

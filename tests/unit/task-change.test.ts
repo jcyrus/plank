@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyChange, describeChange, reverseChange, type TaskChange } from "@/lib/task-change";
+import { applyChange, applyEdits, type BulkChange, describeChange, reverseChange, reverseEdits, type TaskChange } from "@/lib/task-change";
 import type { BoardColumn, Label, Person, TaskCard } from "@/services/boards";
 
 const card = (id: string, columnId = "todo", values: Partial<TaskCard> = {}): TaskCard => ({
@@ -36,6 +36,37 @@ describe("taking a change back", () => {
   });
 });
 
+describe("taking a change to several tasks back", () => {
+  const board = [
+    card("a", "todo", { priority: "high" }), card("b"), card("c", "todo", { dueDate: "2030-01-01" }), card("d", "todo", { labelIds: [] }),
+    card("x", "done", { assigneeIds: [] }), card("y", "done"),
+  ];
+  const end = { aboveId: null, belowId: null };
+  it.each<[string, BulkChange]>([
+    ["abcd", { columnId: "done", ...end }],
+    ["acd", { columnId: "done", ...end }],
+    ["bd", { columnId: "done", ...end }],
+    ["abc", { archived: true }],
+    ["bdx", { archived: true }],
+    ["abcdxy", { archived: true }],
+    ["abx", { priority: "low" }],
+    ["abc", { dueDate: "2031-01-01" }],
+    ["x", { userId: "ann", assigned: true }],
+    ["abc", { labelId: "bug", on: false }],
+  ])("restores the board after changing %s: %j", (chosen, change) => {
+    const tasks = [...chosen].map((id) => board.find((one) => one.id === id)!);
+    const after = applyEdits(board, tasks, [{ taskIds: [...chosen], change }]);
+    expect(after).not.toEqual(board);
+    const undone = applyEdits(after, tasks, reverseEdits(tasks, change, board));
+    for (const column of ["todo", "done"]) expect(ids(undone, column)).toBe(ids(board, column));
+    for (const one of board) expect(undone.find(({ id }) => id === one.id)).toEqual(one);
+  });
+  it("keeps the order given when tasks move", () => {
+    const after = applyEdits(board, board, [{ taskIds: ["d", "a"], change: { columnId: "done", ...end } }]);
+    expect(ids(after, "done")).toBe("xyda");
+  });
+});
+
 it("says what was done", () => {
   const names = {
     boardKey: "WEB",
@@ -52,4 +83,9 @@ it("says what was done", () => {
   expect(say({ userId: "ann", assigned: false })).toBe("Ann removed from WEB-3");
   expect(say({ labelId: "bug", on: true })).toBe("Bug added to WEB-3");
   expect(say({ archived: true })).toBe("WEB-3 archived");
+  const sayAll = (change: TaskChange) => describeChange(cards, change, names);
+  expect(sayAll({ columnId: "done", aboveId: null, belowId: null })).toBe("5 tasks moved to Done");
+  expect(sayAll({ priority: "high" })).toBe("5 tasks set to high priority");
+  expect(sayAll({ dueDate: null })).toBe("Due dates of 5 tasks cleared");
+  expect(sayAll({ userId: "ann", assigned: true })).toBe("Ann assigned to 5 tasks");
 });

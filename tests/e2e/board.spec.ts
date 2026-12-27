@@ -616,6 +616,144 @@ test("changes can be undone, but not over someone else's", async () => {
   await saved(admin);
 });
 
+test("several tasks are changed at once, and one undo takes it back", async () => {
+  await member.goto(`${board}?view=list`);
+  const row = (title: string) => member.getByRole("row").filter({ has: card(member, title) });
+  const box = (title: string) => row(title).getByRole("checkbox");
+  const cell = (title: string, name: string) => row(title).getByRole("button", { name: new RegExp(`^${name} of`) });
+  const bar = member.getByRole("toolbar", { name: "Selected tasks" });
+  const all = member.getByRole("checkbox", { name: "Select all tasks", exact: true });
+  const undo = member.getByRole("button", { name: "Undo", exact: true });
+  const table = () => member.locator("tbody").innerText();
+  const tasks = member.locator("tbody [data-row]");
+  const total = await tasks.count();
+  expect(total).toBeGreaterThanOrEqual(3);
+  await expect(bar).toHaveCount(0);
+  const before = await table();
+
+  // Ticking a box does not open the task. Shift ticks everything in between.
+  await tasks.first().getByRole("checkbox").click();
+  await expect(bar).toContainText("1 selected");
+  await expect(all).toBeChecked({ indeterminate: true });
+  await tasks.last().getByRole("checkbox").click({ modifiers: ["Shift"] });
+  await expect(bar).toContainText(`${total} selected`);
+  await expect(all).toBeChecked();
+  await expect(member.getByRole("dialog")).toHaveCount(0);
+  await shot(member, "list-selected");
+
+  // All move at once, and one undo puts each back where it was.
+  await bar.getByRole("button", { name: "Status" }).click();
+  await member.getByRole("menuitemradio", { name: "Client review" }).click();
+  await expect(cell("Pick fonts", "Status")).toHaveText("Client review");
+  await expect(cell("Write copy", "Status")).toHaveText("Client review");
+  await expect(bar).toContainText(`${total} selected`);
+  await saved(member);
+  await shot(member, "list-selected-undo");
+  const [notice, actions] = [(await undo.boundingBox())!, (await bar.boundingBox())!];
+  expect(notice.y + notice.height).toBeLessThan(actions.y);
+  await undo.click();
+  await expect.poll(table).toBe(before);
+  await saved(member);
+
+  // A choice that only some of them have says so, and choosing it adds the rest.
+  await bar.getByRole("button", { name: "Clear the selection" }).click();
+  await expect(bar).toHaveCount(0);
+  await cell("Write copy", "Assignees").click();
+  await member.getByRole("menuitemcheckbox", { name: "Mia Member" }).click();
+  await member.keyboard.press("Escape");
+  await box("Write copy").click();
+  await box("Pick fonts").click();
+  await bar.getByRole("button", { name: "Assign" }).click();
+  const mia = member.getByRole("menuitemcheckbox", { name: "Mia Member" });
+  await expect(mia).toContainText("1 of 2");
+  await mia.click();
+  await expect(mia).toBeChecked();
+  await shot(member, "list-assign");
+  await member.keyboard.press("Escape");
+  await expect(bar.getByRole("button", { name: "Assign" })).toBeFocused();
+  await member.keyboard.press("ControlOrMeta+z");
+  await expect(cell("Pick fonts", "Assignees")).toHaveAccessibleName(/none$/);
+  await expect(cell("Write copy", "Assignees")).toHaveAccessibleName(/Mia Member/);
+  await member.keyboard.press("ControlOrMeta+z");
+  await expect(cell("Write copy", "Assignees")).toHaveAccessibleName(/none$/);
+  await saved(member);
+
+  // Due dates.
+  await bar.getByRole("button", { name: "Due date" }).click();
+  await member.getByLabel("Due date for the selected tasks").fill("2032-07-08");
+  await member.keyboard.press("Enter");
+  await expect(row("Pick fonts")).toContainText("8 Jul 2032");
+  await expect(row("Write copy")).toContainText("8 Jul 2032");
+  await expect(bar.getByRole("button", { name: "Due date" })).toBeFocused();
+  await member.keyboard.press("ControlOrMeta+z");
+  await expect.poll(table).toBe(before);
+
+  // A task hidden by a filter is out of reach.
+  await member.keyboard.press("Escape");
+  await expect(bar).toHaveCount(0);
+  await all.click();
+  await expect(bar).toContainText(`${total} selected`);
+  await member.getByRole("button", { name: "Filter" }).click();
+  await member.getByRole("menuitem", { name: "Priority" }).click();
+  await member.getByRole("menuitemcheckbox", { name: "Urgent" }).click();
+  const urgent = await member.locator("tbody [data-row]", { hasText: "Urgent priority" }).count();
+  expect(urgent).toBeLessThan(total);
+  await expect(tasks).toHaveCount(urgent);
+  await expect(bar).toContainText(`${urgent} selected`);
+  await member.goto(`${board}?view=list`);
+  await expect(tasks).toHaveCount(total);
+
+  // By key alone: select two, archive them, and carry on from the task that takes their place.
+  await tasks.nth(0).locator("[data-task]").focus();
+  await member.keyboard.press("x");
+  await member.keyboard.press("ArrowDown");
+  await member.keyboard.press("Shift+X");
+  await expect(bar).toContainText("2 selected");
+  await member.keyboard.press("e");
+  await expect(bar.getByRole("button", { name: "Status" })).toBeFocused();
+  await bar.getByRole("button", { name: "Archive" }).focus();
+  await member.keyboard.press("Enter");
+  await expect(tasks).toHaveCount(total - 2);
+  await expect(bar).toHaveCount(0);
+  await expect(tasks.first().getByRole("checkbox")).toBeFocused();
+  await member.keyboard.press("ControlOrMeta+z");
+  await expect.poll(table).toBe(before);
+  await reload(member);
+  await expect.poll(table).toBe(before);
+
+  // Someone else's later change survives the undo, and the notice says so.
+  await box("Write copy").click();
+  await box("Pick fonts").click();
+  await bar.getByRole("button", { name: "Priority" }).click();
+  await member.getByRole("menuitemradio", { name: "Low" }).click();
+  await saved(member);
+  await admin.goto(`${board}?view=list`);
+  const theirs = admin.getByRole("row").filter({ has: card(admin, "Pick fonts") });
+  await theirs.getByRole("button", { name: /^Priority of/ }).click();
+  await admin.getByRole("menuitemradio", { name: "High" }).click();
+  await saved(admin);
+  await undo.click();
+  await expect(member.getByText("Undone, except for 1 task changed or deleted since.")).toBeVisible();
+  await expect(cell("Write copy", "Priority")).toHaveAccessibleName(/Urgent$/);
+  await expect(cell("Pick fonts", "Priority")).toHaveAccessibleName(/High$/);
+  await cell("Pick fonts", "Priority").click();
+  await member.getByRole("menuitemradio", { name: "No priority" }).click();
+  await expect.poll(table).toBe(before);
+  await saved(member);
+
+  // A failure puts everything back.
+  await member.route("**/*", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+  await all.click();
+  await bar.getByRole("button", { name: "Priority" }).click();
+  await member.getByRole("menuitemradio", { name: "Low" }).click();
+  await expect(member.getByText(/tasks were not changed/)).toBeVisible();
+  await expect.poll(table).toBe(before);
+  await member.unroute("**/*");
+  await viewer.goto(`${board}?view=list`);
+  await expect(card(viewer, "Pick fonts")).toBeVisible();
+  await expect(viewer.getByRole("checkbox")).toHaveCount(0);
+});
+
 test("files are attached, downloaded and deleted", async () => {
   await member.goto(`${board}?task=WEB-1`);
   const files = member.getByRole("dialog").getByRole("region", { name: "Attachments" });
