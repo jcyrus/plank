@@ -4,7 +4,9 @@ import {
   CheckIcon,
   ChevronsUpDownIcon,
   InboxIcon,
-  KanbanIcon, LockIcon,
+  EllipsisIcon,
+  KanbanIcon,
+  LockIcon,
   type LucideIcon,
   PanelLeftCloseIcon,
   PlugIcon,
@@ -36,6 +38,7 @@ import { Meter } from "@/components/common/meter";
 import { useRefreshOnFocus } from "@/hooks/use-refresh-on-focus";
 import type { Accent } from "@/lib/roles";
 import { cn } from "@/lib/utils";
+import { selectSettingsTab } from "./settings-tabs";
 import { CommandMenu } from "./command-menu";
 
 interface WorkspaceLink {
@@ -49,7 +52,7 @@ interface Props {
   isAdmin: boolean;
   canCreate: boolean;
   user: { name: string; email: string };
-  boards: { visibility: string; key: string; name: string }[];
+  boards: { canManage: boolean; visibility: string; key: string; name: string }[];
   unread: number;
   /** The person's AI use this month, where chat is on. */
   allowance: { ready: boolean; percent: number; instanceFull: boolean } | null;
@@ -141,19 +144,50 @@ export function Sidebar({ current, workspaces, isAdmin, canCreate, user, boards,
 
       <CommandMenu slug={current.slug} boards={boards} isAdmin={isAdmin} />
 
-      <div className="flex min-h-0 min-w-0 flex-1 items-center gap-0.5 overflow-auto md:flex-col md:items-stretch md:gap-0 md:pt-1 plank-scroll">
+      <div className="relative flex min-h-0 min-w-0 flex-1 items-center gap-0.5 overflow-auto md:flex-col md:items-stretch md:gap-0 md:pt-1 plank-scroll">
         <p className="px-2 pt-3 pb-1 text-[11px] font-semibold text-muted-foreground/80 max-md:hidden">
           Boards
         </p>
-        <nav aria-label="Boards" className="flex min-w-0 gap-0.5 md:flex-col">
-          {boards.map(({ key, name, visibility }) => {
+        <nav aria-label="Boards" className="flex min-w-0 shrink-0 gap-0.5 md:flex-col">
+          {boards.map(({ key, name, visibility, canManage }) => {
             const href = `${base}/b/${key}`;
+            const settings = `${href}/settings`;
+            const tabLink = (tab: string) => (
+              <Link
+                href={`${settings}#${tab}`}
+                onNavigate={(event) => {
+                  if (pathname !== settings) return;
+                  event.preventDefault();
+                  selectSettingsTab(tab);
+                }}
+              />
+            );
             return (
-              <NavLink key={key} href={href} active={pathname === href || pathname.startsWith(`${href}/`)}>
-                <KanbanIcon className="size-4 shrink-0 text-muted-foreground/85 transition-colors group-hover/nav:text-foreground max-md:hidden" />
-                {visibility === "restricted" && <LockIcon aria-label="Restricted" className="size-3" />}
-                <span className="truncate max-md:max-w-24">{name}</span>
-              </NavLink>
+              <div key={key} className="group/board relative min-w-0 shrink-0">
+                <NavLink href={href} active={pathname === href || pathname.startsWith(`${href}/`)}>
+                  <KanbanIcon className="size-4 shrink-0 text-muted-foreground/85 transition-colors group-hover/nav:text-foreground max-md:hidden" />
+                  {visibility === "restricted" && <LockIcon aria-label="Restricted" className="size-3 shrink-0" />}
+                  <span className={cn("truncate max-md:max-w-24", canManage && "mr-7")}>{name}</span>
+                </NavLink>
+                {canManage && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      aria-label={`Board options for ${name}`}
+                      className="absolute top-1/2 right-0.5 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground outline-none transition-[opacity,background-color,color] hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-expanded:bg-accent aria-expanded:text-foreground md:size-7 md:[@media(hover:hover)]:opacity-0 group-hover/board:opacity-100 group-focus-within/board:opacity-100 aria-expanded:opacity-100"
+                    >
+                      <EllipsisIcon aria-hidden className="size-4" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="w-48">
+                      <DropdownMenuItem render={tabLink("general")}>
+                        <SettingsIcon /> Board settings
+                      </DropdownMenuItem>
+                      <DropdownMenuItem render={tabLink("access")}>
+                        <UsersIcon /> Manage members
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </div>
             );
           })}
           {isAdmin && (

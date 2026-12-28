@@ -5,7 +5,7 @@ import { aiService } from "@/lib/ai";
 import { requireUser } from "@/lib/auth/session";
 import { loadWorkspace } from "@/lib/workspace-page";
 import { chatAllowed, myAllowance } from "@/services/ai-usage";
-import { listBoards } from "@/services/boards";
+import { listSidebarBoards } from "@/services/boards";
 import { countUnread } from "@/services/notifications";
 import { isOperator, listWorkspaces } from "@/services/workspaces";
 
@@ -23,7 +23,7 @@ export default async function WorkspaceLayout({ children, params }: LayoutProps<
     isAdmin: ctx.role === "admin",
     workspaces: await listWorkspaces(ctx.db, user.id),
     canCreate: await isOperator(ctx.db),
-    boards: await listBoards(ctx),
+    boards: await listSidebarBoards(ctx),
     unread: await countUnread(ctx),
     allowance: aiService() && ctx.role !== "viewer" && (await chatAllowed(ctx)) ? await myAllowance(ctx.db) : null,
   }));

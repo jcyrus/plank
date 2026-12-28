@@ -9,6 +9,13 @@ function subscribe(update: () => void) {
   return () => window.removeEventListener("hashchange", update);
 }
 
+export function selectSettingsTab(value: string) {
+  // Keep Next's canonical URL in sync so server action refreshes retain the tab.
+  history.pushState(null, "", "#" + value);
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+  window.scrollTo(0, 0);
+}
+
 type Section = { id: string; name: string; content: ReactNode };
 
 export function SettingsTabs({ title, back, sections }: {
@@ -26,10 +33,7 @@ export function SettingsTabs({ title, back, sections }: {
       value={active.id}
       onValueChange={(value) => {
         if (typeof value !== "string") return;
-        // Keep Next's canonical URL in sync so server action refreshes retain the tab.
-        history.pushState(null, "", "#" + value);
-        window.dispatchEvent(new HashChangeEvent("hashchange"));
-        window.scrollTo(0, 0);
+        selectSettingsTab(value);
       }}
     >
       <header className="sticky top-0 z-20 -mt-4 mb-5 grid gap-3 bg-background py-4 md:-mt-5 md:pt-5">
