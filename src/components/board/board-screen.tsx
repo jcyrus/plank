@@ -13,6 +13,7 @@ import { useIsClient } from "@/hooks/use-is-client";
 import { useMutation } from "@/hooks/use-mutation";
 import { useUndo } from "@/hooks/use-undo";
 import { offerChat } from "@/lib/chat-opener";
+import type { BoardMemoryData } from "@/lib/drafts";
 import { changeSaved, type Filters, findSaved, matches, readFilters, type SavedFilter, writeFilters } from "@/lib/filters";
 import { copyTaskLink } from "@/lib/copy-link";
 import { moveItem } from "@/lib/move-item";
@@ -48,6 +49,7 @@ interface Props {
   labels: Label[];
   people: Person[];
   savedFilters: SavedFilter[];
+  boardMemory: BoardMemoryData;
   userId: string;
   canEdit: boolean;
   isAdmin: boolean;
@@ -82,7 +84,7 @@ let added = 0;
 
 const taskButton = (id: string) => document.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"]`);
 
-export function BoardScreen({ slug, board, columns, cards, labels, people, savedFilters, userId, canEdit, isAdmin, chat, children }: Props) {
+export function BoardScreen({ slug, board, columns, cards, labels, people, savedFilters, boardMemory, userId, canEdit, isAdmin, chat, children }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -551,7 +553,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
             onCreateTask={createTask}
           />
         )}
-        {chat && <ChatCard offer={chat} open={chatOpen} onOpenChange={setChatOpen} />}
+        {chat && <ChatCard offer={chat} boardMemory={boardMemory} open={chatOpen} onOpenChange={setChatOpen} />}
       </div>
       <Sheet open={showShortcuts} onOpenChange={setShowShortcuts}>
         <SheetContent>

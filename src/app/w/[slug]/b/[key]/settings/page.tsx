@@ -8,10 +8,12 @@ import { ArrowLeftIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { BoardMemoryEditor } from "@/components/board/board-memory-editor";
 import { ActionForm, Field } from "@/components/common/form";
 import { Input } from "@/components/ui/input";
 import { loadWorkspace } from "@/lib/workspace-page";
 import { findBoard, listBoards, listColumns } from "@/services/boards";
+import { loadBoardMemory } from "@/services/board-memory";
 import { renameBoardAction } from "../../actions";
 import { DeleteBoard, MoveBoard } from "./controls";
 
@@ -37,6 +39,7 @@ export default async function BoardSettingsPage({ params }: PageProps<"/w/[slug]
       members,
       admin: ctx.role === "admin",
       columns: await listColumns(ctx, board.id),
+      boardMemory: await loadBoardMemory(ctx, board.id),
       order: (await listBoards(ctx)).map((b) => b.id),
     };
   });
@@ -77,6 +80,16 @@ export default async function BoardSettingsPage({ params }: PageProps<"/w/[slug]
         ) },
         { id: "access", name: "Access", content: <Access slug={slug} board={board} members={data.members} admin={data.admin} /> },
         { id: "columns", name: "Columns", content: <Columns slug={slug} boardId={board.id} columns={data.columns} /> },
+        {
+          id: "memory",
+          name: "Board memory",
+          content: (
+            <section className="grid gap-4 rounded-2xl border border-border/80 bg-card p-5 shadow-(--card-shadow)">
+              <h2>Board memory</h2>
+              <BoardMemoryEditor slug={slug} boardId={board.id} initial={data.boardMemory} />
+            </section>
+          ),
+        },
         ...(data.admin ? [{ id: "advanced", name: "Advanced", content: <DeleteBoard slug={slug} board={board} /> }] : []),
       ]}
     />

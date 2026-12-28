@@ -2,8 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { appendBoardMemoryAction } from "@/app/w/[slug]/b/actions";
 import { addDraftAction } from "@/app/w/[slug]/chat/actions";
-import type { ChatEvent, ChatInput, Draft, SuggestedDraft } from "@/lib/drafts";
+import type { BoardMemoryData, ChatEvent, ChatInput, Draft, MemorySuggestion, SuggestedDraft } from "@/lib/drafts";
 import { onLeave } from "@/lib/leave";
 
 export interface ChatMessage {
@@ -15,6 +16,11 @@ export type ShownDraft = SuggestedDraft & {
   /** The task it became. */
   added?: { key: string; number: number };
   adding?: boolean;
+  error?: string;
+};
+export type ShownMemorySuggestion = MemorySuggestion & {
+  saved?: boolean;
+  saving?: boolean;
   error?: string;
 };
 
@@ -61,7 +67,7 @@ async function request(slug: string, input: ChatInput, signal: AbortSignal, on: 
     rest = lines.pop() ?? "";
     for (const line of lines) {
       const event = JSON.parse(line) as ChatEvent;
-      complete ||= event.type === "done" || event.type === "error" || event.type === "drafts";
+      complete ||= event.type === "done" || event.type === "error" || event.type === "drafts" || event.type === "memory";
       on(event);
     }
   }
@@ -69,10 +75,15 @@ async function request(slug: string, input: ChatInput, signal: AbortSignal, on: 
 }
 
 /** One conversation about one board. It lives only here, and is gone once the page is left. */
-export function useChat(slug: string, board: string) {
+export function useChat(
+  slug: string,
+  board: string,
+  options?: { boardId: string; onMemorySaved?: (memory: BoardMemoryData) => void },
+) {
   const router = useRouter();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [drafts, setDrafts] = useState<ShownDraft[]>([]);
+  const [memorySuggestions, setMemorySuggestions] = useState<ShownMemorySuggestion[]>([]);
   /** The drafts the last answer replaced, edits by hand included. */
   const [replaced, setReplaced] = useState<ShownDraft[]>([]);
   const [status, setStatus] = useState<string | null>(null);
@@ -80,13 +91,14 @@ export function useChat(slug: string, board: string) {
   const [stopped, setStopped] = useState(false);
   const [percent, setPercent] = useState<number | null>(null);
   const [adding, startAdding] = useTransition();
+  const [savingMemory, startSavingMemory] = useTransition();
   const running = useRef<AbortController | null>(null);
   const nextId = useRef(0);
   const pending = drafts.filter(waiting);
 
   useEffect(() => () => running.current?.abort(), []);
 
-  const unsaved = pending.length > 0 || status !== null || adding;
+  const unsaved = pending.length > 0 || status !== null || adding || savingMemory;
   useEffect(() => {
     if (!unsaved) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -132,6 +144,17 @@ export function useChat(slug: string, board: string) {
           show(event.message);
           setReplaced(pending);
           setDrafts((current) => [...current.filter((draft) => draft.added), ...event.drafts]);
+        } else if (event.type === "memory") {
+          setMemorySuggestions((current) => {
+            const existing = new Set(current.map((item) => item.entry.trim().toLowerCase()));
+            const added = event.suggestions.filter((item) => {
+              const key = item.entry.trim().toLowerCase();
+              if (existing.has(key)) return false;
+              existing.add(key);
+              return true;
+            });
+            return added.length ? [...current, ...added] : current;
+          });
         } else if (event.type === "error") setError(event.message);
         else setPercent(event.percent);
       });
@@ -161,15 +184,53 @@ export function useChat(slug: string, board: string) {
     }
   }
 
+  function changeMemory(id: string, entry: string): void {
+    setMemorySuggestions((current) =>
+      current.map((item) => (item.id === id ? { ...item, entry, error: undefined } : item)),
+    );
+  }
+  function saveMemory(item: ShownMemorySuggestion): void {
+    if (!options?.boardId) return;
+    setMemorySuggestions((current) =>
+      current.map((one) => (one.id === item.id ? { ...one, saving: true, error: undefined } : one)),
+    );
+    startSavingMemory(async () => {
+      try {
+        const result = await appendBoardMemoryAction(slug, { boardId: options.boardId, entry: item.entry });
+        if (result.error) {
+          setMemorySuggestions((current) =>
+            current.map((one) => (one.id === item.id ? { ...one, saving: false, error: result.error } : one)),
+          );
+          return;
+        }
+        setMemorySuggestions((current) =>
+          current.map((one) => (one.id === item.id ? { ...one, saving: false, saved: true, error: undefined } : one)),
+        );
+        if (result.memory) options.onMemorySaved?.(result.memory);
+        router.refresh();
+      } catch {
+        setMemorySuggestions((current) =>
+          current.map((one) =>
+            one.id === item.id
+              ? { ...one, saving: false, error: "Plank could not be reached. Nothing was saved." }
+              : one,
+          ),
+        );
+      }
+    });
+  }
+
   return {
     messages,
     drafts,
     pending,
+    memorySuggestions,
     status,
     error,
     stopped,
     percent,
     adding,
+    savingMemory,
     send: (text: string) => void run([...messages, { id: (nextId.current += 1), role: "user", text }]),
     /** Sends the last message again. */
     retry: () => void run(messages.slice(0, messages.findLastIndex(({ role }) => role === "user") + 1)),
@@ -180,6 +241,9 @@ export function useChat(slug: string, board: string) {
       setStopped(true);
     },
     change,
+    changeMemory,
+    saveMemory,
+    dismissMemory: (id: string) => setMemorySuggestions((current) => current.filter((item) => item.id !== id)),
     canRestore: replaced.length > 0,
     restore() {
       setDrafts((current) => [...current.filter((draft) => draft.added), ...replaced]);
@@ -196,6 +260,7 @@ export function useChat(slug: string, board: string) {
     clear() {
       setMessages([]);
       setDrafts([]);
+      setMemorySuggestions([]);
       setReplaced([]);
       setError(null);
       setStopped(false);

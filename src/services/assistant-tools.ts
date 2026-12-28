@@ -7,6 +7,7 @@ import { countCard } from "./ai-usage";
 import { peopleOn, safeName } from "./assistant-context";
 import { listGranted } from "./assistants";
 import { findBoard, listBoards, listCards, listColumns, listLabels } from "./boards";
+import { loadBoardMemory } from "./board-memory";
 import { UserError } from "./errors";
 import { searchTasks } from "./search";
 import { createTask, detailedTaskInput, loadTask, taskError } from "./tasks";
@@ -132,7 +133,7 @@ export function createAssistantServer({ tenant, userId, clientId, canCreate, app
       answer(() =>
         inWorkspace(input.workspace, async (ctx) => {
           const { id, key, name, columns, labels, people } = await openBoard(ctx, input.board);
-          const cards = await listCards(ctx, id);
+          const [cards, memory] = [await listCards(ctx, id), await loadBoardMemory(ctx, id)];
           return {
             key,
             name,
@@ -140,6 +141,7 @@ export function createAssistantServer({ tenant, userId, clientId, canCreate, app
             columns,
             labels: labels.map(({ id, name }) => ({ id, name })),
             people,
+            ...(memory.content ? { memory: memory.content } : {}),
             tasks: cards.slice(0, MAX_TASKS).map((card) => ({
               key: `${key}-${card.number}`,
               title: card.title,

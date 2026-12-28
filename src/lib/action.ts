@@ -4,6 +4,7 @@ import type { z } from "zod";
 import { UserError } from "@/services/errors";
 import type { StartedImport } from "@/services/imports";
 import { WorkspaceNotFoundError } from "./db/tenant";
+import type { BoardMemoryData } from "./drafts";
 
 export interface ActionState {
   error?: string;
@@ -19,6 +20,8 @@ export interface ActionState {
   created?: { key: string; number: number };
   /** How many tasks the import has added so far. */
   imported?: number;
+  /** Latest saved board memory (or the conflicting version). */
+  memory?: BoardMemoryData;
 }
 
 /** Validates input and turns failures into messages people can act on. */

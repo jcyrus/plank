@@ -5,10 +5,21 @@ import { createOpenAI } from "@ai-sdk/openai";
 import type { LanguageModel } from "ai";
 import { env } from "./env";
 
+export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
+
+export type OpenAIProviderOptions = {
+  store: false;
+  reasoningEffort?: ReasoningEffort;
+  reasoningSummary?: string | null;
+};
+
 export interface ChatModel {
   model: LanguageModel;
   /** The provider's name for the model, which usage is counted under. */
   name: string;
+  providerOptions?: {
+    openai?: OpenAIProviderOptions;
+  };
 }
 
 const PROVIDERS = { anthropic: "Anthropic", openai: "OpenAI", google: "Google" };
@@ -21,12 +32,41 @@ export function aiService(): string | null {
 }
 
 export function chatModel(): ChatModel | null {
-  const { AI_PROVIDER, AI_API_KEY: apiKey, AI_MODEL: name, AI_BASE_URL: baseURL } = env();
+  const {
+    AI_PROVIDER,
+    AI_API_KEY: apiKey,
+    AI_MODEL: name,
+    AI_BASE_URL: baseURL,
+    AI_REASONING_EFFORT: reasoningEffort,
+  } = env();
   if (!AI_PROVIDER || !apiKey || !name) return null;
   const options = { apiKey, baseURL };
   if (AI_PROVIDER === "anthropic") return { name, model: createAnthropic(options)(name) };
   if (AI_PROVIDER === "google") return { name, model: createGoogle(options)(name) };
   const openai = createOpenAI(options);
   // Other services copy the older Chat Completions API.
-  return { name, model: baseURL ? openai.chat(name) : openai(name) };
+  if (baseURL) {
+    return {
+      name,
+      model: openai.chat(name),
+      providerOptions: {
+        openai: {
+          store: false,
+          ...(reasoningEffort ? { reasoningEffort } : {}),
+        },
+      },
+    };
+  }
+  // Pass reasoningSummary: null so @ai-sdk/openai does not default to "detailed" (which fails on unverified orgs).
+  return {
+    name,
+    model: openai(name),
+    providerOptions: {
+      openai: {
+        store: false,
+        reasoningEffort: reasoningEffort ?? "medium",
+        reasoningSummary: null,
+      },
+    },
+  };
 }

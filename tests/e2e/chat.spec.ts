@@ -212,6 +212,42 @@ test("everyone sees their own use, and the operator sees totals", async () => {
   await expect(admin.getByRole("cell", { name: /^1 / }).first()).toBeVisible();
 });
 
+test("board memory can be edited directly and updated from AI suggestions", async () => {
+  await member.goto(board);
+  await shortcut(member, "a", panel(member));
+  await panel(member).getByRole("button", { name: "Board memory", exact: true }).click();
+  await panel(member).getByRole("textbox", { name: "Board memory" }).fill("- Stack: Next.js and PostgreSQL");
+  await panel(member).getByRole("button", { name: "Save memory" }).click();
+  await expect(panel(member).getByText("Board memory saved.")).toBeVisible();
+
+  await member.reload();
+  await shortcut(member, "a", panel(member));
+  await panel(member).getByRole("button", { name: "Board memory", exact: true }).click();
+  await expect(panel(member).getByRole("textbox", { name: "Board memory" })).toHaveValue("- Stack: Next.js and PostgreSQL");
+  await panel(member).getByRole("button", { name: "Back to chat" }).click();
+
+  await say(member, "Please remember that deployments happen every Friday");
+  await expect(reply(member, "I suggested a note for board memory.")).toBeVisible();
+  const suggestion = panel(member).getByRole("region", { name: "Suggested board memory" });
+  await expect(suggestion.getByText("Deployments happen every Friday")).toBeVisible();
+  await suggestion.getByRole("button", { name: "Edit memory note" }).click();
+  await suggestion.getByRole("textbox", { name: "Memory note" }).fill("Deployments happen every Friday at 15:00");
+  await suggestion.getByRole("button", { name: "Save to memory" }).click();
+  await expect(suggestion.getByRole("button", { name: "Save to memory" })).toHaveCount(0);
+
+  await member.reload();
+  await shortcut(member, "a", panel(member));
+  await panel(member).getByRole("button", { name: "Board memory", exact: true }).click();
+  await expect(panel(member).getByRole("textbox", { name: "Board memory" })).toHaveValue(
+    "- Stack: Next.js and PostgreSQL\n- Deployments happen every Friday at 15:00",
+  );
+
+  await admin.goto(`/w/${slug}/b/WEB/settings#memory`);
+  await expect(admin.getByRole("textbox", { name: "Board memory" })).toHaveValue(
+    "- Stack: Next.js and PostgreSQL\n- Deployments happen every Friday at 15:00",
+  );
+});
+
 test("the limit stops the chat and says when it returns", async () => {
   // Less than one request holds, but more than was used.
   await setLimits("100", "100");

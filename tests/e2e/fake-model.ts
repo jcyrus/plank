@@ -53,6 +53,19 @@ const server = createServer(async (request, response) => {
     send(response, { role: "assistant", content: "Which page is " });
     send(response, { content: "<b>this</b> about?" });
     send(response, {}, "stop");
+  } else if (asked.includes("remember")) {
+    const system = textOf(messages[0]!);
+    if (!system.includes("Board memory:")) {
+      return void response.writeHead(400, { "Content-Type": "application/json" }).end('{"error":{"message":"Missing board memory"}}');
+    }
+    if (messages.at(-1)!.role !== "tool") {
+      call(response, "suggest_memory", {
+        suggestions: [{ entry: "Deployments happen every Friday", reason: "Helps align due dates" }],
+      });
+    } else {
+      send(response, { role: "assistant", content: "I suggested a note for board memory." });
+      send(response, {}, "stop");
+    }
   } else if (messages.at(-1)!.role !== "tool") {
     call(response, "search_tasks", { query: "footer" });
   } else if (asked.includes("urgent")) {

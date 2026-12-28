@@ -75,6 +75,7 @@ async function chat(who: Who, model: MockLanguageModelV4, input = ask(), signal 
   return events;
 }
 const draftsIn = (events: ChatEvent[]) => events.find((event) => event.type === "drafts")?.drafts ?? [];
+const memoryIn = (events: ChatEvent[]) => events.find((event) => event.type === "memory")?.suggestions ?? [];
 const propose = (...tasks: object[]): Step => ({ call: ["propose_tasks", { message: "Here.", tasks }] });
 
 beforeEach(async () => {
@@ -111,6 +112,12 @@ beforeEach(async () => {
     `insert into tasks (workspace_id, board_id, column_id, number, title, position, created_by) values
        ($1, $2, $3, 1, 'Footer links are broken', 'a0', $4), ($5, $6, $7, 1, 'Footer of a rival', 'a0', $8)`,
     [alpha, board, columns[0], ids.admin, bravo, boards[1]!.id, columns[2], ids.outsider],
+  );
+  await owner.query(
+    `insert into board_memories (workspace_id, board_id, content, version, updated_by) values
+       ($1, $2, '- Stack: Next.js and Tailwind\n- Use Bug for regressions', 1, $3),
+       ($4, $5, '- Rival secret convention', 1, $6)`,
+    [alpha, board, ids.admin, bravo, boards[1]!.id, ids.outsider],
   );
   await limit(1_000_000);
 });
@@ -157,13 +164,51 @@ describe("drafting tasks", () => {
     expect(await total()).toEqual({ input: 2000, output: 200, held: 0, requests: 1, failed: 0 });
     expect((await owner.query("select 1 from tasks")).rowCount).toBe(2);
 
-    // What left Plank: this workspace only, and names without addresses.
+    // What left Plank: this workspace only, richer board snapshot + memory, and names without addresses.
     const sent = JSON.stringify(model.doStreamCalls.map(({ prompt }) => prompt));
     expect(sent).toContain("Footer links are broken");
+    expect(sent).toContain("total_active_tasks");
+    expect(sent).toContain("column_counts");
+    expect(sent).toContain("Stack: Next.js and Tailwind");
     expect(sent).toContain("Unnamed person");
-    expect(sent).not.toMatch(/@a\.test|rival|Secret board|Hidden|Otto/);
-    // Nothing the model can call changes a board.
-    expect(model.doStreamCalls[0]!.tools!.map(({ name }) => name)).toEqual(["search_tasks", "propose_tasks"]);
+    expect(sent).not.toMatch(/@a\.test|rival|Rival secret|Secret board|Hidden|Otto/);
+    // Nothing the model can call changes a board or saves memory directly.
+    expect(model.doStreamCalls[0]!.tools!.map(({ name }) => name)).toEqual([
+      "search_tasks",
+      "propose_tasks",
+      "suggest_memory",
+    ]);
+  });
+
+  it("emits memory suggestions without saving them and forwards OpenAI providerOptions", async () => {
+    const model = fakeModel({
+      call: [
+        "suggest_memory",
+        {
+          suggestions: [
+            { entry: "Releases ship every Tuesday", reason: "Helps with due dates" },
+            { entry: "releases ship every tuesday", reason: "Duplicate" },
+          ],
+        },
+      ],
+    });
+    const events: ChatEvent[] = [];
+    const providerOptions = { openai: { store: false as const, reasoningEffort: "high" as const, reasoningSummary: null } };
+    const send = await startChat(
+      { tenant, userId: ids.member, slug: "alpha", chat: { model, name: "fake-1", providerOptions } },
+      ask("Remember that releases ship every Tuesday"),
+    );
+    await send((event) => events.push(event), new AbortController().signal);
+    expect(memoryIn(events)).toEqual([
+      { id: expect.any(String), entry: "Releases ship every Tuesday", reason: "Helps with due dates" },
+    ]);
+    expect(events.some((event) => event.type === "error")).toBe(false);
+    expect(model.doStreamCalls[0]!.providerOptions).toEqual(providerOptions);
+    const saved = await owner.query<{ version: number }>(
+      "select version from board_memories where workspace_id = $1 and board_id = $2",
+      [alpha, board],
+    );
+    expect(saved.rows[0]?.version).toBe(1);
   });
 
   it("changes a current draft in place, and removes those left out", async () => {

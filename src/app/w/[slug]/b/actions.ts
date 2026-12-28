@@ -5,6 +5,7 @@ import type { z } from "zod";
 import type { ActionState } from "@/lib/action";
 import { workspaceAction } from "@/lib/workspace-action";
 import * as boards from "@/services/boards";
+import * as boardMemory from "@/services/board-memory";
 import * as saved from "@/services/saved-filters";
 import * as taskEdits from "@/services/task-edits";
 import * as tasks from "@/services/tasks";
@@ -202,4 +203,35 @@ export async function setVisibilityAction(slug: string, input: z.input<typeof ac
 }
 export async function setBoardMemberAction(slug: string, input: z.input<typeof access.boardMemberInput>) {
   return workspaceAction(slug, access.boardMemberInput, input, access.setBoardMember);
+}
+
+export async function saveBoardMemoryAction(
+  slug: string,
+  input: z.input<typeof boardMemory.saveBoardMemoryInput>,
+): Promise<ActionState> {
+  return workspaceAction(
+    slug,
+    boardMemory.saveBoardMemoryInput,
+    input,
+    async (ctx, parsed) => {
+      const { conflict, memory } = await boardMemory.saveBoardMemory(ctx, parsed);
+      return conflict ? { conflict: true, memory } : { memory, success: "Board memory saved." };
+    },
+    undefined,
+    true,
+  );
+}
+
+export async function appendBoardMemoryAction(
+  slug: string,
+  input: z.input<typeof boardMemory.appendBoardMemoryInput>,
+): Promise<ActionState> {
+  return workspaceAction(
+    slug,
+    boardMemory.appendBoardMemoryInput,
+    input,
+    async (ctx, parsed) => ({ memory: await boardMemory.appendBoardMemory(ctx, parsed), success: "Saved to board memory." }),
+    undefined,
+    true,
+  );
 }

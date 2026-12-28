@@ -831,3 +831,27 @@ export const boardMemberships = pgTable(
     index("board_memberships_user_idx").on(t.workspaceId, t.userId),
   ],
 ).enableRLS();
+
+/** Shared Markdown context for a board, read by AI chat and connected assistants. */
+export const boardMemories = pgTable(
+  "board_memories",
+  {
+    workspaceId: workspaceId(),
+    boardId: uuid("board_id").notNull(),
+    content: text("content").notNull().default(""),
+    /** Incremented on every save so concurrent edits are detected instead of overwritten. */
+    version: integer("version").notNull().default(1),
+    updatedAt: updatedAt(),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.boardId] }),
+    foreignKey({
+      name: "board_memories_board_fk",
+      columns: [t.workspaceId, t.boardId],
+      foreignColumns: [boards.workspaceId, boards.id],
+    }).onDelete("cascade"),
+    check("board_memories_content_length", sql`char_length(${t.content}) <= 10000`),
+    check("board_memories_version_positive", sql`${t.version} >= 1`),
+  ],
+).enableRLS();

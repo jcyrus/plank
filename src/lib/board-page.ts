@@ -5,6 +5,7 @@ import { chatAllowed, myAllowance, resetText } from "@/services/ai-usage";
 import { cache } from "react";
 import type { WorkspaceContext } from "@/lib/db/tenant";
 import { findBoard, listCards, listColumns, listLabels, listPeople } from "@/services/boards";
+import { loadBoardMemory } from "@/services/board-memory";
 import { listSavedFilters } from "@/services/saved-filters";
 import { aiService } from "./ai";
 import { loadWorkspace } from "./workspace-page";
@@ -31,6 +32,7 @@ export const loadBoard = cache(async (slug: string, key: string) => {
         labels: await listLabels(ctx),
         people: await listPeople(ctx, board.id),
         savedFilters: await listSavedFilters(ctx, board.id),
+        boardMemory: await loadBoardMemory(ctx, board.id),
         canEdit: role !== "viewer",
         chat: role === "viewer" ? null : await loadChat(ctx),
         isAdmin: role === "admin",
