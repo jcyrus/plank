@@ -25,6 +25,20 @@ export interface SuggestedDraft extends Draft {
 
 export const MAX_DRAFTS = 15;
 export const MAX_MESSAGE = 20_000;
+export const MAX_BOARD_MEMORY = 10_000;
+export const MAX_MEMORY_ENTRY = 1_000;
+export const MAX_MEMORY_SUGGESTIONS = 5;
+
+export interface BoardMemoryData {
+  content: string;
+  version: number;
+}
+
+export interface MemorySuggestion {
+  id: string;
+  entry: string;
+  reason?: string;
+}
 
 export const chatInput = z.object({
   board: z.string().max(10),
@@ -46,5 +60,7 @@ export type ChatEvent =
   | { type: "text"; delta: string }
   /** The complete new list, and what the assistant says about it. */
   | { type: "drafts"; message: string; drafts: SuggestedDraft[] }
+  /** Suggested additions to board memory, waiting for the person to review and save. */
+  | { type: "memory"; suggestions: MemorySuggestion[] }
   | { type: "error"; message: string }
   | { type: "done"; percent: number };

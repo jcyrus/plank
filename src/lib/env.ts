@@ -22,6 +22,7 @@ const schema = z
     AI_API_KEY: optional,
     AI_MODEL: optional,
     AI_BASE_URL: optional.refine((value) => !value || /^https?:\/\//.test(value), "must be an http(s) URL"),
+    AI_REASONING_EFFORT: optional.pipe(z.enum(["none", "minimal", "low", "medium", "high", "xhigh"]).optional()),
     CRON_SECRET: optional.refine((value) => !value || value.length >= 16, "must be at least 16 characters"),
     S3_ENDPOINT: optional.refine((value) => !value || /^https?:\/\//.test(value), "must be an http(s) URL"),
     S3_BUCKET: optional,

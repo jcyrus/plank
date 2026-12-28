@@ -1,5 +1,6 @@
-import {setBoardMember,setVisibility,boardRole} from "@/services/access";
-import {searchTasks} from "@/services/search";
+import { setBoardMember, setVisibility, boardRole } from "@/services/access";
+import { appendBoardMemory, loadBoardMemory, saveBoardMemory } from "@/services/board-memory";
+import { searchTasks } from "@/services/search";
 import type { PoolClient } from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createTenantDb, type WorkspaceContext } from "@/lib/db/context";
@@ -813,5 +814,86 @@ describe("board access", () => {
     expect(await cards("member")).toHaveLength(1);
     await set("admin", "viewer", null);
     expect(await cards("viewer")).toEqual([]);
+  });
+});
+
+describe("board memory", () => {
+  it("lets admins and members edit, keeps viewers read-only, and handles conflicts", async () => {
+    expect(await run("member", (ctx) => loadBoardMemory(ctx, board))).toEqual({ content: "", version: 0 });
+    const first = await run("member", (ctx) =>
+      saveBoardMemory(ctx, { boardId: board, content: "- Stack: Next.js", expectedVersion: 0 }),
+    );
+    expect(first).toEqual({ conflict: false, memory: { content: "- Stack: Next.js", version: 1 } });
+
+    expect(await run("viewer", (ctx) => loadBoardMemory(ctx, board))).toEqual(first.memory);
+    await expect(
+      run("viewer", (ctx) => saveBoardMemory(ctx, { boardId: board, content: "Nope", expectedVersion: 1 })),
+    ).rejects.toThrow("Viewers");
+    await expect(
+      run("viewer", (ctx) => appendBoardMemory(ctx, { boardId: board, entry: "Nope" })),
+    ).rejects.toThrow("Viewers");
+
+    const stale = await run("admin", (ctx) =>
+      saveBoardMemory(ctx, { boardId: board, content: "Overwrite", expectedVersion: 0 }),
+    );
+    expect(stale).toEqual({ conflict: true, memory: first.memory });
+
+    const appended = await run("admin", (ctx) =>
+      appendBoardMemory(ctx, { boardId: board, entry: "Ready means copy approved" }),
+    );
+    expect(appended).toEqual({
+      content: "- Stack: Next.js\n- Ready means copy approved",
+      version: 2,
+    });
+
+    // Rejects viewer raw SQL mutations and updated_by spoofing.
+    await expect(
+      raw("viewer", wsA, (c) =>
+        c.query(
+          "insert into board_memories (workspace_id, board_id, content, version, updated_by) values ($1, $2, 'x', 1, $3)",
+          [wsA, board, ids.viewer],
+        ),
+      ),
+    ).rejects.toMatchObject(DENIED);
+    expect(
+      (await raw("viewer", wsA, (c) => c.query("update board_memories set content = 'x' where board_id = $1", [board])))
+        .rowCount,
+    ).toBe(0);
+    expect(
+      (await raw("viewer", wsA, (c) => c.query("delete from board_memories where board_id = $1", [board]))).rowCount,
+    ).toBe(0);
+    await expect(
+      raw("member", wsA, (c) =>
+        c.query("update board_memories set updated_by = $1 where board_id = $2", [ids.admin, board]),
+      ),
+    ).rejects.toMatchObject(DENIED);
+  });
+
+  it("isolates restricted boards and workspaces, prevents moving rows, enforces size limit, and cascades deletes", async () => {
+    await run("admin", (ctx) =>
+      saveBoardMemory(ctx, { boardId: board, content: "a".repeat(9_950), expectedVersion: 0 }),
+    );
+    await expect(
+      run("member", (ctx) => appendBoardMemory(ctx, { boardId: board, entry: "b".repeat(100) })),
+    ).rejects.toThrow("full");
+
+    await run("admin", (ctx) => setVisibility(ctx, { boardId: board, visibility: "restricted" }));
+    expect(await run("member", (ctx) => loadBoardMemory(ctx, board))).toEqual({ content: "", version: 0 });
+    await expect(
+      run("member", (ctx) => saveBoardMemory(ctx, { boardId: board, content: "Nope", expectedVersion: 0 })),
+    ).rejects.toThrow("no longer exists");
+
+    // Cross-workspace isolation and immutable keys.
+    expect((await raw("other", wsB, (c) => c.query("select 1 from board_memories where board_id = $1", [board]))).rowCount).toBe(0);
+    expect((await raw("other", wsB, (c) => c.query("update board_memories set content = 'x' where board_id = $1", [board]))).rowCount).toBe(0);
+    await expect(
+      raw("admin", wsA, (c) => c.query("update board_memories set workspace_id = $1 where board_id = $2", [wsB, board])),
+    ).rejects.toMatchObject(DENIED);
+    await expect(
+      raw("admin", wsA, (c) => c.query("update board_memories set board_id = $1 where board_id = $2", [wsB, board])),
+    ).rejects.toMatchObject(DENIED);
+
+    await run("admin", (ctx) => deleteBoard(ctx, { boardId: board, confirmation: "WEB" }));
+    expect((await owner.query("select 1 from board_memories where board_id = $1", [board])).rowCount).toBe(0);
   });
 });
