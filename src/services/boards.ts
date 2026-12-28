@@ -71,6 +71,19 @@ export interface TaskCard {
   hasDescription: boolean;
 }
 
+export function listSidebarBoards({ db, workspace }: WorkspaceContext) {
+  return db
+    .select({
+      key: boards.key,
+      name: boards.name,
+      visibility: boards.visibility,
+      canManage: sql<boolean>`app.board_role(${boards.id}) = 'admin'`,
+    })
+    .from(boards)
+    .where(eq(boards.workspaceId, workspace.id))
+    .orderBy(asc(boards.position));
+}
+
 export function listBoards({ db, workspace }: WorkspaceContext): Promise<BoardSummary[]> {
   return db
     .select({ id: boards.id, key: boards.key, name: boards.name, visibility: boards.visibility })
