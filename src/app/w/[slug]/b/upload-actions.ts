@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { z } from "zod";
+import { z } from "zod";
 import { type ActionState, runAction } from "@/lib/action";
 import { requireUser } from "@/lib/auth/session";
 import { withWorkspace } from "@/lib/db/tenant";
@@ -42,4 +42,8 @@ export async function deleteAttachmentAction(
   input: z.input<typeof files.attachmentInput>,
 ): Promise<ActionState> {
   return workspaceAction(slug, files.attachmentInput, input, files.deleteAttachment, undefined, true);
+}
+
+export async function discardImageAction(slug: string, input: { taskId: string; id: string }) {
+  return workspaceAction(slug, z.object({ taskId: z.uuid(), id: z.uuid() }), input, files.discardImage, undefined, true);
 }

@@ -1,4 +1,5 @@
-import { Extension, getSchema, type JSONContent, markInputRule, markPasteRule } from "@tiptap/core";
+import { imageId, imagePath } from "./media";
+import { Node, Extension, getSchema, type JSONContent, markInputRule, markPasteRule } from "@tiptap/core";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableCell, TableHeader, TableKit } from "@tiptap/extension-table";
 import type { MarkType } from "@tiptap/pm/model";
@@ -58,6 +59,15 @@ const kitExtensions = Extension.create({
 
 /** What a description can hold. A Markdown table cell is one line of text. */
 export const richTextExtensions = [
+  Node.create({
+    name: "taskImage", group: "inline", inline: true, atom: true,
+    addOptions: () => ({ source: (() => undefined) as (id: string) => string | undefined }),
+    addAttributes: () => ({ id: {}, alt: {} }),
+    renderHTML({ node }) {
+      const src = this.options.source(node.attrs.id);
+      return src ? ["img", { src, alt: node.attrs.alt, class: "max-h-72 rounded-md object-contain" }] : ["span", {}, "Image unavailable"];
+    },
+  }),
   kitExtensions,
   TaskList,
   TaskItem.configure({ nested: true }),
@@ -78,6 +88,11 @@ function readInline(nodes: PhrasingContent[], marks: Mark[] = []): JSONContent[]
       case "text":
         // A single line break shows as a space.
         return node.value ? [{ type: "text", text: node.value.replace(/\s*\n\s*/g, " "), marks }] : [];
+      case "image": {
+        const id = imageId(node.url);
+        if (!id || node.title || marks.length) throw new Error("Unsupported image");
+        return [{ type: "taskImage", attrs: { id, alt: node.alt ?? "" } }];
+      }
       case "inlineCode":
         return [{ type: "text", text: node.value, marks: [...marks, { type: "code" }] }];
       case "break":
@@ -188,6 +203,9 @@ const same = (a: Mark, b: Mark) => a.type === b.type && a.attrs?.href === b.attr
 function writeInline(nodes: JSONContent[]): PhrasingContent[] {
   const [first] = nodes;
   if (!first) return [];
+  if (first.type === "taskImage") return [
+    { type: "image", url: imagePath(first.attrs!.id), alt: first.attrs!.alt }, ...writeInline(nodes.slice(1)),
+  ];
   if (first.type === "hardBreak") return [{ type: "break" }, ...writeInline(nodes.slice(1))];
   const reach = (mark: Mark) => {
     const end = nodes.findIndex(({ marks }) => !marks?.some((other) => same(mark, other)));

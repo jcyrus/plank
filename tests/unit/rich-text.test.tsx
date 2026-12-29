@@ -149,3 +149,12 @@ describe("imported text", () => {
     expect(survives(markdown)).toBe(true);
   });
 });
+
+it("round trips inline task images without allowing remote images", () => {
+  const path = "/attachments/0aa6346f-90b1-4b2c-9813-819d616cc93c";
+  const source = `Before ![Screenshot](${path}) after`;
+  expect(survives(source)).toBe(true);
+  expect(again(source)).toBe(source);
+  expect(shown(source)).not.toContain("<img");
+  expect(survives(`![logo](https://tracker.test${path})`)).toBe(false);
+});

@@ -1,5 +1,7 @@
 "use client";
 
+import { MediaButton } from "./media-viewer";
+import { mediaType } from "@/lib/media";
 import { DownloadIcon, PaperclipIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { deleteAttachmentAction, finishUploadAction, startUploadAction } from "@/app/w/[slug]/b/upload-actions";
@@ -15,7 +17,7 @@ function formatSize(bytes: number): string {
 }
 
 /** Sends the file straight to storage. fetch cannot report upload progress, so this uses XHR. */
-function send(url: string, file: File, onProgress: (percent: number) => void): Promise<boolean> {
+export function send(url: string, file: File, onProgress: (percent: number) => void): Promise<boolean> {
   return new Promise((resolve) => {
     const request = new XMLHttpRequest();
     request.open("PUT", url);
@@ -137,14 +139,16 @@ function FileRow({ slug, file, canDelete }: { slug: string; file: Attachment; ca
   return (
     <li className="grid gap-1 px-3 py-2.5">
       <div className="flex items-center gap-2">
-        <a
-          href={`/w/${slug}/files/${file.id}`}
-          download
-          className="flex min-w-0 items-center gap-2 font-medium underline-offset-4 hover:underline"
-        >
-          <DownloadIcon aria-hidden className="size-4 shrink-0 text-primary-text" />
-          <span className="truncate">{file.name}</span>
-        </a>
+        {mediaType(file.name) ? <MediaButton id={file.id} name={file.name} /> : (
+          <a
+            href={`/w/${slug}/files/${file.id}`}
+            download
+            className="flex min-w-0 items-center gap-2 font-medium underline-offset-4 hover:underline"
+          >
+            <DownloadIcon aria-hidden className="size-4 shrink-0 text-primary-text" />
+            <span className="truncate">{file.name}</span>
+          </a>
+        )}
         <span className="shrink-0 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-[11px] text-muted-foreground tabular-nums">
           {formatSize(file.size)}
         </span>

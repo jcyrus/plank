@@ -38,6 +38,8 @@ import { PRIORITIES, type Priority } from "@/lib/roles";
 import type { Attachment } from "@/services/attachments";
 import type { Person } from "@/services/boards";
 import type { Comment, TaskDetail } from "@/services/tasks";
+import { useDescriptionImages } from "./use-description-images";
+import { MediaViewer } from "./media-viewer";
 import { Attachments } from "./attachments";
 import { useBoard } from "./board-context";
 import { MentionTextarea } from "./mention-textarea";
@@ -97,7 +99,7 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
   function mayDiscard() {
     if (!drafts.current.size) return true;
     const uploading = drafts.current.has("upload") && drafts.current.size === 1;
-    return window.confirm(uploading ? "A file is still uploading. Leave this task anyway?" : "Discard your unsaved text?");
+    return window.confirm(uploading ? "A file is still uploading. Leave this task anyway?" : "Discard your unsaved changes?");
   }
   useEffect(() => onLeave(mayDiscard), []);
 
@@ -287,8 +289,10 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
 
       <div className="grid content-start gap-5">
       {loaded ? (
-        <>
+        <MediaViewer slug={slug} files={loaded.files}>
           <Description
+            files={loaded.files}
+            limit={loaded.uploadLimit}
             slug={slug}
             task={loaded.task}
             rendered={loaded.rendered}
@@ -308,7 +312,7 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
             onBusy={(busy) => setDraft("upload", busy)}
           />
           <Comments taskId={taskId} comments={loaded.comments} onDraft={setDraft} />
-        </>
+        </MediaViewer>
       ) : (
         <DetailLoading />
       )}
@@ -510,6 +514,8 @@ function DueDateEditor({ value, onSave }: { value: string | null; onSave: (value
 }
 
 function Description({
+  files,
+  limit,
   slug,
   task,
   rendered,
@@ -517,6 +523,8 @@ function Description({
   people,
   onDraft,
 }: {
+  files: Attachment[];
+  limit: number | null;
   slug: string;
   task: Omit<TaskDetail, "comments">;
   rendered: ReactNode;
@@ -531,18 +539,22 @@ function Description({
   const mentions = useRef(new Set<string>());
   const { mutate, pending, error } = useMutation();
 
-  function stop() {
+  const images = useDescriptionImages(slug, task.id, files, limit);
+
+  function stop(saved: string[] = []) {
+    images.clear(saved);
     setEditing(null);
     setConflict(false);
     onDraft(false);
   }
   function save() {
     if (!editing || !editor.current || pending) return;
-    const description = editor.current.read();
+    const prepared = images.prepare(editor.current.read());
+    if (!prepared) return;
     // After a conflict, saving again means replacing the text now shown above.
     const version = conflict ? task.descriptionVersion : editing.version;
-    mutate(() => editDescriptionAction(slug, { taskId: task.id, description, version, mentions: [...mentions.current] }), {
-      onSuccess: (state) => (state.conflict ? setConflict(true) : stop()),
+    mutate(() => editDescriptionAction(slug, { taskId: task.id, ...prepared, version, mentions: [...mentions.current] }), {
+      onSuccess: (state) => (state.conflict ? setConflict(true) : stop(prepared.images)),
     });
   }
 
@@ -591,33 +603,43 @@ function Description({
           <p>Copy anything you need into your text below, then save it over theirs, or cancel to keep theirs.</p>
         </div>
       )}
-      <Suspense
-        fallback={
-          <Loading label="Loading editor" className="grid min-h-48 content-start gap-3 rounded-lg border border-input p-3">
-            <Skeleton className="h-3.5 w-11/12" />
-            <Skeleton className="h-3.5 w-2/3" />
-          </Loading>
-        }
-      >
-        <DescriptionEditor
-          initial={editing.text}
-          people={people}
-          onMention={(id) => mentions.current.add(id)}
-          onDirty={onDraft}
-          onSave={save}
-          handle={editor}
-        />
-      </Suspense>
+      <div inert={pending}>
+        <Suspense
+          fallback={
+            <Loading label="Loading editor" className="grid min-h-48 content-start gap-3 rounded-lg border border-input p-3">
+              <Skeleton className="h-3.5 w-11/12" />
+              <Skeleton className="h-3.5 w-2/3" />
+            </Loading>
+          }
+        >
+          <DescriptionEditor
+            pasteImages={images.paste}
+            imageSource={images.source}
+            initial={editing.text}
+            people={people}
+            onMention={(id) => mentions.current.add(id)}
+            onDirty={onDraft}
+            onSave={save}
+            handle={editor}
+          />
+        </Suspense>
+      </div>
+      {images.error && <p role="alert">{images.error}</p>}
+      {images.status.map((draft) => draft.uploaded ? null : (
+        <div key={draft.id} role="status">
+          {draft.name} {draft.error ? <>{draft.error} <Button size="xs" onClick={() => void images.retry(draft)}>Retry</Button></> : `Uploading ${draft.progress}%`}
+        </div>
+      ))}
       {error && (
         <p role="alert" className="text-destructive">
           {error}
         </p>
       )}
       <div className="flex items-center gap-2">
-        <Button size="sm" disabled={pending} onClick={save}>
+        <Button size="sm" disabled={pending || images.status.some(draft => !draft.uploaded && !draft.error)} onClick={save}>
           {conflict ? "Replace theirs with mine" : "Save description"}
         </Button>
-        <Button variant="ghost" size="sm" onClick={stop}>
+        <Button variant="ghost" size="sm" disabled={pending} onClick={() => stop()}>
           Cancel
         </Button>
       </div>

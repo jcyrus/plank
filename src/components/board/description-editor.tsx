@@ -3,7 +3,7 @@
 import { Toolbar } from "@base-ui/react/toolbar";
 import type { Editor } from "@tiptap/core";
 import { Placeholder } from "@tiptap/extensions";
-import { Slice } from "@tiptap/pm/model";
+import { Fragment, Slice } from "@tiptap/pm/model";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import {
   BoldIcon,
@@ -70,7 +70,7 @@ export default function DescriptionEditor(props: DescriptionEditorProps) {
       <div className="flex items-start justify-between gap-3 text-xs text-muted-foreground">
         <p role="status" className="py-1">
           {blocked
-            ? "This text has something only Markdown can hold, such as an image or HTML, so it is edited as Markdown."
+            ? "This text has something only Markdown can hold, such as a remote image or HTML, so it is edited as Markdown."
             : mode === "rich"
               ? "Type / for headings, lists and tables."
               : "Markdown supported."}
@@ -94,10 +94,10 @@ const choices = (people: Person[], onMention: (userId: string) => void, query: s
     },
   }));
 
-function RichText({ initial, people, onMention, onDirty, onSave, handle }: DescriptionEditorProps) {
+function RichText({ pasteImages, imageSource, initial, people, onMention, onDirty, onSave, handle }: DescriptionEditorProps) {
   const [menu] = useState(() => new SuggestionStore());
   const [extensions] = useState(() => [
-    ...richTextExtensions,
+    ...richTextExtensions.map(ext => ext.name === "taskImage" ? ext.configure({ source: imageSource }) : ext),
     Placeholder.configure({ placeholder: "Add details, steps or links" }),
     suggest(menu, {
       name: "mentionMenu",
@@ -140,6 +140,16 @@ function RichText({ initial, people, onMention, onDirty, onSave, handle }: Descr
         return true;
       },
       handlePaste(view, event) {
+        if (!view.state.selection.$from.parent.type.spec.code) {
+          const ids = pasteImages(event.clipboardData);
+          if (ids) {
+            if (ids.length) {
+              const nodes = ids.map(id => view.state.schema.nodes.taskImage!.create({ id, alt: "Screenshot" }));
+              view.dispatch(view.state.tr.replaceSelection(new Slice(Fragment.fromArray(nodes), 0, 0)).scrollIntoView());
+            }
+            return true;
+          }
+        }
         const text = event.clipboardData?.getData("text/plain");
         const { $from } = view.state.selection;
         // Text copied from a page brings its own formatting, and code is pasted as it is.

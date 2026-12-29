@@ -1,10 +1,13 @@
 "use client";
 
 import { type Ref, useImperativeHandle, useState } from "react";
+import { imagePath } from "@/lib/media";
 import type { Person } from "@/services/boards";
 import { MentionTextarea } from "./mention-textarea";
 
 export interface DescriptionEditorProps {
+  pasteImages: (data: DataTransfer | null) => string[] | null;
+  imageSource: (id: string) => string | undefined;
   initial: string;
   people: Person[];
   onMention: (userId: string) => void;
@@ -19,7 +22,7 @@ export interface DescriptionHandle {
 }
 
 /** The description as Markdown source. Also stands in if the rich editor cannot be downloaded. */
-export function PlainDescription({ initial, people, onMention, onDirty, onSave, handle }: DescriptionEditorProps) {
+export function PlainDescription({ pasteImages, initial, people, onMention, onDirty, onSave, handle }: DescriptionEditorProps) {
   const [value, setValue] = useState(initial);
   useImperativeHandle(handle, () => ({ read: () => value }), [value]);
   return (
@@ -33,6 +36,16 @@ export function PlainDescription({ initial, people, onMention, onDirty, onSave, 
       onValueChange={(next) => {
         setValue(next);
         onDirty(next !== initial);
+      }}
+      onPaste={(event) => {
+        const ids = pasteImages(event.clipboardData);
+        if (!ids) return;
+        event.preventDefault();
+        if (!ids.length) return;
+        const field = event.currentTarget;
+        field.setRangeText(ids.map(id => `![Screenshot](${imagePath(id)})`).join("\n"), field.selectionStart, field.selectionEnd, "end");
+        setValue(field.value);
+        onDirty(true);
       }}
       onKeyDown={(event) => {
         if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
