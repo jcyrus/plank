@@ -11,6 +11,7 @@ export interface ActionState {
   success?: string;
   /** An invitation link to copy, shown once. */
   link?: string;
+  credentials?: string;
   /** Someone else saved first, and this change was not applied. */
   conflict?: boolean;
   /** Where the browser should send the file. */

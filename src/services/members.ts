@@ -1,3 +1,4 @@
+import { hashPassword } from "better-auth/crypto";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx, WorkspaceContext } from "@/lib/db/tenant";
@@ -6,7 +7,7 @@ import { type Accent, WORKSPACE_ROLES, type WorkspaceRole } from "@/lib/roles";
 import { createToken, hashToken } from "@/lib/tokens";
 import { constraintOf, UserError } from "./errors";
 import { takeTurns } from "./ordering";
-import { requireAdmin } from "./workspaces";
+import { isOperator, requireAdmin } from "./workspaces";
 
 const INVITATION_DAYS = 7;
 const role = z.enum(WORKSPACE_ROLES, "Choose a role.");
@@ -16,6 +17,23 @@ export const inviteInput = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email address.")),
   role,
 });
+export const passwordMemberInput = inviteInput.omit({ boardId: true }).extend({
+  name: z.string().trim().max(100).optional(),
+});
+
+export async function createPasswordMember(ctx: WorkspaceContext, input: z.infer<typeof passwordMemberInput>) {
+  requireAdmin(ctx);
+  if (!(await isOperator(ctx.db))) throw new UserError("Only instance operators can create accounts.");
+  const password = createToken().slice(0, 22);
+  const name = input.name || input.email.split("@")[0]!.slice(0, 100);
+  const hash = await hashPassword(password);
+  const result = await ctx.db.execute<{ created: boolean }>(
+    sql`select app.create_password_member(${input.email}, ${name}, ${input.role}, ${hash}) as created`,
+  );
+  if (!result.rows[0]?.created) throw new UserError("This account already exists. Send an invitation instead.");
+  return password;
+}
+
 export const changeRoleInput = z.object({ userId: z.uuid(), role });
 export const removeMemberInput = z.object({ userId: z.uuid() });
 export const revokeInvitationInput = z.object({ invitationId: z.uuid() });

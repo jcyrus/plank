@@ -2,6 +2,7 @@ import type { BetterAuthOptions } from "better-auth";
 import { getIP } from "@better-auth/core/utils/ip";
 import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
+import { passkey } from "@better-auth/passkey";
 import { mcp } from "@better-auth/mcp";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
@@ -35,6 +36,14 @@ export const AUTH_PATHS = new Set([
   "/sign-in/social",
   "/callback/google",
   "/sign-out",
+  "/sign-in/email",
+  "/change-password",
+  "/passkey/generate-register-options",
+  "/passkey/verify-registration",
+  "/passkey/generate-authenticate-options",
+  "/passkey/verify-authentication",
+  "/passkey/list-user-passkeys",
+  "/passkey/delete-passkey",
 ]);
 
 /** Also reachable where outside assistants can connect. */
@@ -119,6 +128,7 @@ export function authOptions(deps: AuthDeps) {
         user: schema.users,
         session: schema.sessions,
         account: schema.accounts,
+        passkey: schema.passkeys,
         verification: schema.verifications,
         rateLimit: schema.rateLimits,
         jwks: schema.jwks,
@@ -131,6 +141,7 @@ export function authOptions(deps: AuthDeps) {
         oauthClientAssertion: schema.oauthClientAssertions,
       },
     }),
+    emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 15 },
     advanced: {
       database: { generateId: "uuid" },
       ipAddress: { ipAddressHeaders: [deps.clientIpHeader ?? "x-forwarded-for"] },
@@ -148,6 +159,7 @@ export function authOptions(deps: AuthDeps) {
       max: 100,
       customRules: {
         // Also sets how long rows are kept, which withinLimit relies on.
+        "/sign-in/email": { window: 60, max: 5 },
         "/sign-in/email-otp": { window: FIFTEEN_MINUTES, max: 50 },
         "/email-otp/send-verification-otp": { window: 60, max: 10 },
       },
@@ -183,6 +195,12 @@ export function authOptions(deps: AuthDeps) {
       },
     },
     plugins: [
+      passkey({
+        rpName: "Plank",
+        rpID: new URL(deps.appUrl).hostname,
+        origin: new URL(deps.appUrl).origin,
+        authenticatorSelection: { residentKey: "required", userVerification: "required" },
+      }),
       emailOTP({
         otpLength: 8,
         expiresIn: 600,

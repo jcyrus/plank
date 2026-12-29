@@ -381,7 +381,7 @@ describe("connection roles", () => {
   });
 
   it("keeps identity secrets away from the app role", async () => {
-    for (const table of ["sessions", "accounts", "verifications", "rate_limits", "instance_operators"]) {
+    for (const table of ["sessions", "accounts", "passkeys", "verifications", "rate_limits", "instance_operators"]) {
       await expect(app.query(`select 1 from ${table}`)).rejects.toMatchObject(DENIED);
     }
     await expect(app.query("select app.registration_allowed('guest@example.test')")).rejects.toMatchObject(DENIED);
@@ -437,6 +437,7 @@ describe("catalog guard", () => {
       "oauth_consents",
       "oauth_refresh_tokens",
       "oauth_resources",
+      "passkeys",
       "rate_limits",
       "sessions",
       "users",

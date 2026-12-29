@@ -1,3 +1,5 @@
+import { createTenantDb } from "@/lib/db/context";
+import { createPasswordMember } from "@/services/members";
 import { betterAuth } from "better-auth";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { authOptions } from "@/lib/auth/options";
@@ -218,4 +220,33 @@ it("hashes rate-limited addresses", async () => {
   expect(rows).toHaveLength(2);
   expect(rows.map((r) => r.key)).toContain(`code:${hashToken("boss@example.test")}`);
   expect(JSON.stringify(rows)).not.toContain("boss");
+});
+
+describe("password members", () => {
+  it("requires an operator who administers the workspace and never replaces an existing password", async () => {
+    await invite("new@example.test", "1 day");
+    const app = createPool("app");
+    try {
+      const { rows: [boss] } = await owner.query("select id from users");
+      await owner.query("insert into memberships (workspace_id, user_id, role) select id, $1, 'admin' from workspaces", [boss.id]);
+      const tenant = createTenantDb(app);
+      const create = () => tenant.withWorkspace(boss.id, "acme", ctx =>
+        createPasswordMember(ctx, { email: "new@example.test", role: "viewer" }));
+      await expect(create()).rejects.toThrow(/operators/);
+      await owner.query("insert into instance_operators (user_id) values ($1)", [boss.id]);
+      const password = await create();
+      await expect(create()).rejects.toThrow(/already exists/);
+      const { rows } = await owner.query(`select users.name, memberships.role, accounts.password from users
+        join memberships on memberships.user_id = users.id join accounts on accounts.user_id = users.id`);
+      expect(rows).toEqual([{ name: "new", role: "viewer", password: expect.any(String) }]);
+      expect(rows[0].password).not.toBe(password);
+      expect((await owner.query("select 1 from invitations")).rowCount).toBe(0);
+      const email = "new@example.test";
+      expect((await post("/sign-in/email", { email, password: "wrong" })).ok).toBe(false);
+      expect((await post("/sign-in/email", { email, password })).ok).toBe(true);
+      expect(sent).toEqual([]);
+    } finally {
+      await app.end();
+    }
+  });
 });
