@@ -51,3 +51,13 @@ export async function requestingAssistant(request: URLSearchParams): Promise<Req
   const { rows } = await authPool().query<{ name: string | null }>("select name from oauth_clients where client_id = $1", [clientId]);
   return clientId && redirectUri && rows[0] ? { clientId, redirectUri, name: rows[0].name } : null;
 }
+
+/** Keep a passkey available when switching away from password sign-in. */
+export async function removeCredential(userId: string) {
+  const result = await authPool().query(
+    `delete from accounts where user_id = $1 and provider_id = 'credential'
+     and exists (select 1 from passkeys where user_id = $1)`,
+    [userId],
+  );
+  return result.rowCount === 1;
+}

@@ -17,7 +17,7 @@ interface Props {
 }
 
 export function LoginForm({ next, google, initialError }: Props) {
-  const [step, setStep] = useState<"email" | "code">("email");
+  const [step, setStep] = useState<"email" | "password" | "code">("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState(initialError);
@@ -31,7 +31,10 @@ export function LoginForm({ next, google, initialError }: Props) {
       if (!linkEmail) return;
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
       setEmail(linkEmail);
-      if (!linkCode) return;
+      if (!linkCode) {
+        setStep(link.get("method") === "password" ? "password" : "email");
+        return;
+      }
       setCode(linkCode);
       setStep("code");
     }
@@ -75,6 +78,24 @@ export function LoginForm({ next, google, initialError }: Props) {
       window.location.assign(destination);
     });
 
+  const signInWithPassword = (password: string) =>
+    run(async () => {
+      const result = await authClient.signIn.email({ email: email.trim(), password });
+      if (result.error) return result.error.status === 429
+        ? "Too many attempts. Try again in a minute."
+        : "Check your email and password, or use an email code.";
+      localStorage.removeItem(DESTINATION);
+      window.location.assign(next);
+    });
+
+  const signInWithPasskey = () =>
+    run(async () => {
+      const result = await authClient.signIn.passkey();
+      if (result.error || !result.data) return "Passkey sign-in did not finish. Try again or use another method.";
+      localStorage.removeItem(DESTINATION);
+      window.location.assign(next);
+    });
+
   const continueWithGoogle = () =>
     run(async () => {
       const result = await authClient.signIn.social({ provider: "google", callbackURL: next, errorCallbackURL: "/login" });
@@ -83,21 +104,38 @@ export function LoginForm({ next, google, initialError }: Props) {
 
   return (
     <div className="grid gap-4">
-      {step === "email" ? (
-        <form className="grid gap-4" onSubmit={(event) => (event.preventDefault(), void sendCode())}>
+      {step !== "code" ? (
+        <form className="grid gap-4" onSubmit={(event) => {
+          event.preventDefault();
+          if (step === "password") void signInWithPassword(String(new FormData(event.currentTarget).get("password")));
+          else void sendCode();
+        }}>
           <Field label="Email" htmlFor="email">
             <Input
               id="email"
               type="email"
-              autoComplete="email"
+              name="email"
+              autoComplete="username"
               required
               autoFocus
               value={email}
               onChange={(event) => setEmail(event.target.value)}
             />
           </Field>
+          {step === "password" && (
+            <Field label="Password" htmlFor="password">
+              <Input id="password" name="password" type="password" autoComplete="current-password" required />
+            </Field>
+          )}
           <Button type="submit" size="lg" disabled={pending}>
-            Email me a code
+            {step === "password" ? "Sign in" : "Email me a code"}
+          </Button>
+          <Button type="button" variant="outline" disabled={pending}
+            onClick={() => { setError(undefined); setStep(step === "password" ? "email" : "password"); }}>
+            {step === "password" ? "Use an email code" : "Use a password"}
+          </Button>
+          <Button type="button" variant="outline" disabled={pending} onClick={() => void signInWithPasskey()}>
+            Sign in with a passkey
           </Button>
         </form>
       ) : (
@@ -133,7 +171,7 @@ export function LoginForm({ next, google, initialError }: Props) {
       <p role="alert" className="text-destructive empty:hidden">
         {error}
       </p>
-      {google && step === "email" && (
+      {google && step !== "code" && (
         <>
           <div className="flex items-center gap-3 text-[11.5px] text-muted-foreground">
             <span className="h-px flex-1 bg-border" />

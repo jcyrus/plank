@@ -260,6 +260,7 @@ export function Sidebar({ guest, current, workspaces, isAdmin, canCreate, user, 
               <DropdownMenuItem render={<Link href={`/welcome?next=${encodeURIComponent(pathname)}`} />}>
                 Change your name
               </DropdownMenuItem>
+              <DropdownMenuItem render={<Link href="/security" />}>Sign-in methods</DropdownMenuItem>
               {canCreate && <DropdownMenuItem render={<Link href="/operator/ai" />}>AI usage and limits</DropdownMenuItem>}
               <DropdownMenuItem className="md:hidden" render={<a {...githubLink} />}>
                 <StarIcon aria-hidden /> {starLabel}

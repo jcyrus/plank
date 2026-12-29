@@ -11,6 +11,7 @@ import {
   guestBoardName, removeGuest, removeGuestInput,
   changeRole,
   changeRoleInput,
+  createPasswordMember, passwordMemberInput,
   inviteInput,
   inviteMember,
   membershipError,
@@ -33,6 +34,16 @@ export async function updateWorkspaceAction(slug: string, _: ActionState, form: 
   return workspaceForm(slug, workspaceSettingsInput, form, async (ctx, input) => {
     await updateWorkspace(ctx, input);
     return { success: "Changes saved." };
+  });
+}
+
+export async function createPasswordMemberAction(slug: string, form: FormData): Promise<ActionState> {
+  return workspaceForm(slug, passwordMemberInput, form, async (ctx, input) => {
+    const password = await createPasswordMember(ctx, input);
+    return {
+      success: "Member added. Share these details privately. The password is shown only once.",
+      credentials: `${env().APP_URL}/login#email=${encodeURIComponent(input.email)}&method=password\nEmail: ${input.email}\nPassword: ${password}`,
+    };
   });
 }
 

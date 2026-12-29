@@ -23,6 +23,18 @@ pnpm dev
 
 Open http://localhost:3000 and sign in with that address. Local email arrives at http://localhost:8026.
 
+## Passwords and passkeys
+
+An instance operator who administers a workspace can open **Members → Add a new member with a password**.
+Check the address first. Creating the account marks it verified and immediately adds the person with the
+selected role. If you leave the name blank, Plank uses the part before `@`. Choose **Copy sign-in details**
+and share them privately before closing the form. Plank sends no email. Existing accounts must use an invitation.
+
+The generated password stays valid until changed or removed. Ask the recipient to change it under
+**Sign-in methods** in their account menu. Anyone can add a password or register a passkey there.
+After adding a passkey, they can remove their password. Email codes remain available.
+Passkeys require HTTPS or localhost and use the hostname in `APP_URL`.
+
 ## Roles
 
 Workspace admins manage people, invitations, labels, imports, workspace settings and all boards.

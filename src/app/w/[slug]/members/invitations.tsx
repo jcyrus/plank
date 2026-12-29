@@ -5,12 +5,13 @@ import { useActionState, useState } from "react";
 import { FormMessage, SubmitButton } from "@/components/common/form";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { ActionState } from "@/lib/action";
 import type { PendingInvitation } from "@/services/members";
-import { removeGuestAction, inviteMemberAction, revokeInvitationAction } from "../actions";
+import { createPasswordMemberAction, removeGuestAction, inviteMemberAction, revokeInvitationAction } from "../actions";
 import { RoleSelect } from "./role-select";
 
-function ShareLink({ link }: { link: string }) {
-  const [label, setLabel] = useState("Copy link");
+function ShareLink({ link, title = "Copy link" }: { link: string; title?: string }) {
+  const [label, setLabel] = useState(title);
   return (
     <Button
       type="button"
@@ -22,7 +23,7 @@ function ShareLink({ link }: { link: string }) {
           await navigator.clipboard.writeText(link);
           setLabel("Copied");
         } catch {
-          setLabel("Select the link to copy manually");
+          setLabel("Select the text to copy manually");
         }
       }}
     >
@@ -30,6 +31,52 @@ function ShareLink({ link }: { link: string }) {
     </Button>
   );
 }
+export function PasswordMemberForm({ slug }: { slug: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={event => setOpen(event.currentTarget.open)} className="rounded-2xl border bg-card p-5">
+      <summary className="cursor-pointer font-medium">Add a new member with a password</summary>
+      {open && <NewAccount slug={slug} />}
+    </details>
+  );
+}
+
+function NewAccount({ slug }: { slug: string }) {
+  const [state, dispatch] = useActionState(
+    (_: ActionState, form: FormData) => createPasswordMemberAction(slug, form),
+    {},
+  );
+  return (
+    <>
+      <p className="mt-2 text-xs text-muted-foreground">
+        Confirm the address first. This marks it verified and grants immediate access. No email is sent.
+      </p>
+      <form action={dispatch} className="my-3 flex flex-wrap items-end gap-3">
+        <div className="grid flex-1 gap-1.5">
+          <Label htmlFor="member-email">Email</Label>
+          <Input id="member-email" name="email" type="email" required autoComplete="off" />
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="member-name">Name (optional)</Label>
+          <Input id="member-name" name="name" maxLength={100} autoComplete="off" />
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="member-role">Role</Label>
+          <RoleSelect id="member-role" defaultValue="member" />
+        </div>
+        <SubmitButton>Create account</SubmitButton>
+      </form>
+      <FormMessage state={state} />
+      {state.credentials && (
+        <div className="mt-2 grid gap-2">
+          <pre className="whitespace-pre-wrap break-all text-xs">{state.credentials}</pre>
+          <ShareLink key={state.credentials} link={state.credentials} title="Copy sign-in details" />
+        </div>
+      )}
+    </>
+  );
+}
+
 export function InviteForm({ slug, boardId }: { slug: string; boardId?: string }) {
   const [state, dispatch] = useActionState(inviteMemberAction.bind(null, slug), {});
   return (

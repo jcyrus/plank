@@ -148,6 +148,13 @@
       "when": 1798522774848,
       "tag": "0020_board_guests",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798532768912,
+      "tag": "0021_sign_in_methods",
+      "breakpoints": true
     }
   ]
 }
