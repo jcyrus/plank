@@ -1,17 +1,48 @@
 # Deploy Plank to Vercel
 
-This puts one Plank instance online with Vercel, Neon, Cloudflare R2 and Resend. Replace `plank.example.com` with
+This puts one Plank instance online with Vercel, Neon and email delivery. File storage is optional. Replace `plank.example.com` with
 your own address and `you@example.com` with your own email throughout. Run commands from the repository folder.
+
+## Start on the free tiers
+
+For a **personal, non-commercial project**, you can start at **$0/month** if you have email delivery
+and stay within the free allowances. Running an open-source app for paid client work still counts as
+commercial use under [Vercel's fair use guidelines](https://vercel.com/docs/limits/fair-use-guidelines).
+For that use, choose Pro or [run Plank on your own server](../README.md#docker).
+
+Follow the numbered steps below with these choices:
+
+1. Use Vercel Hobby and Neon Free. To avoid buying a domain, run just the CLI commands from step 6 first.
+   Copy its stable production address from **Domains** (for example, `https://my-plank.vercel.app`)
+   into `APP_URL` in step 1. Use that address throughout. When you reach step 6, configure the
+   region and environment variables without linking again or adding a custom domain.
+2. Skip step 3. **Remove the local storage defaults** from `app.env` by leaving `S3_ENDPOINT`,
+   `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` empty. Leave the AI settings empty too.
+3. In step 4, use an existing SMTP account that permits transactional email, or Resend Free if you
+   control a sending domain. The Vercel address works for the app, but you cannot verify it as your
+   own email domain. Skip Google sign-in if you only need email codes.
+4. In step 8, test the features you enabled. Check that a second person can receive an invitation
+   and sign in before inviting the whole team. Keep backups and check usage in each provider's dashboard.
+   GitHub integration is optional. For manual releases, run migrations first, then `vercel deploy --prod`.
+
+### What can change the bill?
 
 | Service | Used for | Plan to start with |
 |---|---|---|
-| Vercel | The app and its daily maintenance | Pro, $20 a month. The free Hobby plan is only for personal or non-commercial use. |
-| Neon | PostgreSQL 17 or 18 | Free keeps 6 hours of history for undoing mistakes. Launch keeps up to 7 days and is billed by use, so choose it before real client work. |
-| Cloudflare R2 | Attached files | Free up to 10 GB |
-| Resend | Sign-in codes and invitations, plus notifications for people who turn them on | Free up to 100 emails a day and 3,000 a month |
+| [Vercel](https://vercel.com/pricing) | The app and daily maintenance | Hobby is free for personal, non-commercial use. Pro starts at $20/month plus additional usage. Plank users do not need Vercel accounts. |
+| [Neon](https://neon.com/docs/introduction/plans) | PostgreSQL 17 or 18 | Free includes 1 GB of storage per project, 100 compute unit hours and 5 GB of public transfer per project per month. Restore history covers up to 6 hours or 1 GB of changes, whichever comes first. |
+| [Cloudflare R2](https://developers.cloudflare.com/r2/pricing/) | Attached files (optional) | Skip this to start. Storage, operations and backups can add costs. |
+| [Resend](https://resend.com/docs/knowledge-base/resend-sending-limits) | Sign-in codes, invitations and optional notifications | Free includes 100 emails per day and 3,000 per month. Domain registration is separate. |
 | Google Cloud | "Continue with Google" (optional) | Free |
 
-Prices and limits were checked on 2026-12-26.
+Vercel, Neon and Resend limits checked on 2026-12-28. Free plans can interrupt service at their limits.
+If Neon runs out of compute or public transfer, the database can become unavailable until the next
+billing period or an upgrade. Take backups before reaching those limits.
+
+**What about Supabase?** [Supabase Free](https://supabase.com/pricing) includes a 500 MB Postgres
+database per project. It would replace the database service only. These steps use Neon. Before
+using Supabase, test the migration and all three restricted logins in an empty project. Never use
+the database owner for the running app.
 
 Someone who signs in by email needs a code, so reaching the email limit locks those people out until it resets.
 Google sign-in keeps working.
@@ -57,7 +88,9 @@ Use three as the database passwords in step 2, one as `AUTH_SECRET` and one as `
 Do not create the `plank_` roles in Neon's console. Roles made there can bypass row-level security, and Plank refuses
 to start with them. Step 7 creates them correctly.
 
-## 3. File storage: Cloudflare R2
+## 3. File storage: Cloudflare R2 (optional)
+
+Skip this step if you disabled attachments.
 
 1. Create a bucket named `plank-files`. Leave public access off.
 2. Under the bucket's **Settings**, add this CORS policy on the JSON tab:
@@ -85,7 +118,12 @@ to start with them. Step 7 creates them correctly.
 
    It reads the whole file, so run it after steps 2 and 4 are filled in as well.
 
-## 4. Email: Resend
+## 4. Email: SMTP or Resend
+
+**Existing SMTP account:** Replace the local `SMTP_URL` with the connection URL from your provider,
+set `MAIL_FROM` to an approved sender and remove `RESEND_API_KEY`. Continue to step 5.
+
+**Resend:**
 
 1. Add a sending domain, such as `mail.example.com`, and create the DNS records Resend shows. Wait until it says
    verified.
@@ -147,10 +185,10 @@ If Neon rejects a password as insecure, generate another, update `app.env` and V
 ## 8. Check it before inviting anyone
 
 1. `curl -fsS https://plank.example.com/api/health` answers `{"status":"ok"}`.
-2. Sign in with an emailed code. Sign out, then sign in with Google.
-3. Create a workspace for your own team, which you will keep, because Plank cannot delete workspaces yet. Add a board,
-   attach a small text file to a task, download it, then delete it.
-4. Create a second workspace for your first client. Invite another address of your own to the first one as a viewer.
+2. Sign in with an emailed code. If you enabled Google, sign out and sign back in with Google.
+3. Create a workspace for your own team, which you will keep, because Plank cannot delete workspaces yet.
+   Add a board and a task. If you enabled attachments, attach a small text file, download it, then delete it.
+4. Invite another address of your own to the workspace as a viewer.
    Check that the invitation arrives, and that this person sees only that workspace and cannot edit anything.
 5. Remove that person again.
 6. Run maintenance once. It must answer with counts and `"failed":0`:
