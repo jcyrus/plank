@@ -5,18 +5,19 @@ import { ErrorBanner } from "@/components/board/task-bits";
 import { Switch } from "@/components/common/switch";
 import { useMutation } from "@/hooks/use-mutation";
 import type { ActionState } from "@/lib/action";
-import { allowAssistantsAction } from "../assistants/actions";
+import { allowAssistantsAction, allowAssistantWritesAction } from "../assistants/actions";
 import { allowChatAction } from "../chat/actions";
 
 interface Props {
   slug: string;
   assistants: boolean;
+  writes: boolean;
   chat: boolean;
   /** Who answers the chat, or null if this Plank has no AI service. */
   service: string | null;
 }
 
-export function AiSettings({ slug, assistants, chat, service }: Props) {
+export function AiSettings({ slug, assistants, writes, chat, service }: Props) {
   return (
     <section className="scroll-mt-4 divide-y divide-border/70 rounded-2xl border border-border/80 bg-card shadow-(--card-shadow)">
       <h2 className="px-5 py-4">AI</h2>
@@ -24,11 +25,20 @@ export function AiSettings({ slug, assistants, chat, service }: Props) {
         name="Allow outside assistants"
         on={assistants}
         send={(on) => allowAssistantsAction(slug, { on })}
-        leaves="names of boards, columns, labels and people, and the tasks and comments an assistant reads. It goes to the company behind that assistant. Email addresses and attached files are not sent, unless someone typed an address into a task. Turning this off disconnects everyone from this workspace at once."
+        leaves="names of boards, columns, labels and people, and the board memory, tasks and comments an assistant reads. It goes to the company behind that assistant. Email addresses and attached files are not sent, unless included in shared text. Turning this off disconnects everyone from this workspace at once."
       >
-        People can connect their own Claude, ChatGPT or Gemini. It can read the boards they can open and create tasks as them. It cannot
-        change, move or delete anything.
+        People can connect their own Claude, ChatGPT or Gemini. It can read the boards they can open and create tasks as them. It cannot delete anything.
       </Choice>
+      {assistants && (
+        <Choice
+          name="Allow assistants to edit tasks, comment, and add memory"
+          on={writes}
+          send={(on) => allowAssistantWritesAction(slug, { on })}
+          leaves="the same board information as above. Changes appear under the connected person’s account."
+        >
+          With permission, assistants can edit and move tasks, post comments and append board memory on boards the person can edit.
+        </Choice>
+      )}
       {service ? (
         <Choice
           name="Allow chat in Plank"

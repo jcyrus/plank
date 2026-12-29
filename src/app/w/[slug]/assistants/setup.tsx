@@ -75,7 +75,7 @@ export function Setup({ address, viewer }: { address: string; viewer: boolean })
         </ol>
         {viewer && (
           <p className="text-[13px] text-muted-foreground">
-            You are a viewer here, so your assistant can read but not create tasks, except on boards where you can edit.
+            You are a viewer here, so your assistant can only read, except on boards where you can edit.
           </p>
         )}
       </div>

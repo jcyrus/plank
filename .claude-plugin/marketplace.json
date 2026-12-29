@@ -8,7 +8,7 @@
     {
       "name": "plank",
       "source": "./integrations/claude-code",
-      "description": "Read your Plank boards and create tasks on them."
+      "description": "Read project context, create and update tasks, post comments and append board memory."
     }
   ]
 }

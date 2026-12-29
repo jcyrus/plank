@@ -12,9 +12,10 @@ import { UserError } from "@/services/errors";
 export async function chooseWorkspacesAction(input: z.input<typeof connectInput>): Promise<ActionState> {
   const user = await requireUser();
   return runAction(connectInput, input, async ({ query, workspaceIds }) => {
-    const assistant = await requestingAssistant(new URLSearchParams(query));
+    const params = new URLSearchParams(query);
+    const assistant = await requestingAssistant(params);
     if (!assistant) throw new UserError("This request has expired. Go back to your assistant and connect Plank again.");
-    await withUser(user.id, (db) => connectAssistant(db, assistant.clientId, workspaceIds));
+    await withUser(user.id, (db) => connectAssistant(db, assistant.clientId, workspaceIds, (params.get("scope") ?? "").split(" ")));
     return {};
   });
 }

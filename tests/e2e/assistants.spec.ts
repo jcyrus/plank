@@ -189,6 +189,21 @@ test("a task it creates appears on the board, and in the inbox of whoever it is 
   await expect(admin.getByText("Sal Sailor assigned WEB-1 to you")).toBeVisible();
 });
 
+test("new writes require consent and admin opt-in", async () => {
+  const target = { workspace: slug, key: "WEB-1" };
+  expect(JSON.parse((await tool("get_task_context", target)).text).permissions.edit).toBe(false);
+  await member.goto(requestUrl({ scope: "offline_access tasks:read tasks:create tasks:edit tasks:comment memory:write" }));
+  await expect(member.getByText("Edit and move tasks as you")).toBeVisible();
+  const code = (await sentBack(member, "Connect")).get("code")!;
+  const issued = await exchange({ grant_type: "authorization_code", code, redirect_uri: RETURN, code_verifier: verifier });
+  ({ access_token: accessToken, refresh_token: refreshToken } = issued.body as { access_token: string; refresh_token: string });
+  expect((await tool("add_comment", { ...target, body: "Testing" })).text).toContain("enable assistant edits");
+  await admin.goto(`/w/${slug}/settings#ai`);
+  await admin.getByRole("switch", { name: /Allow assistants to edit/ }).check();
+  await expect(admin.locator("[data-saving]")).toHaveCount(0);
+  expect(JSON.parse((await tool("add_comment", { ...target, body: "Testing" })).text).commented).toBe(true);
+});
+
 test("it stays connected, and disconnecting stops it at once", async () => {
   const renewed = await exchange({ grant_type: "refresh_token", refresh_token: refreshToken });
   expect(renewed.status).toBe(200);
@@ -210,6 +225,13 @@ test("it stays connected, and disconnecting stops it at once", async () => {
   expect((await tool("list_boards", { workspace: slug })).text).toContain("cannot use that workspace");
   await member.getByRole("button", { name: "Let Test Assistant use Mast" }).click();
   await expect(member.getByText("Can use Mast")).toBeVisible();
+
+  // Re-adding from Settings gives this still-valid token read access only.
+  const restored = { workspace: slug, key: "WEB-1" };
+  expect(JSON.parse((await tool("get_task_context", restored)).text).permissions).toEqual({
+    edit: false, comment: false, append_memory: false,
+  });
+  expect((await tool("add_comment", { ...restored, body: "No permission" })).text).toContain("Reconnect");
 
   await member.getByRole("button", { name: "Disconnect Test Assistant" }).click();
   await member.getByRole("button", { name: "Disconnect now" }).click();

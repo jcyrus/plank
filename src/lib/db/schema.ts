@@ -339,6 +339,7 @@ export const workspaces = pgTable(
     invitationCount: integer("invitation_count").notNull().default(0),
     /** Whether people may connect outside assistants, such as Claude. Turning it off removes their connections. */
     assistantsAllowed: boolean("assistants_allowed").notNull().default(false),
+    assistantWrites: boolean("assistant_writes").notNull().default(false),
     /** Whether people may use the chat in Plank, which sends what they type to the instance's AI service. */
     chatAllowed: boolean("chat_allowed").notNull().default(false),
   },
@@ -380,6 +381,7 @@ export const assistantGrants = pgTable(
     clientId: oauthClientId(),
     createdAt: createdAt(),
     lastUsedAt: at("last_used_at"),
+    writeScopes: text("write_scopes").array().notNull().default([]),
     /** Requests since windowStart, which app.count_assistant_call limits. */
     windowStart: at("window_start").notNull().defaultNow(),
     calls: integer("calls").notNull().default(0),

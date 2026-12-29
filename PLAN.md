@@ -246,7 +246,7 @@ Vercel schedules it for our instance; self-hosters call it from cron.
 
 People connect their own Claude, ChatGPT or Gemini to `/api/mcp`, by signing in through OAuth 2.1.
 
-- **Read and create only.** Six tools reuse the existing services, so board roles and restricted boards apply unchanged.
+- **Scoped reads and writes.** Edits, moves, comments and append-only memory require extra workspace approval and OAuth scopes. All tools reuse the existing services, so board roles and restricted boards apply unchanged.
 - **Off by default.** A workspace admin allows assistants, then each person chooses workspaces when connecting.
 - **Signed access tokens last 15 minutes and cannot be taken back,** so every request checks `assistant_grants`.
   Disconnecting, leaving the workspace, or an admin turning assistants off ends access at once.
@@ -254,7 +254,7 @@ People connect their own Claude, ChatGPT or Gemini to `/api/mcp`, by signing in 
   self-declared, so the approval page also shows where the person will be sent back to. Registrations nobody approves
   within a day are deleted.
 - **Email addresses are never returned.** Text in tasks is marked as information, not instructions.
-- **Limits:** 60 requests a minute per connection and workspace, of which 20 may create.
+- **Limits:** 60 requests a minute per connection and workspace, of which 20 may write.
 
 **Tests**
 - An assistant cannot reach a workspace that was not chosen, was switched off, or that the person left.

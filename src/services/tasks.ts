@@ -1,5 +1,5 @@
 import { requireEditor, effectiveRole } from "./access";
-import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { generateKeyBetween } from "fractional-indexing";
 import { z } from "zod";
 import type { WorkspaceContext } from "@/lib/db/tenant";
@@ -109,6 +109,23 @@ async function updateTask(
 }
 
 export async function loadTask(ctx: WorkspaceContext, boardId: string, number: number): Promise<TaskDetail | null> {
+  return loadTaskPage(ctx, boardId, number);
+}
+
+/** Lock the active card until the write commits, including against a concurrent archive. */
+export async function lockActiveTask(ctx: WorkspaceContext, boardId: string, number: number) {
+  await requireEditor(ctx, sql`app.board_role(${boardId})`);
+  const [task] = await ctx.db
+    .select({ id: tasks.id, columnId: tasks.columnId, descriptionVersion: tasks.descriptionVersion, archivedAt: tasks.archivedAt })
+    .from(tasks)
+    .where(and(eq(tasks.workspaceId, ctx.workspace.id), eq(tasks.boardId, boardId), eq(tasks.number, number)))
+    .for("update");
+  if (!task) throw new UserError("No such task on this board.");
+  if (task.archivedAt) throw new UserError("Archived tasks are read-only.");
+  return task;
+}
+
+export async function loadTaskPage(ctx: WorkspaceContext, boardId: string, number: number, page?: { offset: number; limit: number }) {
   const { db, workspace } = ctx;
   const [task] = await db
     .select({
@@ -131,7 +148,9 @@ export async function loadTask(ctx: WorkspaceContext, boardId: string, number: n
     .from(tasks)
     .where(and(eq(tasks.workspaceId, workspace.id), eq(tasks.boardId, boardId), eq(tasks.number, number)));
   if (!task) return null;
-  const thread = await db
+  const filter = and(eq(comments.workspaceId, workspace.id), eq(comments.taskId, task.id));
+  const order = page ? desc : asc;
+  const query = db
     .select({
       id: comments.id,
       authorId: comments.authorId,
@@ -143,9 +162,12 @@ export async function loadTask(ctx: WorkspaceContext, boardId: string, number: n
     })
     .from(comments)
     .leftJoin(users, eq(users.id, comments.authorId))
-    .where(and(eq(comments.workspaceId, workspace.id), eq(comments.taskId, task.id)))
-    .orderBy(asc(comments.createdAt), asc(comments.id));
-  return { ...task, comments: thread };
+    .where(filter)
+    .orderBy(order(comments.createdAt), order(comments.id));
+  if (!page) return { ...task, comments: await query, total: undefined };
+  const thread = await query.limit(page.limit).offset(page.offset);
+  const [row] = await db.select({ total: count() }).from(comments).where(filter);
+  return { ...task, comments: thread.reverse(), total: row!.total };
 }
 
 // Archived tasks keep a position that no live task is checked against, so they are left out.

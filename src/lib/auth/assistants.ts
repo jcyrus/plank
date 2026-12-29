@@ -1,5 +1,5 @@
 /** What an outside assistant, such as Claude, can be allowed to do. `offline_access` keeps it connected. */
-export const ASSISTANT_SCOPES = ["offline_access", "tasks:read", "tasks:create"] as const;
+export const ASSISTANT_SCOPES = ["offline_access", "tasks:read", "tasks:create", "tasks:edit", "tasks:comment", "memory:write"] as const;
 
 /** The address people give their assistant. */
 export const mcpAddress = (appUrl: string): string => `${appUrl}/api/mcp`;
