@@ -1,4 +1,4 @@
-import { inviteMember, acceptInvitation, removeGuest, listMembers, listInvitations, revokeInvitation } from "@/services/members";
+import { manageGuest, listWorkspaceGuests, inviteMember, acceptInvitation, removeGuest, listMembers, listInvitations, revokeInvitation } from "@/services/members";
 import { listNotifications } from "@/services/notifications";
 import { startUpload, finishUpload, listAttachments } from "@/services/attachments";
 import { setBoardMember, setVisibility, boardRole } from "@/services/access";
@@ -908,6 +908,49 @@ describe("board guests", () => {
   const join = (token: string) => tenant.withUser(ids.other, (db) => acceptInvitation(db, token));
   const guest = <T>(fn: (ctx: WorkspaceContext) => Promise<T>) => tenant.withWorkspace(ids.other, "alpha", fn);
 
+  it("converts a multi-board guest once, preserving restricted access and assignments", async () => {
+    await join(await invite(board));
+    await expect(raw("member", wsA, c => c.query("select app.manage_guest($1, 'convert', null)", [ids.other])))
+      .rejects.toMatchObject(DENIED);
+    const foreign = (await run("other", listBoards))[0]!;
+    await expect(run("admin", ctx => manageGuest(ctx, { operation: "add", userId: ids.other, boardId: foreign.id })))
+      .rejects.toThrow(/access has changed/);
+    const pending = await invite();
+    const taskId = (await add("Keep me"))[0]!.id;
+    await run("admin", async ctx => {
+      await assign(ctx, { taskId, userId: ids.other, assigned: true });
+      await setVisibility(ctx, { boardId: board, visibility: "restricted" });
+      await createBoard(ctx, { name: "Second", key: "TWO" });
+    });
+    const second = (await run("admin", ctx => findBoard(ctx, "TWO")))!.id;
+    const token = await invite(second);
+    expect(await run("admin", ctx => listInvitations(ctx, "all"))).toContainEqual(expect.objectContaining({ boardName: "Second" }));
+    await run("admin", ctx => manageGuest(ctx, { operation: "add", userId: ids.other, boardId: second }));
+    expect(await join(token)).toBeNull();
+    expect(await run("admin", listWorkspaceGuests)).toMatchObject([{ email, boardIds: expect.arrayContaining([board, second]) }]);
+    const convert = (ctx: WorkspaceContext) => manageGuest(ctx, { operation: "convert", userId: ids.other });
+    await expect(run("member", convert)).rejects.toThrow(/workspace admins/);
+    await expect(guest(listWorkspaceGuests)).rejects.toThrow(/workspace admins/);
+    const results = await Promise.allSettled([run("admin", convert), run("admin", convert)]);
+    expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+    expect(await join(pending)).toBeNull();
+    expect(await run("admin", listWorkspaceGuests)).toEqual([]);
+    expect(await guest(async ctx => ctx.role)).toBe("member");
+    expect(await guest(listBoards)).toHaveLength(2);
+    expect((await cards())[0]!.assigneeIds).toContain(ids.other);
+  });
+
+  it("removes a guest and pending invitations only in this workspace", async () => {
+    const remove = (ctx: WorkspaceContext) => manageGuest(ctx, { operation: "remove", userId: ids.other });
+    await expect(run("admin", remove)).rejects.toThrow(/access has changed/);
+    await join(await invite(board));
+    const pending = await invite();
+    await run("admin", remove);
+    expect(await join(pending)).toBeNull();
+    await expect(guest(listBoards)).rejects.toThrow(/Workspace not found/);
+    expect((await owner.query("select 1 from memberships where user_id=$1", [ids.other])).rowCount).toBeGreaterThan(0);
+  });
+
   it("rejects expired, revoked and deleted board invitations", async () => {
     const expired = await invite(board);
     await owner.query("update invitations set expires_at=now() where board_id=$1", [board]);
@@ -915,7 +958,7 @@ describe("board guests", () => {
     const revoked = await invite(board);
     await run("admin", async (ctx) => {
       expect(await listInvitations(ctx)).toEqual([]);
-      const [pending] = await listInvitations(ctx, board);
+      const [pending] = await listInvitations(ctx, { boardId: board });
       await revokeInvitation(ctx, { invitationId: pending!.id });
     });
     expect(await join(revoked)).toBeNull();

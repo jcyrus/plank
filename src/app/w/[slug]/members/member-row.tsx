@@ -13,19 +13,20 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { ChevronDownIcon, LockIcon } from "lucide-react";
+import { ChevronDownIcon, EllipsisIcon, LockIcon } from "lucide-react";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { useMutation } from "@/hooks/use-mutation";
 import { WORKSPACE_ROLES, type BoardRole } from "@/lib/roles";
 import type { BoardSummary } from "@/services/boards";
 import { setBoardMemberAction } from "../b/actions";
-import type { Member } from "@/services/members";
-import { changeRoleAction, removeMemberAction } from "../actions";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import type { DirectoryPerson } from "@/services/members";
+import { manageGuestAction, removeGuestAction, changeRoleAction, removeMemberAction } from "../actions";
 import { RoleSelect } from "./role-select";
 
 interface Props {
   slug: string;
-  member: Member;
+  member: DirectoryPerson;
   access: { board: BoardSummary; override?: BoardRole; role: BoardRole | null }[];
   names: string[];
   isSelf: boolean;
@@ -73,7 +74,9 @@ export function MemberRow({ slug, member, isSelf, canManage, access, names }: Pr
           </div>
         </td>
         <td>
-          {canManage ? (
+          {member.role === "guest" ? (
+            <span className="rounded-full bg-primary/10 px-2 py-1 text-xs font-medium text-primary">Guest</span>
+          ) : canManage ? (
             <RoleSelect
               // Remounts after each attempt, so a refused change snaps back to the saved role.
               key={`${member.role}-${changing}`}
@@ -113,31 +116,35 @@ export function MemberRow({ slug, member, isSelf, canManage, access, names }: Pr
         )}
         {canManage && (
           <td className="text-right">
-            <AlertDialog>
-              <AlertDialogTrigger render={<Button variant="ghost" size="sm" aria-label={`Remove ${name}`} />}>
-                Remove
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Remove {isSelf ? "yourself" : name}?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    {isSelf
-                      ? "You will lose access to this workspace immediately. Another admin would have to invite you back."
-                      : "They will lose access to this workspace immediately. You can invite them again later."}
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <FormMessage state={removeState} />
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <form action={remove}>
-                    <input type="hidden" name="userId" value={member.id} />
-                    <SubmitButton variant="destructive" className="w-full">
-                      Remove
-                    </SubmitButton>
-                  </form>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
+            {member.role === "guest" ? (
+              <GuestActions slug={slug} name={name} userId={member.id} />
+            ) : (
+              <AlertDialog>
+                <AlertDialogTrigger render={<Button variant="ghost" size="sm" aria-label={`Remove ${name}`} />}>
+                  Remove
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Remove {isSelf ? "yourself" : name}?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      {isSelf
+                        ? "You will lose access to this workspace immediately. Another admin would have to invite you back."
+                        : "They will lose access to this workspace immediately. You can invite them again later."}
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <FormMessage state={removeState} />
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <form action={remove}>
+                      <input type="hidden" name="userId" value={member.id} />
+                      <SubmitButton variant="destructive" className="w-full">
+                        Remove
+                      </SubmitButton>
+                    </form>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
           </td>
         )}
       </tr>
@@ -146,7 +153,9 @@ export function MemberRow({ slug, member, isSelf, canManage, access, names }: Pr
           <td colSpan={4} className="px-4 py-3 @max-2xl:block">
             <p className="font-medium">Board access for {name}</p>
             <p className="mt-1 text-xs text-muted-foreground">
-              {member.role === "admin"
+              {member.role === "guest"
+                ? "Guests can manage tasks only on the boards you add them to."
+                : member.role === "admin"
                 ? "Workspace admins manage all boards."
                 : "Board roles override the workspace role. Changes save automatically."}
             </p>
@@ -167,7 +176,23 @@ export function MemberRow({ slug, member, isSelf, canManage, access, names }: Pr
                         {restricted ? "Restricted" : "Workspace"} · {board.key}
                       </span>
                     </div>
-                    {member.role === "admin" || isSelf ? (
+                    {member.role === "guest" ? (
+                      <Button variant="outline" size="sm" disabled={pending}
+                        aria-label={role ? `Remove ${name} from ${board.name}` : `Add ${name} to ${board.name}`}
+                        onClick={() => {
+                          if (!role) {
+                            mutate(() => manageGuestAction(slug, { operation: "add", userId: member.id, boardId: board.id }));
+                            return;
+                          }
+                          if (!window.confirm(`Remove ${name} from ${board.name}? This clears their assignments, notifications and saved filters on this board.`)) return;
+                          const form = new FormData();
+                          form.set("userId", member.id);
+                          form.set("boardId", board.id);
+                          mutate(() => removeGuestAction(slug, {}, form));
+                        }}>
+                        {role ? "Remove" : "Add to board"}
+                      </Button>
+                    ) : member.role === "admin" || isSelf ? (
                       <span className="capitalize">{role}</span>
                     ) : (
                       <NativeSelect
@@ -207,6 +232,50 @@ export function MemberRow({ slug, member, isSelf, canManage, access, names }: Pr
           </td>
         </tr>
       )}
+    </>
+  );
+}
+
+function GuestActions({ slug, name, userId }: { slug: string; name: string; userId: string }) {
+  const [operation, setOperation] = useState<"convert" | "remove" | null>(null);
+  const { mutate, pending, error, dismiss } = useMutation();
+  const convert = operation === "convert";
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="sm" aria-label={`Actions for ${name}`} />}>
+          <EllipsisIcon aria-hidden />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-44">
+          <DropdownMenuItem onClick={() => setOperation("convert")}>Make member</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setOperation("remove")}>Remove guest</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <AlertDialog open={!!operation} onOpenChange={open => {
+        if (!open && !pending) {
+          setOperation(null);
+          dismiss();
+        }
+      }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{convert ? `Make ${name} a workspace member?` : `Remove ${name} from this workspace?`}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {convert
+                ? "They will immediately gain access to all workspace-visible boards and keep their current boards, including restricted ones. No invitation is required."
+                : "They will lose access to every board in this workspace. This clears their assignments, notifications and saved filters."}
+              {" "}Any outstanding invitations for this workspace will be revoked.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <FormMessage state={{ error }} />
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+            <Button disabled={pending} variant={convert ? "default" : "destructive"} onClick={() => {
+              if (operation) mutate(() => manageGuestAction(slug, { userId, operation }));
+            }}>{convert ? "Make member" : "Remove guest"}</Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

@@ -39,3 +39,47 @@ test("a client joins just one board, manages tasks and loses access on removal",
   expect((await client.goto(board))?.status()).toBe(404);
   await client.close();
 });
+
+test("manage board guests from Members and convert on mobile", async ({ page, browser }) => {
+  const slug = `directory-${run}`;
+  const address = `directory-${run}@client.test`;
+  await signIn(page, OPERATOR, "Olive Operator");
+  await page.goto("/workspaces/new");
+  await page.getByLabel("Client or team name").fill(slug);
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  await expect(page).toHaveURL(`/w/${slug}`);
+  for (const name of ["Website", "Design"]) {
+    await page.goto(`/w/${slug}/boards/new`);
+    await page.getByLabel("Board name").fill(name);
+    await page.getByRole("button", { name: "Create board" }).click();
+    await page.waitForURL(/\/b\/[A-Z]+$/);
+  }
+  const members = `/w/${slug}/members`;
+  await page.goto(members);
+  await page.getByLabel("Invite to").selectOption({ label: "Website · WEB" });
+  await page.getByLabel("Email", { exact: true }).fill(address);
+  await page.getByRole("button", { name: "Send invitation" }).click();
+  await expect(page.getByText("Guest · Website")).toBeVisible();
+  const link = /(http\S+\/invite\/\S+)/.exec(await email(address, /invited to a board/))![1]!;
+  const client = await browser.newPage();
+  await signIn(client, address, "Casey Guest");
+  await client.goto(link);
+  await client.getByRole("button", { name: "Join Website" }).click();
+  await expect(client).toHaveURL(`/w/${slug}/b/WEB`);
+  await page.reload();
+  await page.getByRole("button", { name: "Guests 1" }).click();
+  await page.getByRole("button", { name: /Board access for Casey/ }).click();
+  await page.getByRole("button", { name: "Add Casey Guest to Design" }).click();
+  await expect(page.getByRole("button", { name: "Remove Casey Guest from Design" })).toBeVisible();
+  await page.getByLabel("Search people").fill("design");
+  await expect(page.getByText(address)).toHaveCount(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Actions for Casey Guest" }).click();
+  await page.getByRole("menuitem", { name: "Make member" }).click();
+  await page.getByRole("button", { name: "Make member" }).click();
+  await page.getByRole("button", { name: "Members 2" }).click();
+  await expect(page.getByLabel("Role for Casey Guest")).toHaveValue("member");
+  await client.goto(members);
+  await expect(client.getByRole("heading", { name: "Members" })).toBeVisible();
+  await client.close();
+});

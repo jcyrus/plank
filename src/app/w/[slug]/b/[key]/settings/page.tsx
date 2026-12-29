@@ -39,7 +39,7 @@ export default async function BoardSettingsPage({ params }: PageProps<"/w/[slug]
       board,
       members,
       guests: ctx.role === "admin" ? await listGuests(ctx, board.id) : [],
-      pending: ctx.role === "admin" ? await listInvitations(ctx, board.id) : [],
+      pending: ctx.role === "admin" ? await listInvitations(ctx, { boardId: board.id }) : [],
       admin: ctx.role === "admin",
       columns: await listColumns(ctx, board.id),
       boardMemory: await loadBoardMemory(ctx, board.id),
@@ -85,7 +85,7 @@ export default async function BoardSettingsPage({ params }: PageProps<"/w/[slug]
           <>
             {data.admin && <>
               <InviteForm slug={slug} boardId={board.id} />
-              {data.pending.length > 0 && <PendingInvitations slug={slug} boardId={board.id} invitations={data.pending} />}
+              {data.pending.length > 0 && <PendingInvitations slug={slug} invitations={data.pending} />}
               <Guests slug={slug} boardId={board.id} guests={data.guests} />
             </>}
             <Access slug={slug} board={board} members={data.members} admin={data.admin} />

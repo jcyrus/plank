@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import { useActionState, useState } from "react";
 import { FormMessage, SubmitButton } from "@/components/common/form";
 import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import type { BoardSummary } from "@/services/boards";
 import { Label } from "@/components/ui/label";
 import type { ActionState } from "@/lib/action";
 import type { PendingInvitation } from "@/services/members";
@@ -77,7 +79,9 @@ function NewAccount({ slug }: { slug: string }) {
   );
 }
 
-export function InviteForm({ slug, boardId }: { slug: string; boardId?: string }) {
+export function InviteForm({ slug, boardId, boards }: { slug: string; boardId?: string; boards?: BoardSummary[] }) {
+  const [destination, setDestination] = useState("");
+  const target = boardId || destination;
   const [state, dispatch] = useActionState(inviteMemberAction.bind(null, slug), {});
   return (
     <section
@@ -90,8 +94,19 @@ export function InviteForm({ slug, boardId }: { slug: string; boardId?: string }
           <Label htmlFor="email">Email</Label>
           <Input id="email" name="email" type="email" required autoComplete="off" />
         </div>
-        {boardId ? <>
-          <input type="hidden" name="boardId" value={boardId} />
+        {!!boards?.length && (
+          <div className="grid min-w-0 gap-1.5">
+            <Label htmlFor="destination">Invite to</Label>
+            <NativeSelect id="destination" className="max-w-52" value={destination} onChange={event => setDestination(event.target.value)}>
+              <NativeSelectOption value="">Workspace</NativeSelectOption>
+              <optgroup label="Board guest">
+                {boards.map(board => <NativeSelectOption key={board.id} value={board.id}>{board.name} · {board.key}</NativeSelectOption>)}
+              </optgroup>
+            </NativeSelect>
+          </div>
+        )}
+        {target ? <>
+          <input type="hidden" name="boardId" value={target} />
           <input type="hidden" name="role" value="member" />
         </> : <div className="grid gap-1.5">
           <Label htmlFor="role">Role</Label>
@@ -100,7 +115,7 @@ export function InviteForm({ slug, boardId }: { slug: string; boardId?: string }
         <SubmitButton className="h-8.5">Send invitation</SubmitButton>
       </form>
       <p className="text-[12px] text-muted-foreground">
-        {boardId
+        {target
           ? "Guests can manage all tasks on this board without joining the workspace."
           : "Admins manage people and boards. Members work on tasks. Viewers can only read. Individual board roles can override these permissions."}
       </p>
@@ -122,7 +137,7 @@ export function InviteForm({ slug, boardId }: { slug: string; boardId?: string }
   );
 }
 
-export function PendingInvitations({ slug, invitations, boardId }: { slug: string; boardId?: string; invitations: PendingInvitation[] }) {
+export function PendingInvitations({ slug, invitations }: { slug: string; invitations: PendingInvitation[] }) {
   const [resent, resend] = useActionState(inviteMemberAction.bind(null, slug), {});
   const [state, dispatch] = useActionState(revokeInvitationAction.bind(null, slug), {});
   return (
@@ -131,23 +146,24 @@ export function PendingInvitations({ slug, invitations, boardId }: { slug: strin
         Waiting to join
       </h2>
       <ul className="divide-y divide-border/60 rounded-2xl border border-border/80 bg-card shadow-(--card-shadow)">
-        {invitations.map(({ id, email, role, expired }) => (
+        {invitations.map(({ id, email, role, expired, boardId, boardName }) => (
           <li key={id} className="flex flex-wrap items-center gap-2 px-4 py-3">
             <span className="min-w-32 flex-1 truncate font-medium">{email}</span>
+            <span className="max-w-full truncate text-xs text-muted-foreground">{boardName ? `Guest · ${boardName}` : `Workspace · ${role}`}</span>
             <span className="rounded-full bg-foreground/[0.06] px-2.5 py-0.5 text-[11.5px] font-medium text-muted-foreground capitalize">
-              {expired ? "Expired" : role}
+              {expired ? "Expired" : "Pending"}
             </span>
             <form action={resend}>
               {boardId && <input type="hidden" name="boardId" value={boardId} />}
               <input type="hidden" name="email" value={email} />
               <input type="hidden" name="role" value={role} />
-              <SubmitButton variant="outline" size="sm" aria-label={`Resend invitation for ${email}`}>
+              <SubmitButton variant="outline" size="sm" aria-label={`Resend invitation for ${email}${boardName ? ` on ${boardName}` : ""}`}>
                 Resend
               </SubmitButton>
             </form>
             <form action={dispatch}>
               <input type="hidden" name="invitationId" value={id} />
-              <SubmitButton variant="ghost" size="sm" aria-label={`Revoke invitation for ${email}`}>
+              <SubmitButton variant="ghost" size="sm" aria-label={`Revoke invitation for ${email}${boardName ? ` on ${boardName}` : ""}`}>
                 Revoke
               </SubmitButton>
             </form>

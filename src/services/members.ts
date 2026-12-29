@@ -49,6 +49,8 @@ export interface PendingInvitation {
   email: string;
   role: WorkspaceRole;
   expired: boolean;
+  boardId: string | null;
+  boardName: string | null;
 }
 export interface InvitationPreview {
   boardName: string | null;
@@ -69,18 +71,21 @@ export function listMembers({ db, workspace }: WorkspaceContext): Promise<Member
 }
 
 /** Empty for anyone but admins. */
-export function listInvitations({ db, workspace }: WorkspaceContext, boardId?: string): Promise<PendingInvitation[]> {
+export function listInvitations({ db, workspace }: WorkspaceContext, scope: { boardId: string } | "all" | "workspace" = "workspace"): Promise<PendingInvitation[]> {
   return db
     .select({
       id: invitations.id,
+      boardId: invitations.boardId,
+      boardName: boards.name,
       email: invitations.email,
       role: invitations.role,
       expired: sql<boolean>`${invitations.expiresAt} <= now()`,
     })
     .from(invitations)
+    .leftJoin(boards, and(eq(boards.workspaceId, invitations.workspaceId), eq(boards.id, invitations.boardId)))
     .where(and(
       eq(invitations.workspaceId, workspace.id),
-      boardId ? eq(invitations.boardId, boardId) : isNull(invitations.boardId),
+      scope === "all" ? undefined : scope === "workspace" ? isNull(invitations.boardId) : eq(invitations.boardId, scope.boardId),
       isNull(invitations.acceptedAt),
     ))
     .orderBy(asc(invitations.email));
@@ -211,4 +216,33 @@ export async function removeGuest(ctx: WorkspaceContext, input: z.infer<typeof r
   await takeTurns(ctx.db, input.boardId);
   await ctx.db.delete(boardGuests).where(and(eq(boardGuests.workspaceId, ctx.workspace.id),
     eq(boardGuests.boardId, input.boardId), eq(boardGuests.userId, input.userId)));
+}
+
+export type DirectoryPerson = Member | (Omit<Member, "role"> & { role: "guest"; boardIds: string[] });
+
+export async function listWorkspaceGuests(ctx: WorkspaceContext) {
+  requireAdmin(ctx);
+  return ctx.db.select({
+    id: users.id, name: users.name, email: users.email,
+    role: sql<"guest">`'guest'`,
+    boardIds: sql<string[]>`array_agg(${boardGuests.boardId})`,
+  }).from(boardGuests).innerJoin(users, eq(users.id, boardGuests.userId))
+    .where(eq(boardGuests.workspaceId, ctx.workspace.id))
+    .groupBy(users.id, users.name, users.email)
+    .orderBy(asc(sql`lower(${users.name})`), asc(users.email));
+}
+
+export const manageGuestInput = z.discriminatedUnion("operation", [
+  z.object({ operation: z.literal("add"), userId: z.uuid(), boardId: z.uuid() }),
+  z.object({ operation: z.literal("remove"), userId: z.uuid() }),
+  z.object({ operation: z.literal("convert"), userId: z.uuid() }),
+]);
+
+export async function manageGuest(ctx: WorkspaceContext, input: z.infer<typeof manageGuestInput>) {
+  requireAdmin(ctx);
+  const boardId = input.operation === "add" ? input.boardId : null;
+  const { rows } = await ctx.db.execute<{ changed: boolean }>(
+    sql`select app.manage_guest(${input.userId}, ${input.operation}, ${boardId}) as changed`,
+  );
+  if (!rows[0]?.changed) throw new UserError("Guest or board access has changed. Refresh and try again.");
 }

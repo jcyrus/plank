@@ -8,6 +8,7 @@ import { env } from "@/lib/env";
 import { sendMailLogged } from "@/lib/mail/send";
 import { invitationEmail } from "@/lib/mail/templates";
 import {
+  manageGuest, manageGuestInput,
   guestBoardName, removeGuest, removeGuestInput,
   changeRole,
   changeRoleInput,
@@ -90,4 +91,8 @@ export async function removeMemberAction(slug: string, _: ActionState, form: For
     await removeMember(ctx, input);
     return {};
   });
+}
+
+export async function manageGuestAction(slug: string, input: z.infer<typeof manageGuestInput>) {
+  return workspaceAction(slug, manageGuestInput, input, manageGuest, membershipError);
 }
