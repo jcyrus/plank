@@ -5,6 +5,7 @@ import { createWorkerDb } from "@/lib/db/worker";
 import { setBoardMember, setVisibility } from "@/services/access";
 import { createAssistantServer } from "@/services/assistant-tools";
 import {
+  allowAssistantWrites,
   allowAssistants,
   assistantsAllowed,
   connectAssistant,
@@ -42,9 +43,9 @@ interface Reply {
   text: string;
   data: Record<string, unknown>;
 }
-async function rpc(who: Who, method: string, params: object, { client = CLAUDE, canCreate = true } = {}): Promise<Record<string, never>> {
+async function rpc(who: Who, method: string, params: object, { client = CLAUDE, canCreate = true, scopes = [] as string[] } = {}): Promise<Record<string, never>> {
   const handler = createMcpHandler(() =>
-    createAssistantServer({ tenant, userId: ids[who], clientId: client, canCreate, appUrl: "https://plank.test", onCreated }),
+    createAssistantServer({ tenant, userId: ids[who], clientId: client, scopes: canCreate ? ["tasks:create", ...scopes] : scopes, appUrl: "https://plank.test", onNotify: onCreated }),
   );
   const response = await handler.fetch(
     new Request("https://plank.test/api/mcp", {
@@ -56,7 +57,7 @@ async function rpc(who: Who, method: string, params: object, { client = CLAUDE, 
   const body = await response.text();
   return JSON.parse(/^data: (\{.*)$/m.exec(body)?.[1] ?? body);
 }
-async function call(who: Who, name: string, args: object = {}, options?: { client?: string; canCreate?: boolean }): Promise<Reply> {
+async function call(who: Who, name: string, args: object = {}, options?: { client?: string; canCreate?: boolean; scopes?: string[] }): Promise<Reply> {
   const { result, error } = (await rpc(who, "tools/call", { name, arguments: args }, options)) as unknown as {
     result?: { isError?: boolean; content: { text: string }[] };
     error?: { message: string };
@@ -292,7 +293,7 @@ describe("creating tasks", () => {
     expect((await create("viewer")).text).toContain("Viewers can read tasks but not change them.");
     const offered = async (canCreate: boolean) =>
       ((await rpc("member", "tools/list", {}, { canCreate })) as unknown as { result: { tools: { name: string }[] } }).result.tools.map(({ name }) => name);
-    const reading = ["list_workspaces", "list_boards", "get_board", "search_tasks", "get_task"];
+    const reading = ["list_workspaces", "list_boards", "get_board", "search_tasks", "get_task", "get_task_context", "get_board_memory"];
     expect(await offered(true)).toEqual([...reading, "create_task"]);
     expect(await offered(false)).toEqual(reading);
     expect((await call("member", "create_task", { workspace: "alpha", board: "WEB", title: "x" }, { canCreate: false })).error).toBe(true);
@@ -381,5 +382,74 @@ describe("the database itself", () => {
     await owner.query("delete from workspaces where slug = 'bravo'");
     expect(await count("assistant_grants")).toBe(0);
     await run("admin", (ctx) => deleteBoard(ctx, { boardId: board, confirmation: "WEB" }));
+  });
+});
+
+describe("developer workflow", () => {
+  const options = { scopes: ["tasks:edit", "tasks:comment", "memory:write"], canCreate: false };
+  const target = { workspace: "alpha", key: "WEB-1" };
+  const project = { workspace: "alpha", board: "WEB" };
+  const write = (name: string, fields: object) => call("member", name, { ...target, ...fields }, options);
+  beforeEach(async () => {
+    await connect("member", [ws.alpha]);
+    await run("admin", (ctx) => allowAssistantWrites(ctx, { on: true }));
+    await create("member", { description: "x".repeat(20001) + " needle" });
+  });
+
+  it("reads full context, applies atomic edits, moves and pages discussion", async () => {
+    expect((await call("member", "get_task", target)).data.description_truncated).toBe(true);
+    expect((await call("member", "search_tasks", { ...project, query: "needle" })).data.tasks).toHaveLength(1);
+    const detail = await write("get_task_context", {});
+    expect(detail.data.description).toContain("needle");
+    expect(detail.data).toMatchObject({ permissions: { edit: true }, board: { memory: { version: 0 } } });
+    await run("admin", (ctx) => createLabel(ctx, { name: "Bug", color: "kelp" }));
+    expect((await write("update_task", { title: "Fixed", description: "Done", description_version: 1,
+      add_labels: ["Bug"], add_assignees: ["Ada"], priority: "high" })).error).toBe(false);
+    expect((await write("update_task", { title: "Lost", description: "Oops", description_version: 1 })).error).toBe(true);
+    expect((await write("update_task", { title: "Lost", add_labels: ["Missing"] })).error).toBe(true);
+    expect((await write("move_task", { column: "Doing" })).error).toBe(false);
+    for (const body of ["Earlier", "Latest"]) expect((await write("add_comment", { body })).error).toBe(false);
+    expect((await write("get_task_context", { comment_limit: 1 })).data).toMatchObject({
+      title: "Fixed", description: "Done", description_version: 2, priority: "high", labels: ["Bug"],
+      assignees: ["Ada"], column: "Doing", comments: [{ author: "Milo", body: "Latest" }], next_comment_offset: 1,
+    });
+    expect((await write("get_task", { comment_offset: 1 })).data.comments).toMatchObject([{ body: "Earlier" }]);
+  });
+
+  it("isolates matching task keys and shares one write budget across tools", async () => {
+    await owner.query("update boards set key = 'WEB' where workspace_id = $1", [ws.bravo]);
+    await run("member", (ctx) => createTask(ctx, { title: "Other", columnId: columns[2]! }), "bravo");
+    await tenant.withUser(ids.member, (db) => connectAssistant(db, CLAUDE, [ws.alpha, ws.bravo]));
+    expect((await write("update_task", { title: "Alpha" })).error).toBe(false);
+    expect((await write("get_task_context", { workspace: "bravo" })).data.title).toBe("Other");
+    await owner.query("update assistant_grants set created = 19, window_start = now()");
+    expect((await write("add_comment", { body: "Last write" })).error).toBe(false);
+    expect((await call("member", "append_board_memory", { ...project, entry: "Over" }, options)).text).toContain("Too many");
+    expect((await create("member")).text).toContain("Too many");
+    expect((await write("get_task", {})).data.title).toBe("Alpha");
+  });
+
+  it("preserves memory and refuses overflow", async () => {
+    const append = (entry: string) => call("member", "append_board_memory", { ...project, entry }, options);
+    expect((await append("First")).data.version).toBe(1);
+    expect((await append("Second")).data.version).toBe(2);
+    expect((await call("member", "get_board_memory", project)).data.content).toBe("- First\n- Second");
+    await owner.query("update board_memories set content = repeat('x',10000)");
+    expect((await append("Extra")).text).toContain("full");
+  });
+
+  it("rejects missing scopes, viewers, archived cards, destructive operations and revoked access", async () => {
+    await connect("viewer", [ws.alpha]);
+    expect((await call("viewer", "add_comment", { ...target, body: "No" }, options)).error).toBe(true);
+    expect((await call("member", "update_task", { ...target, title: "No" })).error).toBe(true);
+    for (const name of ["delete_task", "archive_task", "delete_comment", "delete_board_memory"]) {
+      expect((await write(name, {})).error).toBe(true);
+    }
+    await owner.query("update tasks set archived_at = now()");
+    expect((await write("add_comment", { body: "No" })).text).toContain("Archived");
+    await run("admin", (ctx) => allowAssistantWrites(ctx, { on: false }));
+    expect((await write("update_task", { title: "No" })).text).toContain("enable assistant edits");
+    await run("member", (ctx) => disconnectAssistant(ctx, { clientId: CLAUDE }));
+    expect((await write("get_task_context", {})).error).toBe(true);
   });
 });

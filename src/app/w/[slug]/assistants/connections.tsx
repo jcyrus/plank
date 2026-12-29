@@ -71,7 +71,7 @@ function Row({ slug, workspace, allowed, clientId, name, origin, lastUsedAt, wor
       </div>
       {confirming && (
         <div className="flex flex-wrap items-center gap-2">
-          <p className="min-w-44 flex-1">Disconnect {name} from every workspace? Tasks it created stay.</p>
+          <p className="min-w-44 flex-1">Disconnect {name} from every workspace? Its tasks, edits, comments and memory notes stay.</p>
           <Button variant="destructive" size="sm" disabled={pending} onClick={() => mutate(() => disconnectAssistantAction(slug, { clientId }))}>
             Disconnect now
           </Button>

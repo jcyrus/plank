@@ -169,6 +169,13 @@
       "when": 1798535369651,
       "tag": "0023_guest_locking",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798539625875,
+      "tag": "0024_assistant_writes",
+      "breakpoints": true
     }
   ]
 }

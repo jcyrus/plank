@@ -25,9 +25,21 @@ export async function assistantsAllowed({ db, workspace }: WorkspaceContext): Pr
   return found?.on ?? false;
 }
 
+export async function assistantWritesAllowed({ db, workspace }: WorkspaceContext): Promise<boolean> {
+  const [row] = await db.select({ enabled: workspaces.assistantWrites }).from(workspaces)
+    .where(and(eq(workspaces.id, workspace.id), workspaces.assistantsAllowed));
+  return row?.enabled ?? false;
+}
+
+export async function allowAssistantWrites(ctx: WorkspaceContext, { on }: z.infer<typeof allowAssistantsInput>): Promise<void> {
+  requireAdmin(ctx);
+  if (on && !(await assistantsAllowed(ctx))) throw new UserError("Enable outside assistants first.");
+  await ctx.db.update(workspaces).set({ assistantWrites: on }).where(eq(workspaces.id, ctx.workspace.id));
+}
+
 export async function allowAssistants(ctx: WorkspaceContext, { on }: z.infer<typeof allowAssistantsInput>): Promise<void> {
   requireAdmin(ctx);
-  await ctx.db.update(workspaces).set({ assistantsAllowed: on }).where(eq(workspaces.id, ctx.workspace.id));
+  await ctx.db.update(workspaces).set({ assistantsAllowed: on, ...(!on && { assistantWrites: false }) }).where(eq(workspaces.id, ctx.workspace.id));
 }
 
 export interface ConnectableWorkspace {

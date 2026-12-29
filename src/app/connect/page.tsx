@@ -35,11 +35,14 @@ export default async function ConnectPage({ searchParams }: PageProps<"/connect"
       <div className="grid gap-1.5">
         <h2 className="text-sm">It will be able to</h2>
         <ul className="grid list-disc gap-1 pl-5 text-muted-foreground">
-          <li>Read the boards, tasks and comments you can open</li>
+          <li>Read the boards, tasks, comments and board memory you can open</li>
           {scopes.includes("tasks:create") && <li>Create tasks as you, on boards you can edit</li>}
+          {scopes.includes("tasks:edit") && <li>Edit and move tasks as you</li>}
+          {scopes.includes("tasks:comment") && <li>Post comments as you</li>}
+          {scopes.includes("memory:write") && <li>Append notes to shared board memory</li>}
         </ul>
         <p className="text-xs text-muted-foreground">
-          What it reads goes to the company behind it. It cannot change, move or delete anything.
+          What it reads goes to the company behind it. Changes require board edit access and workspace permission. It cannot delete anything.
         </p>
       </div>
       <ConnectForm query={params.toString()} workspaces={workspaces} />

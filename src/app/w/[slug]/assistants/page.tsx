@@ -7,7 +7,7 @@ import { env } from "@/lib/env";
 import { notFound } from "next/navigation";
 import { loadWorkspace } from "@/lib/workspace-page";
 import { type Allowance, chatAllowed, monthName, myAllowance, resetText } from "@/services/ai-usage";
-import { assistantsAllowed, listConnections } from "@/services/assistants";
+import { assistantWritesAllowed, assistantsAllowed, listConnections } from "@/services/assistants";
 import { Connections } from "./connections";
 import { Setup } from "./setup";
 
@@ -15,8 +15,9 @@ export const metadata: Metadata = { title: "Assistants" };
 
 export default async function AssistantsPage({ params }: PageProps<"/w/[slug]/assistants">) {
   const { slug } = await params;
-  const { allowed, connections, chat, allowance, role, name } = await loadWorkspace(slug, async (ctx) => ctx.role === "guest" ? notFound() : ({
+  const { allowed, writes, connections, chat, allowance, role, name } = await loadWorkspace(slug, async (ctx) => ctx.role === "guest" ? notFound() : ({
     allowed: await assistantsAllowed(ctx),
+    writes: await assistantWritesAllowed(ctx),
     connections: await listConnections(ctx),
     chat: await chatAllowed(ctx),
     allowance: await myAllowance(ctx.db),
@@ -29,7 +30,10 @@ export default async function AssistantsPage({ params }: PageProps<"/w/[slug]/as
     <div className="mx-auto grid w-full max-w-2xl gap-6">
       <header className="grid gap-1">
         <h1>Assistants</h1>
-        <p className="text-muted-foreground">Create Plank tasks from your own Claude, ChatGPT or Gemini. It runs on your plan with them.</p>
+        <p className="text-muted-foreground">Use your own assistant to read project context and create tasks on your plan.</p>
+        {allowed && <p className="text-sm text-muted-foreground">{writes
+          ? "This workspace also allows edits, moves, comments and memory notes. Reconnect to approve new permissions."
+          : "An admin can enable edits, moves, comments and memory notes in workspace settings."}</p>}
       </header>
       {aiService() &&
         role !== "viewer" &&
