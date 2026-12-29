@@ -155,6 +155,20 @@
       "when": 1798532768912,
       "tag": "0021_sign_in_methods",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798534890110,
+      "tag": "0022_manage_guests",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798535369651,
+      "tag": "0023_guest_locking",
+      "breakpoints": true
     }
   ]
 }
