@@ -8,6 +8,7 @@ import { env } from "@/lib/env";
 import { sendMailLogged } from "@/lib/mail/send";
 import { invitationEmail } from "@/lib/mail/templates";
 import {
+  guestBoardName, removeGuest, removeGuestInput,
   changeRole,
   changeRoleInput,
   inviteInput,
@@ -39,8 +40,9 @@ export async function inviteMemberAction(slug: string, _: ActionState, form: For
   const user = await requireUser();
   let send: (() => Promise<boolean>) | undefined;
   const state = await workspaceForm(slug, inviteInput, form, async (ctx, input) => {
+    const board = input.boardId ? await guestBoardName(ctx, input.boardId) : undefined;
     const link = `${env().APP_URL}/invite/${await inviteMember(ctx, input)}`;
-    const message = invitationEmail({ workspace: ctx.workspace.name, inviter: user, url: link });
+    const message = invitationEmail({ board, workspace: ctx.workspace.name, inviter: user, url: link });
     send = () => sendMailLogged("invitation", input.email, message);
     return { success: `Invitation sent to ${input.email}.`, link };
   });
@@ -55,6 +57,13 @@ export async function revokeInvitationAction(slug: string, _: ActionState, form:
   return workspaceForm(slug, revokeInvitationInput, form, async (ctx, input) => {
     await revokeInvitation(ctx, input);
     return {};
+  });
+}
+
+export async function removeGuestAction(slug: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return workspaceForm(slug, removeGuestInput, form, async (ctx, input) => {
+    await removeGuest(ctx, input);
+    return { success: "Guest removed." };
   });
 }
 

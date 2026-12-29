@@ -41,8 +41,8 @@ export async function acceptInvitationAction(token: string): Promise<ActionState
   const user = await getUser();
   if (!user) redirect("/login");
   return formAction(z.object({}), new FormData(), async () => {
-    const slug = await withUser(user.id, (db) => acceptInvitation(db, token));
-    if (!slug) return { error: "This invitation is no longer valid. Ask for a new one." };
-    redirect(`/w/${slug}`);
+    const destination = await withUser(user.id, (db) => acceptInvitation(db, token));
+    if (!destination) return { error: "This invitation is no longer valid. Ask for a new one." };
+    redirect(`/w/${destination}`);
   });
 }

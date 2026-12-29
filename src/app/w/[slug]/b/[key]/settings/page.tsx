@@ -2,7 +2,8 @@ import { SettingsTabs } from "@/components/common/settings-tabs";
 import { eq, and } from "drizzle-orm";
 import { boardMemberships as grants } from "@/lib/db/schema";
 import { boardRole } from "@/services/access";
-import { listMembers } from "@/services/members";
+import { Guests, InviteForm, PendingInvitations } from "../../../members/invitations";
+import { listGuests, listInvitations, listMembers } from "@/services/members";
 import { Access, Columns } from "./management";
 import { ArrowLeftIcon } from "lucide-react";
 import type { Metadata } from "next";
@@ -37,6 +38,8 @@ export default async function BoardSettingsPage({ params }: PageProps<"/w/[slug]
     return {
       board,
       members,
+      guests: ctx.role === "admin" ? await listGuests(ctx, board.id) : [],
+      pending: ctx.role === "admin" ? await listInvitations(ctx, board.id) : [],
       admin: ctx.role === "admin",
       columns: await listColumns(ctx, board.id),
       boardMemory: await loadBoardMemory(ctx, board.id),
@@ -78,7 +81,16 @@ export default async function BoardSettingsPage({ params }: PageProps<"/w/[slug]
             )}
           </>
         ) },
-        { id: "access", name: "Access", content: <Access slug={slug} board={board} members={data.members} admin={data.admin} /> },
+        { id: "access", name: "Access", content: (
+          <>
+            {data.admin && <>
+              <InviteForm slug={slug} boardId={board.id} />
+              {data.pending.length > 0 && <PendingInvitations slug={slug} boardId={board.id} invitations={data.pending} />}
+              <Guests slug={slug} boardId={board.id} guests={data.guests} />
+            </>}
+            <Access slug={slug} board={board} members={data.members} admin={data.admin} />
+          </>
+        ) },
         { id: "columns", name: "Columns", content: <Columns slug={slug} boardId={board.id} columns={data.columns} /> },
         {
           id: "memory",

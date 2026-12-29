@@ -4,6 +4,7 @@ import { Meter } from "@/components/common/meter";
 import { aiService } from "@/lib/ai";
 import { assistantName, assistantsSupported, mcpAddress, returnsTo } from "@/lib/auth/assistants";
 import { env } from "@/lib/env";
+import { notFound } from "next/navigation";
 import { loadWorkspace } from "@/lib/workspace-page";
 import { type Allowance, chatAllowed, monthName, myAllowance, resetText } from "@/services/ai-usage";
 import { assistantsAllowed, listConnections } from "@/services/assistants";
@@ -14,7 +15,7 @@ export const metadata: Metadata = { title: "Assistants" };
 
 export default async function AssistantsPage({ params }: PageProps<"/w/[slug]/assistants">) {
   const { slug } = await params;
-  const { allowed, connections, chat, allowance, role, name } = await loadWorkspace(slug, async (ctx) => ({
+  const { allowed, connections, chat, allowance, role, name } = await loadWorkspace(slug, async (ctx) => ctx.role === "guest" ? notFound() : ({
     allowed: await assistantsAllowed(ctx),
     connections: await listConnections(ctx),
     chat: await chatAllowed(ctx),

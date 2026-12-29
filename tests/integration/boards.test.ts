@@ -1,3 +1,6 @@
+import { inviteMember, acceptInvitation, removeGuest, listMembers, listInvitations, revokeInvitation } from "@/services/members";
+import { listNotifications } from "@/services/notifications";
+import { startUpload, finishUpload, listAttachments } from "@/services/attachments";
 import { setBoardMember, setVisibility, boardRole } from "@/services/access";
 import { appendBoardMemory, loadBoardMemory, saveBoardMemory } from "@/services/board-memory";
 import { searchTasks } from "@/services/search";
@@ -17,6 +20,7 @@ import {
   listCards,
   listColumns,
   listLabels,
+  listPeople,
   moveBoard,
   moveColumn,
   renameColumn,
@@ -895,5 +899,103 @@ describe("board memory", () => {
 
     await run("admin", (ctx) => deleteBoard(ctx, { boardId: board, confirmation: "WEB" }));
     expect((await owner.query("select 1 from board_memories where board_id = $1", [board])).rowCount).toBe(0);
+  });
+});
+
+describe("board guests", () => {
+  const email = "other@x.test";
+  const invite = (boardId?: string) => run("admin", (ctx) => inviteMember(ctx, { email, boardId, role: "member" }));
+  const join = (token: string) => tenant.withUser(ids.other, (db) => acceptInvitation(db, token));
+  const guest = <T>(fn: (ctx: WorkspaceContext) => Promise<T>) => tenant.withWorkspace(ids.other, "alpha", fn);
+
+  it("rejects expired, revoked and deleted board invitations", async () => {
+    const expired = await invite(board);
+    await owner.query("update invitations set expires_at=now() where board_id=$1", [board]);
+    expect(await join(expired)).toBeNull();
+    const revoked = await invite(board);
+    await run("admin", async (ctx) => {
+      expect(await listInvitations(ctx)).toEqual([]);
+      const [pending] = await listInvitations(ctx, board);
+      await revokeInvitation(ctx, { invitationId: pending!.id });
+    });
+    expect(await join(revoked)).toBeNull();
+    const deleted = await invite(board);
+    await owner.query("delete from boards where id=$1", [board]);
+    expect(await join(deleted)).toBeNull();
+  });
+
+  it("grants only the invited board and restricts guest assignments and contacts", async () => {
+    await run("admin", (ctx) => createBoard(ctx, { name: "Internal", key: "INT" }));
+    await run("admin", (ctx) => setBoardMember(ctx, { boardId: board, userId: ids.member, role: "admin" }));
+    await expect(run("member", (ctx) => inviteMember(ctx, { boardId: board, email, role: "member" }))).rejects.toThrow(/workspace admins/);
+    const replaced = await invite(board);
+    const token = await invite(board);
+    expect(await join(replaced)).toBeNull();
+    expect(await tenant.withUser(ids.viewer, (db) => acceptInvitation(db, token))).toBeNull();
+    expect(await join(token)).toBe("alpha/b/WEB");
+    expect(await join(token)).toBeNull();
+    await guest(async (ctx) => {
+      expect(ctx.role).toBe("guest");
+      expect(await listBoards(ctx)).toMatchObject([{ id: board }]);
+      expect(await listMembers(ctx)).toEqual([]);
+      expect(await listPeople(ctx, board)).toEqual([{ id: ids.member, name: "member" }, { id: ids.other, name: "other" }]);
+      await createTask(ctx, { title: "Client task", columnId: cols[0]! });
+    });
+    await raw("other", wsA, async (db) => {
+      expect((await db.query("select email from users")).rows).toEqual([{ email }]);
+      expect((await db.query("select * from memberships where workspace_id=$1", [wsA])).rowCount).toBe(0);
+      expect((await db.query("delete from board_guests")).rowCount).toBe(0);
+      expect((await db.query("select key from boards")).rows).toEqual([{ key: "WEB" }]);
+    });
+    const taskId = (await cards())[0]!.id;
+    await expect(guest((ctx) => assign(ctx, { taskId, userId: ids.viewer, assigned: true }))).rejects.toThrow(/cannot access/);
+    await run("admin", (ctx) => assign(ctx, { taskId, userId: ids.viewer, assigned: true }));
+    expect(await guest((ctx) => listPeople(ctx, board))).toContainEqual({ id: ids.viewer, name: "viewer" });
+    await run("admin", (ctx) => assign(ctx, { taskId, userId: ids.other, assigned: true }));
+    await run("admin", (ctx) => setVisibility(ctx, { boardId: board, visibility: "restricted" }));
+    expect(await guest((ctx) => listCards(ctx, board))).toHaveLength(1);
+    await run("admin", (ctx) => removeGuest(ctx, { boardId: board, userId: ids.other }));
+    await expect(guest(listBoards)).rejects.toThrow(/Workspace not found/);
+    expect((await cards())[0]!.assigneeIds).toEqual([]);
+    expect((await owner.query("select * from notifications where recipient_id=$1", [ids.other])).rowCount).toBe(0);
+  });
+
+  it("limits files, labels, mentions and memory to allowed content", async () => {
+    await join(await invite(board));
+    const taskId = (await add("Review"))[0]!.id;
+    await run("admin", async (ctx) => {
+      await createLabel(ctx, { name: "Internal", color: "kelp" });
+      await createLabel(ctx, { name: "Visible", color: "kelp" });
+      const labelId = (await listLabels(ctx)).find((l) => l.name === "Visible")!.id;
+      await setLabel(ctx, { taskId, labelId, on: true });
+      await addComment(ctx, { taskId, body: "Ready @other", mentions: [ids.other] });
+      await appendBoardMemory(ctx, { boardId: board, entry: "Private" });
+    });
+    expect(await guest(listLabels)).toMatchObject([{ name: "Visible" }]);
+    expect(await guest(listNotifications)).toMatchObject([{ kind: "mentioned", actor: "admin" }]);
+    expect(await guest((ctx) => loadBoardMemory(ctx, board))).toEqual({ content: "", version: 0 });
+    await expect(guest((ctx) => appendBoardMemory(ctx, { boardId: board, entry: "Private" }))).rejects.toThrow(/unavailable/);
+    const file = await guest((ctx) => startUpload(ctx, { taskId, size: 5, name: "note.txt" }, 10));
+    await finishUpload(guest, file.id, async () => 5);
+    expect(await run("admin", (ctx) => listAttachments(ctx, taskId))).toMatchObject([{ id: file.id }]);
+    await guest((ctx) => addComment(ctx, { taskId, body: "Thanks @viewer", mentions: [ids.viewer] }));
+    expect(await run("viewer", listNotifications)).toEqual([]);
+  });
+
+  it("keeps separate invitations and converts remaining grants on joining the workspace", async () => {
+    await run("admin", (ctx) => createBoard(ctx, { name: "Second", key: "TWO" }));
+    const second = (await run("admin", (ctx) => findBoard(ctx, "TWO")))!.id;
+    const workspaceToken = await invite();
+    const firstToken = await invite(board);
+    const secondToken = await invite(second);
+    await join(firstToken);
+    await join(secondToken);
+    expect(await guest(listBoards)).toHaveLength(2);
+    await run("admin", (ctx) => removeGuest(ctx, { boardId: board, userId: ids.other }));
+    expect(await guest(listBoards)).toMatchObject([{ id: second }]);
+    await run("admin", (ctx) => setVisibility(ctx, { boardId: second, visibility: "restricted" }));
+    expect(await join(workspaceToken)).toBe("alpha");
+    expect(await guest(listBoards)).toHaveLength(2);
+    expect((await owner.query("select * from board_guests")).rowCount).toBe(0);
   });
 });

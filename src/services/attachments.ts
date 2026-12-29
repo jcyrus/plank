@@ -41,7 +41,7 @@ export function listAttachments({ db, workspace }: WorkspaceContext, taskId: str
       name: attachments.name,
       size: attachments.size,
       uploadedBy: attachments.uploadedBy,
-      uploader: sql<string>`coalesce(nullif(${users.name}, ''), 'Former member')`,
+      uploader: sql<string>`coalesce(nullif(${users.name}, ''), app.task_contact(${attachments.taskId}, ${attachments.uploadedBy}), 'Former member')`,
       createdAt: attachments.createdAt,
     })
     .from(attachments)

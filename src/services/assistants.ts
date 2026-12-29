@@ -109,6 +109,7 @@ export async function listConnections({ db }: WorkspaceContext): Promise<Connect
 
 /** Adds or removes the workspace being viewed, for an assistant that is already connected. */
 export async function setUsedHere(ctx: WorkspaceContext, input: z.infer<typeof useHereInput>): Promise<void> {
+  if (ctx.role === "guest") throw new UserError("Assistants are unavailable.");
   const g = assistantGrants;
   if (!input.on) {
     await ctx.db
@@ -121,6 +122,7 @@ export async function setUsedHere(ctx: WorkspaceContext, input: z.infer<typeof u
 }
 
 /** Ends a connection everywhere, at once. */
-export async function disconnectAssistant({ db }: WorkspaceContext, input: z.infer<typeof assistantInput>): Promise<void> {
+export async function disconnectAssistant({ db, role }: WorkspaceContext, input: z.infer<typeof assistantInput>): Promise<void> {
+  if (role === "guest") throw new UserError("Assistants are unavailable.");
   await db.execute(sql`select app.disconnect_assistant(${input.clientId})`);
 }

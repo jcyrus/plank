@@ -1,7 +1,7 @@
-import { and, count, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { WorkspaceContext } from "@/lib/db/tenant";
-import { boards, memberships, notifications, tasks, users } from "@/lib/db/schema";
+import { boards, notifications, tasks, users } from "@/lib/db/schema";
 import type { NotificationKind } from "@/lib/roles";
 
 /** People picked from the @ menu while writing. */
@@ -27,7 +27,7 @@ export function listNotifications(ctx: WorkspaceContext): Promise<Notification[]
     .select({
       id: notifications.id,
       kind: notifications.kind,
-      actor: sql<string>`coalesce(nullif(${users.name}, ''), 'A former member')`,
+      actor: sql<string>`coalesce(nullif(${users.name}, ''), app.task_contact(${tasks.id}, ${notifications.actorId}), 'A former member')`,
       boardKey: boards.key,
       taskNumber: tasks.number,
       taskTitle: tasks.title,
@@ -86,24 +86,16 @@ const names = (text: string, name: string): boolean =>
 const unescaped = (markdown: string): string =>
   markdown.replace(/\\([!-/:-@[-`{-~])/g, "$1").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
-/** Notifies the people picked, if they are members and their names are still in the text. */
+/** Notifies the people picked, if they are visible participants and their names are still in the text. */
 export async function notifyMentions(
   ctx: WorkspaceContext,
   { taskId, commentId, text, userIds }: { taskId: string; commentId: string | null; text: string; userIds: string[] },
 ): Promise<void> {
   if (!userIds.length) return;
-  const people = await ctx.db
-    .select({ id: users.id, name: users.name })
-    .from(memberships)
-    .innerJoin(users, eq(users.id, memberships.userId))
-    .where(
-      and(
-        eq(memberships.workspaceId, ctx.workspace.id),
-        inArray(memberships.userId, userIds),
-        sql`app.task_person(${taskId},${memberships.userId})`,
-        ne(memberships.userId, ctx.userId),
-      ),
-    );
+  const { rows: people } = await ctx.db.execute<{id: string; name: string}>(sql`
+    select p.* from tasks t cross join lateral app.board_people(t.board_id) p
+    where t.workspace_id=${ctx.workspace.id} and t.id=${taskId}
+    and p.id=any(${sql.param(userIds)}::uuid[]) and p.id<>${ctx.userId}`);
   for (const { id } of people.filter(({ name }) => name && names(text, name))) {
     // Written out because plank_app may insert only these columns.
     await ctx.db.execute(sql`

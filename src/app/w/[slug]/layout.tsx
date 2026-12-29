@@ -7,7 +7,7 @@ import { loadWorkspace } from "@/lib/workspace-page";
 import { chatAllowed, myAllowance } from "@/services/ai-usage";
 import { listSidebarBoards } from "@/services/boards";
 import { countUnread } from "@/services/notifications";
-import { isOperator, listWorkspaces } from "@/services/workspaces";
+import { isOperator, listDestinations } from "@/services/workspaces";
 
 export async function generateMetadata({ params }: LayoutProps<"/w/[slug]">): Promise<Metadata> {
   const { slug } = await params;
@@ -20,12 +20,13 @@ export default async function WorkspaceLayout({ children, params }: LayoutProps<
   const user = await requireUser();
   const props = await loadWorkspace(slug, async (ctx) => ({
     current: ctx.workspace,
+    guest: ctx.role === "guest",
     isAdmin: ctx.role === "admin",
-    workspaces: await listWorkspaces(ctx.db, user.id),
+    workspaces: await listDestinations(ctx.db, user.id),
     canCreate: await isOperator(ctx.db),
     boards: await listSidebarBoards(ctx),
     unread: await countUnread(ctx),
-    allowance: aiService() && ctx.role !== "viewer" && (await chatAllowed(ctx)) ? await myAllowance(ctx.db) : null,
+    allowance: ctx.role !== "guest" && aiService() && ctx.role !== "viewer" && (await chatAllowed(ctx)) ? await myAllowance(ctx.db) : null,
   }));
   return (
     <WorkspaceShell sidebar={<Sidebar {...props} user={{ name: user.name, email: user.email }} />}>
