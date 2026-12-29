@@ -963,6 +963,63 @@ test("files are attached, downloaded and deleted", async () => {
   await expect(files.getByRole("listitem")).toHaveCount(1);
 });
 
+test("paste a screenshot, save it privately and preview media in the task", async () => {
+  await member.goto(`${board}?task=WEB-3`);
+  const description = member.getByRole("region", { name: "Description" });
+  const files = member.getByRole("region", { name: "Attachments" });
+  const edit = description.getByRole("button", { name: "Edit description" });
+  const paste = () => editor(member).evaluate(async element => {
+    const canvas = document.createElement("canvas");
+    const blob = await new Promise<Blob>(resolve => canvas.toBlob(value => resolve(value!)));
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([blob], "shot.png", { type: "image/png" }));
+    element.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await edit.click();
+  await paste();
+  await expect(editor(member).getByRole("img", { name: "Screenshot" })).toBeVisible();
+  await expect(files.getByText("shot.png")).toHaveCount(0);
+  await description.getByRole("button", { name: "Cancel" }).click();
+  await edit.click();
+  await description.getByRole("button", { name: "Edit as Markdown" }).click();
+  await paste();
+  await description.getByRole("button", { name: "Edit as rich text" }).click();
+  await expect(editor(member).getByRole("img", { name: "Screenshot" })).toBeVisible();
+  await description.getByRole("button", { name: "Save description" }).click();
+  await expect(files.getByText("shot.png")).toHaveCount(1);
+  await member.reload();
+  const image = description.getByRole("button", { name: "Preview Screenshot" });
+  await image.click();
+  const preview = member.getByRole("dialog", { name: "shot.png" });
+  await expect(preview.locator("img")).toHaveJSProperty("naturalWidth", 300);
+  await preview.getByText("Zoom in").click();
+  await member.keyboard.press("Escape");
+  await expect(preview).toHaveCount(0);
+  await files.getByText("shot.png").click();
+  await expect(preview.getByRole("link", { name: "Download" })).toBeVisible();
+  await member.keyboard.press("Escape");
+  await edit.click();
+  await expect(editor(member).getByRole("img", { name: "Screenshot" })).toHaveJSProperty("naturalWidth", 300);
+  await description.getByRole("button", { name: "Cancel" }).click();
+
+  await files.getByLabel("Files to attach").setInputFiles("tests/e2e/clip.webm");
+  await files.getByRole("button", { name: "Preview clip.webm" }).click();
+  const clip = member.getByRole("dialog", { name: "clip.webm" });
+  const video = clip.locator("video");
+  await expect(video).toHaveJSProperty("videoWidth", 64);
+  const url = (await video.getAttribute("src"))!;
+  const range = await viewer.request.get(url, { headers: { Range: "bytes=10-19" } });
+  expect(range.status()).toBe(206);
+  expect((await range.body()).length).toBe(10);
+  expect((await viewer.request.get(url.replace(slug, "acme-co"))).status()).toBe(404);
+  await video.evaluate(async (el: HTMLVideoElement) => { await el.play(); el.pause(); });
+  await video.evaluate((el: HTMLVideoElement) => { el.currentTime = 1; });
+  await expect(video).toHaveJSProperty("currentTime", 1);
+  await clip.getByText("Previous").click();
+  await expect(preview).toBeVisible();
+  await member.keyboard.press("Escape");
+});
+
 test("a mention reaches the inbox and email, and opening the task clears it", async () => {
   // Email about notifications is off until someone asks for it.
   await admin.goto(`/w/${slug}/inbox`);

@@ -1,3 +1,4 @@
+import { mediaType } from "@/lib/media";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
@@ -60,7 +61,7 @@ export default async function TaskPage(props: Props) {
         files: data.files,
         uploadLimit: uploadLimit(),
         hasUnread: data.hasUnread,
-        rendered: <Markdown id="description">{task.description}</Markdown>,
+        rendered: <Markdown id="description" images={uploadLimit() ? data.files.filter(f => mediaType(f.name)?.startsWith("image/")).map(f => f.id) : []}>{task.description}</Markdown>,
         comments: comments.map((comment) => ({
           ...comment,
           rendered: <Markdown id={comment.id}>{comment.body}</Markdown>,

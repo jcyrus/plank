@@ -1,5 +1,7 @@
+import { mediaHeader, storedSize } from "@/lib/storage";
+import { matchesMedia, mediaType } from "@/lib/media";
 import { requireEditor } from "./access";
-import { and, asc, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, inArray, asc, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { WorkspaceContext } from "@/lib/db/tenant";
 import { attachments, users } from "@/lib/db/schema";
@@ -125,3 +127,31 @@ export const attachmentError = (error: unknown): unknown =>
   constraintOf(error) === "attachments_task_fk"
     ? new UserError("That task no longer exists. Refresh to see the current board.")
     : error;
+
+function pendingImages(ctx: WorkspaceContext, taskId: string, ids: string[]) {
+  return and(eq(attachments.workspaceId, ctx.workspace.id), eq(attachments.taskId, taskId),
+    eq(attachments.uploadedBy, ctx.userId), isNull(attachments.readyAt), inArray(attachments.id, ids));
+}
+
+export async function verifyImages(run: Run, taskId: string, ids: string[]) {
+  const files = await run((ctx) => ctx.db.select().from(attachments).where(pendingImages(ctx, taskId, ids)));
+  if (files.length !== ids.length) throw new UserError("A pasted image is missing. Paste it again.");
+  for (const file of files) {
+    const key = `${file.workspaceId}/${file.id}`;
+    const type = mediaType(file.name);
+    if (!type?.startsWith("image/") || await storedSize(key) !== file.size || !matchesMedia(type, await mediaHeader(key))) {
+      throw new UserError(`Could not verify ${file.name}. Remove it or retry the upload.`);
+    }
+  }
+}
+
+/** Called in the same transaction as the version-checked description edit. */
+export async function publishImages(ctx: WorkspaceContext, taskId: string, ids: string[]) {
+  const updated = await ctx.db.update(attachments).set({ readyAt: new Date() })
+    .where(pendingImages(ctx, taskId, ids)).returning({ id: attachments.id });
+  if (updated.length !== ids.length) throw new UserError("A pasted image is missing. Paste it again.");
+}
+
+export async function discardImage(ctx: WorkspaceContext, { taskId, id }: { taskId: string; id: string }) {
+  await ctx.db.delete(attachments).where(pendingImages(ctx, taskId, [id]));
+}

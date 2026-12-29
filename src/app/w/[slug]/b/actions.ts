@@ -1,8 +1,13 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import type { z } from "zod";
-import type { ActionState } from "@/lib/action";
+import { z } from "zod";
+import { requireUser } from "@/lib/auth/session";
+import { withWorkspace } from "@/lib/db/tenant";
+import { publishImages, verifyImages } from "@/services/attachments";
+import { revalidatePath } from "next/cache";
+import { deliverSoon } from "@/lib/maintenance";
+import { runAction, type ActionState } from "@/lib/action";
 import { workspaceAction } from "@/lib/workspace-action";
 import * as boards from "@/services/boards";
 import * as boardMemory from "@/services/board-memory";
@@ -139,18 +144,22 @@ export async function editTasksAction(slug: string, input: z.input<typeof taskEd
   );
 }
 
-export async function editDescriptionAction(
-  slug: string,
-  input: z.input<typeof tasks.editDescriptionInput>,
-): Promise<ActionState> {
-  return workspaceAction(
-    slug,
-    tasks.editDescriptionInput,
-    input,
-    async (ctx, parsed) => ((await tasks.editDescription(ctx, parsed)) ? {} : { conflict: true }),
-    undefined,
-    true,
-  );
+const descriptionEdit = tasks.editDescriptionInput.extend({ images: z.array(z.uuid()).max(20).default([]) });
+
+export async function editDescriptionAction(slug: string, input: z.input<typeof descriptionEdit>): Promise<ActionState> {
+  const user = await requireUser();
+  return runAction(descriptionEdit, input, async (parsed) => {
+    const { taskId, images } = parsed;
+    if (images.length) await verifyImages((fn) => withWorkspace(user.id, slug, fn), taskId, images);
+    const result = await withWorkspace(user.id, slug, async (ctx) => {
+      if (!(await tasks.editDescription(ctx, parsed))) return { conflict: true };
+      if (images.length) await publishImages(ctx, taskId, images);
+      return {};
+    });
+    deliverSoon();
+    revalidatePath("/w/[slug]", "layout");
+    return result;
+  });
 }
 
 export async function assignAction(slug: string, input: z.input<typeof tasks.assignInput>): Promise<ActionState> {

@@ -82,3 +82,37 @@ export async function storedSize(key: string): Promise<number | null> {
 export async function deleteObject(key: string): Promise<void> {
   await request("DELETE", key);
 }
+
+/** Probe only the header. Never trust the browser's declared type. */
+export async function mediaHeader(key: string) {
+  const response = await fetch(await signedUrl("GET", key, 60), {
+    headers: { Range: "bytes=0-511" }, cache: "no-store", signal: AbortSignal.timeout(10000),
+  });
+  if (response.status !== 206 || Number(response.headers.get("content-length")) > 512) {
+    await response.body?.cancel();
+    return new Uint8Array();
+  }
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+export async function streamMedia(key: string, type: string, request: Request) {
+  const range = request.headers.get("range");
+  const response = await fetch(await signedUrl("GET", key, 60), {
+    headers: range ? { Range: range } : {}, cache: "no-store", signal: request.signal,
+  });
+  const headers = new Headers({
+    "Content-Type": type, "Content-Disposition": "inline", "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "private, no-store", "Content-Security-Policy": "default-src 'none'; sandbox",
+    "Cross-Origin-Resource-Policy": "same-origin", "Accept-Ranges": "bytes",
+  });
+  for (const name of ["content-length", "content-range"]) {
+    const value = response.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    headers.delete("content-length");
+    return new Response(null, { status: response.status === 416 ? 416 : 404, headers });
+  }
+  return new Response(response.body, { status: response.status, headers });
+}
