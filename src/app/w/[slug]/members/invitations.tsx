@@ -9,7 +9,7 @@ import type { BoardSummary } from "@/services/boards";
 import { Label } from "@/components/ui/label";
 import type { ActionState } from "@/lib/action";
 import type { PendingInvitation } from "@/services/members";
-import { createPasswordMemberAction, removeGuestAction, inviteMemberAction, revokeInvitationAction } from "../actions";
+import { createPasswordMemberAction, removeGuestAction, inviteMemberAction, resendInvitationAction, revokeInvitationAction } from "../actions";
 import { RoleSelect } from "./role-select";
 
 function ShareLink({ link, title = "Copy link" }: { link: string; title?: string }) {
@@ -138,7 +138,7 @@ export function InviteForm({ slug, boardId, boards }: { slug: string; boardId?: 
 }
 
 export function PendingInvitations({ slug, invitations }: { slug: string; invitations: PendingInvitation[] }) {
-  const [resent, resend] = useActionState(inviteMemberAction.bind(null, slug), {});
+  const [resent, resend] = useActionState(resendInvitationAction.bind(null, slug), {});
   const [state, dispatch] = useActionState(revokeInvitationAction.bind(null, slug), {});
   return (
     <section className="grid gap-2.5" aria-labelledby="pending">
@@ -146,24 +146,22 @@ export function PendingInvitations({ slug, invitations }: { slug: string; invita
         Waiting to join
       </h2>
       <ul className="divide-y divide-border/60 rounded-2xl border border-border/80 bg-card shadow-(--card-shadow)">
-        {invitations.map(({ id, email, role, expired, boardId, boardName }) => (
+        {invitations.map(({ id, email, role, expired, boardKey, boardName }) => (
           <li key={id} className="flex flex-wrap items-center gap-2 px-4 py-3">
             <span className="min-w-32 flex-1 truncate font-medium">{email}</span>
-            <span className="max-w-full truncate text-xs text-muted-foreground">{boardName ? `Guest · ${boardName}` : `Workspace · ${role}`}</span>
+            <span className="max-w-full break-words text-xs text-muted-foreground">{boardName ? `Guest · ${boardName} · ${boardKey}` : `Workspace · ${role}`}</span>
             <span className="rounded-full bg-foreground/[0.06] px-2.5 py-0.5 text-[11.5px] font-medium text-muted-foreground capitalize">
               {expired ? "Expired" : "Pending"}
             </span>
             <form action={resend}>
-              {boardId && <input type="hidden" name="boardId" value={boardId} />}
-              <input type="hidden" name="email" value={email} />
-              <input type="hidden" name="role" value={role} />
-              <SubmitButton variant="outline" size="sm" aria-label={`Resend invitation for ${email}${boardName ? ` on ${boardName}` : ""}`}>
+              <input type="hidden" name="invitationId" value={id} />
+              <SubmitButton variant="outline" size="sm" aria-label={`Resend invitation for ${email}${boardName ? ` on ${boardName} · ${boardKey}` : ""}`}>
                 Resend
               </SubmitButton>
             </form>
             <form action={dispatch}>
               <input type="hidden" name="invitationId" value={id} />
-              <SubmitButton variant="ghost" size="sm" aria-label={`Revoke invitation for ${email}${boardName ? ` on ${boardName}` : ""}`}>
+              <SubmitButton variant="ghost" size="sm" aria-label={`Revoke invitation for ${email}${boardName ? ` on ${boardName} · ${boardKey}` : ""}`}>
                 Revoke
               </SubmitButton>
             </form>

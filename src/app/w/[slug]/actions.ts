@@ -18,8 +18,9 @@ import {
   membershipError,
   removeMember,
   removeMemberInput,
+  resendInvitation,
   revokeInvitation,
-  revokeInvitationInput,
+  invitationIdInput,
 } from "@/services/members";
 import { workspaceAction } from "@/lib/workspace-action";
 import { updateWorkspace, workspaceSettingsInput } from "@/services/workspaces";
@@ -49,24 +50,44 @@ export async function createPasswordMemberAction(slug: string, form: FormData): 
 }
 
 export async function inviteMemberAction(slug: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return sendInvitation(slug, form, inviteInput, async (ctx, input) => {
+    const board = input.boardId ? await guestBoardName(ctx, input.boardId) : undefined;
+    return { email: input.email, board, token: await inviteMember(ctx, input) };
+  });
+}
+
+export async function resendInvitationAction(slug: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return sendInvitation(slug, form, invitationIdInput, async (ctx, input) => {
+    const { email, boardId, token } = await resendInvitation(ctx, input);
+    const board = boardId ? await guestBoardName(ctx, boardId) : undefined;
+    return { email, board, token };
+  });
+}
+
+async function sendInvitation<S extends z.ZodType>(
+  slug: string,
+  form: FormData,
+  schema: S,
+  issue: (ctx: WorkspaceContext, input: z.output<S>) => Promise<{ email: string; board?: string; token: string }>,
+): Promise<ActionState> {
   const user = await requireUser();
   let send: (() => Promise<boolean>) | undefined;
-  const state = await workspaceForm(slug, inviteInput, form, async (ctx, input) => {
-    const board = input.boardId ? await guestBoardName(ctx, input.boardId) : undefined;
-    const link = `${env().APP_URL}/invite/${await inviteMember(ctx, input)}`;
+  const state = await workspaceForm(slug, schema, form, async (ctx, data) => {
+    const { email, board, token } = await issue(ctx, data);
+    const link = `${env().APP_URL}/invite/${token}`;
     const message = invitationEmail({ board, workspace: ctx.workspace.name, inviter: user, url: link });
-    send = () => sendMailLogged("invitation", input.email, message);
-    return { success: `Invitation sent to ${input.email}.`, link };
+    send = () => sendMailLogged("invitation", email, message);
+    return { success: `Invitation sent to ${email}.`, link };
   });
   // Only once the invitation is committed, so a link is never mailed for a row that rolled back.
-  if (send && !(await send())) {
+  if (state.link && send && !(await send())) {
     return { error: "The invitation is ready, but the email could not be sent. Share the link below instead.", link: state.link };
   }
   return state;
 }
 
 export async function revokeInvitationAction(slug: string, _: ActionState, form: FormData): Promise<ActionState> {
-  return workspaceForm(slug, revokeInvitationInput, form, async (ctx, input) => {
+  return workspaceForm(slug, invitationIdInput, form, async (ctx, input) => {
     await revokeInvitation(ctx, input);
     return {};
   });

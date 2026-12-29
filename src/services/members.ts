@@ -36,7 +36,7 @@ export async function createPasswordMember(ctx: WorkspaceContext, input: z.infer
 
 export const changeRoleInput = z.object({ userId: z.uuid(), role });
 export const removeMemberInput = z.object({ userId: z.uuid() });
-export const revokeInvitationInput = z.object({ invitationId: z.uuid() });
+export const invitationIdInput = z.object({ invitationId: z.uuid() });
 
 export interface Member {
   id: string;
@@ -50,6 +50,7 @@ export interface PendingInvitation {
   role: WorkspaceRole;
   expired: boolean;
   boardId: string | null;
+  boardKey: string | null;
   boardName: string | null;
 }
 export interface InvitationPreview {
@@ -77,6 +78,7 @@ export function listInvitations({ db, workspace }: WorkspaceContext, scope: { bo
       id: invitations.id,
       boardId: invitations.boardId,
       boardName: boards.name,
+      boardKey: boards.key,
       email: invitations.email,
       role: invitations.role,
       expired: sql<boolean>`${invitations.expiresAt} <= now()`,
@@ -91,9 +93,39 @@ export function listInvitations({ db, workspace }: WorkspaceContext, scope: { bo
     .orderBy(asc(invitations.email));
 }
 
-/** Replaces any pending invitation for the address. Returns the token, which is not stored. */
-export async function inviteMember(ctx: WorkspaceContext, input: z.infer<typeof inviteInput>): Promise<string> {
+// A resend replaces a row. Keep guest cleanup from missing the replacement
+// if it starts while the previous invitation is being deleted.
+async function lockInvitations(ctx: WorkspaceContext) {
   requireAdmin(ctx);
+  await takeTurns(ctx.db, `invitations:${ctx.workspace.id}`);
+}
+
+export async function inviteMember(ctx: WorkspaceContext, input: z.infer<typeof inviteInput>): Promise<string> {
+  await lockInvitations(ctx);
+  await ctx.db
+    .delete(invitations)
+    .where(
+      and(
+        eq(invitations.workspaceId, ctx.workspace.id),
+        eq(invitations.email, input.email),
+        input.boardId ? eq(invitations.boardId, input.boardId) : isNull(invitations.boardId),
+        isNull(invitations.acceptedAt),
+      ),
+    );
+  return issueInvitation(ctx, input);
+}
+
+export async function resendInvitation(ctx: WorkspaceContext, { invitationId }: z.infer<typeof invitationIdInput>) {
+  await lockInvitations(ctx);
+  // Claim exactly the pending row the admin saw. A failed replacement rolls this back.
+  const [previous] = await deletePendingInvitation(ctx, invitationId)
+    .returning({ email: invitations.email, role: invitations.role, boardId: invitations.boardId });
+  if (!previous) throw new UserError("This invitation is no longer pending. Refresh to see current invitations.");
+  const input = { ...previous, boardId: previous.boardId ?? undefined };
+  return { ...input, token: await issueInvitation(ctx, input) };
+}
+
+async function issueInvitation(ctx: WorkspaceContext, input: z.infer<typeof inviteInput>) {
   const { db, workspace, userId } = ctx;
   if (input.boardId) {
     if (input.role !== "member") throw new UserError("Guests have the Member role.");
@@ -107,16 +139,6 @@ export async function inviteMember(ctx: WorkspaceContext, input: z.infer<typeof 
     .where(and(eq(memberships.workspaceId, workspace.id), eq(users.email, input.email)));
   if (existing.length) throw new UserError(`${input.email} is already in this workspace.`);
 
-  await db
-    .delete(invitations)
-    .where(
-      and(
-        eq(invitations.workspaceId, workspace.id),
-        eq(invitations.email, input.email),
-        input.boardId ? eq(invitations.boardId, input.boardId) : isNull(invitations.boardId),
-        isNull(invitations.acceptedAt),
-      ),
-    );
   const token = createToken();
   await db.insert(invitations).values({
     workspaceId: workspace.id,
@@ -132,15 +154,20 @@ export async function inviteMember(ctx: WorkspaceContext, input: z.infer<typeof 
 
 export async function revokeInvitation(
   ctx: WorkspaceContext,
-  input: z.infer<typeof revokeInvitationInput>,
+  input: z.infer<typeof invitationIdInput>,
 ): Promise<void> {
-  requireAdmin(ctx);
-  await ctx.db
+  await lockInvitations(ctx);
+  const result = await deletePendingInvitation(ctx, input.invitationId);
+  if (!result.rowCount) throw new UserError("This invitation is no longer pending. Refresh to see current invitations.");
+}
+
+function deletePendingInvitation(ctx: WorkspaceContext, invitationId: string) {
+  return ctx.db
     .delete(invitations)
     .where(
       and(
         eq(invitations.workspaceId, ctx.workspace.id),
-        eq(invitations.id, input.invitationId),
+        eq(invitations.id, invitationId),
         isNull(invitations.acceptedAt),
       ),
     );
@@ -239,7 +266,7 @@ export const manageGuestInput = z.discriminatedUnion("operation", [
 ]);
 
 export async function manageGuest(ctx: WorkspaceContext, input: z.infer<typeof manageGuestInput>) {
-  requireAdmin(ctx);
+  await lockInvitations(ctx);
   const boardId = input.operation === "add" ? input.boardId : null;
   const { rows } = await ctx.db.execute<{ changed: boolean }>(
     sql`select app.manage_guest(${input.userId}, ${input.operation}, ${boardId}) as changed`,

@@ -1,4 +1,4 @@
-import { manageGuest, listWorkspaceGuests, inviteMember, acceptInvitation, removeGuest, listMembers, listInvitations, revokeInvitation } from "@/services/members";
+import { resendInvitation, manageGuest, listWorkspaceGuests, inviteMember, acceptInvitation, removeGuest, listMembers, listInvitations, revokeInvitation } from "@/services/members";
 import { listNotifications } from "@/services/notifications";
 import { startUpload, finishUpload, listAttachments } from "@/services/attachments";
 import { setBoardMember, setVisibility, boardRole } from "@/services/access";
@@ -907,6 +907,48 @@ describe("board guests", () => {
   const invite = (boardId?: string) => run("admin", (ctx) => inviteMember(ctx, { email, boardId, role: "member" }));
   const join = (token: string) => tenant.withUser(ids.other, (db) => acceptInvitation(db, token));
   const guest = <T>(fn: (ctx: WorkspaceContext) => Promise<T>) => tenant.withWorkspace(ids.other, "alpha", fn);
+
+  it("resends only the selected pending invitation and rejects stale requests", async () => {
+    const original = await invite(board);
+    const [pending] = await run("admin", ctx => listInvitations(ctx, "all"));
+    const resend = (ctx: WorkspaceContext) => resendInvitation(ctx, { invitationId: pending!.id });
+    await expect(run("other", resend)).rejects.toThrow(/no longer pending/);
+    await expect(run("member", resend)).rejects.toThrow(/workspace admins/);
+    const results = await Promise.allSettled([run("admin", resend), run("admin", resend)]);
+    const success = results.find(result => result.status === "fulfilled");
+    expect(success?.value).toMatchObject({ email, role: "member", boardId: board });
+    expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1);
+    expect(await join(original)).toBeNull();
+    expect(await join(success!.value.token)).toBe("alpha/b/WEB");
+    const [accepted] = (await owner.query("select id from invitations where accepted_at is not null")).rows;
+    await expect(run("admin", ctx => resendInvitation(ctx, { invitationId: accepted.id }))).rejects.toThrow(/no longer pending/);
+    await invite();
+    const [workspace] = await run("admin", ctx => listInvitations(ctx));
+    await run("admin", ctx => manageGuest(ctx, { operation: "remove", userId: ids.other }));
+    await expect(run("admin", ctx => resendInvitation(ctx, { invitationId: workspace!.id }))).rejects.toThrow(/no longer pending/);
+    expect(await run("admin", ctx => listInvitations(ctx, "all"))).toEqual([]);
+  });
+
+  it("lets an assignment finish while guest removal waits for the board lock", async () => {
+    await join(await invite(board));
+    const taskId = (await add("Concurrent assignment"))[0]!.id;
+    let removal: Promise<void> | undefined;
+    try {
+      await raw("admin", wsA, async c => {
+        await c.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [board]);
+        removal = run("admin", ctx => manageGuest(ctx, { operation: "remove", userId: ids.other }));
+        // Wait for removal to hold the user row and request this transaction's board lock.
+        await expect.poll(async () => (await c.query(
+          "select 1 from pg_locks where not granted and locktype='advisory' and pg_backend_pid() = any(pg_blocking_pids(pid))",
+        )).rowCount).toBe(1);
+        await c.query("insert into task_assignees (workspace_id,task_id,user_id) values ($1,$2,$3)", [wsA, taskId, ids.other]);
+      });
+    } finally {
+      await removal;
+    }
+    expect((await cards())[0]!.assigneeIds).toEqual([]);
+    expect(await run("admin", listWorkspaceGuests)).toEqual([]);
+  });
 
   it("converts a multi-board guest once, preserving restricted access and assignments", async () => {
     await join(await invite(board));
