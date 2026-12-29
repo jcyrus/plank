@@ -12,6 +12,7 @@ import {
   PlugIcon,
   PlusIcon,
   SettingsIcon,
+  StarIcon,
   UsersIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -22,7 +23,7 @@ import { signOut } from "@/components/common/sign-out-button";
 import { SignalFlag } from "@/components/common/signal-flag";
 import { ThemeToggle } from "@/components/common/theme-toggle";
 import { useWorkspaceSidebar } from "@/components/common/workspace-shell";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -58,6 +59,13 @@ interface Props {
   /** The person's AI use this month, where chat is on. */
   allowance: { ready: boolean; percent: number; instanceFull: boolean } | null;
 }
+
+const githubLink = {
+  href: "https://github.com/jcyrus/plank",
+  target: "_blank",
+  rel: "noopener noreferrer",
+};
+const starLabel = "Star Plank on GitHub";
 
 const trigger =
   "flex min-w-0 items-center gap-2 rounded-[9px] px-2 py-1.5 text-left transition-colors duration-150 outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/40 aria-expanded:bg-accent";
@@ -253,6 +261,9 @@ export function Sidebar({ guest, current, workspaces, isAdmin, canCreate, user, 
                 Change your name
               </DropdownMenuItem>
               {canCreate && <DropdownMenuItem render={<Link href="/operator/ai" />}>AI usage and limits</DropdownMenuItem>}
+              <DropdownMenuItem className="md:hidden" render={<a {...githubLink} />}>
+                <StarIcon aria-hidden /> {starLabel}
+              </DropdownMenuItem>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
@@ -265,6 +276,17 @@ export function Sidebar({ guest, current, workspaces, isAdmin, canCreate, user, 
             <DropdownMenuItem onClick={() => void signOut()}>Sign out</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        <a
+          {...githubLink}
+          title={starLabel}
+          aria-label={starLabel}
+          className={cn(
+            buttonVariants({ variant: "ghost", size: "icon-sm" }),
+            "text-muted-foreground hover:text-amber-700 max-md:hidden dark:hover:text-amber-400",
+          )}
+        >
+          <StarIcon aria-hidden />
+        </a>
         <ThemeToggle className="size-7.5 text-muted-foreground hover:text-foreground max-md:hidden" />
       </div>
     </aside>

@@ -2,6 +2,9 @@
 
 Private Kanban boards for client work. One instance, one isolated workspace per client, no per-seat fees.
 
+**Can a small team run Plank for $0?** Yes, if you already have a server and email delivery, or if your
+personal, non-commercial project fits the free hosting tiers. [Compare the two setups](#starting-at-0-a-month).
+
 Plank is in development. Workspaces, members, roles, boards, tasks, comments, file attachments,
 search, notifications, Plane and Jira imports, and connections from Claude, ChatGPT and Gemini work today. [PLAN.md](PLAN.md) has the full scope.
 
@@ -99,6 +102,22 @@ tasks with the same key words, from any board that person can open. It never rec
 typed one into the chat or a title. Plank does not store chats, only counts.
 
 ## Deploy
+
+### Starting at $0 a month
+
+Plank charges no license or seat fees. What you spend on hosting depends on how you use it.
+
+| Your situation | How to start |
+|---|---|
+| Trying Plank on one computer | [Run locally](#run-it-locally). Open the local mailbox for sign-in codes. This setup doesn't deliver invitations to teammates. |
+| Personal, non-commercial project | Follow the [free-tier setup](docs/deploy-vercel.md#start-on-the-free-tiers) with Vercel Hobby, Neon Free and an existing email sender. |
+| Business or paid client work | Use [Docker](#docker) on a server you already run with HTTPS, PostgreSQL, backups and SMTP. This can cost $0 **extra** if your existing plans cover the usage. For Vercel hosting, budget for [Pro](https://vercel.com/pricing). |
+
+For example, five people signing in by email once each workday use about 110 emails in a 22-day month.
+Invitations, repeat sign-ins and optional email notifications add to that count. Start with attachments
+and AI chat off. You can use boards, tasks and comments without a storage bucket or an AI key.
+
+### Deployment requirements
 
 You need PostgreSQL 17 or 18 and a way to send email: a [Resend](https://resend.com) API key or any SMTP server. [.env.example](.env.example) documents every variable.
 
