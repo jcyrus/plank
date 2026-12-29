@@ -24,6 +24,12 @@ export const personNameInput = z.object({
 
 export type WorkspaceSummary = Workspace & { role: WorkspaceRole };
 
+export async function listDestinations(db: Tx, userId: string) {
+  const memberships = await listWorkspaces(db, userId);
+  const guests = await db.execute<Workspace>(sql`select * from app.guest_spaces() order by lower(name), id`);
+  return [...memberships, ...guests.rows.map((space) => ({ ...space, role: "guest" as const }))];
+}
+
 export function listWorkspaces(db: Tx, userId: string): Promise<WorkspaceSummary[]> {
   return db
     .select({

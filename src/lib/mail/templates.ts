@@ -33,15 +33,16 @@ export function signInCodeEmail(input: { appUrl: string; email: string; code: st
   };
 }
 
-export function invitationEmail(input: { workspace: string; inviter: { name: string; email: string }; url: string }): Message {
-  const workspace = singleLine(input.workspace);
+export function invitationEmail(input: { board?: string; workspace: string; inviter: { name: string; email: string }; url: string }): Message {
+  const workspace = singleLine(input.board ?? input.workspace);
+  const scope = input.board ? "board on Plank. You can manage tasks on this board only" : "workspace on Plank";
   // The address is verified; the names are whatever people typed, so they stay out of the subject.
   const inviter = `${singleLine(input.inviter.name)} (${input.inviter.email})`;
   return {
-    subject: "You have been invited to a workspace on Plank",
-    text: `${inviter} invited you to the ${workspace} workspace on Plank.\n\nAccept within 7 days:\n${input.url}`,
+    subject: input.board ? "You have been invited to a board on Plank" : "You have been invited to a workspace on Plank",
+    text: `${inviter} invited you to the ${workspace} ${scope}.\n\nAccept within 7 days:\n${input.url}`,
     html: layout(
-      `<p style="margin:0">${escapeHtml(inviter)} invited you to the <strong>${escapeHtml(workspace)}</strong> workspace on Plank.</p>
+      `<p style="margin:0">${escapeHtml(inviter)} invited you to the <strong>${escapeHtml(workspace)}</strong> ${scope}.</p>
 <p style="margin:8px 0 0;color:#566774">This invitation expires in 7 days.</p>`,
       { label: "Accept invitation", url: input.url },
     ),

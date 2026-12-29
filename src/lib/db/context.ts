@@ -12,7 +12,7 @@ export interface WorkspaceContext {
   db: Tx;
   userId: string;
   workspace: Workspace;
-  role: WorkspaceRole;
+  role: WorkspaceRole | "guest";
 }
 
 export class WorkspaceNotFoundError extends Error {
@@ -33,7 +33,7 @@ export class AssistantRefusedError extends Error {
 export interface TenantDb {
   /** Runs as a signed-in user with no active workspace. Pass null for a signed-out visitor. */
   withUser<T>(userId: string | null, fn: (db: Tx) => Promise<T>): Promise<T>;
-  /** Runs as a user inside one workspace. Throws WorkspaceNotFoundError unless they are a member. */
+  /** Runs as a user inside one workspace. Throws WorkspaceNotFoundError unless they are a member or guest. */
   withWorkspace<T>(userId: string, slug: string, fn: (ctx: WorkspaceContext) => Promise<T>): Promise<T>;
   /**
    * The same, for someone's outside assistant. Throws AssistantRefusedError unless they still let it use
@@ -86,7 +86,13 @@ export function createTenantDb(pool: Pool): TenantDb {
         .from(workspaces)
         .innerJoin(memberships, and(eq(memberships.workspaceId, workspaces.id), eq(memberships.userId, userId)))
         .where(eq(workspaces.slug, slug));
-      if (!found) throw new WorkspaceNotFoundError();
+      if (!found) {
+        const { rows } = await tx.execute<Workspace>(sql`select * from app.guest_spaces() where slug = ${slug}`);
+        const workspace = rows[0];
+        if (!workspace) throw new WorkspaceNotFoundError();
+        await tx.execute(sql`select set_config('app.workspace_id', ${workspace.id}, true)`);
+        return fn({ db: tx, userId, workspace, role: "guest" });
+      }
       const { role, ...workspace } = found;
       await tx.execute(sql`select set_config('app.workspace_id', ${workspace.id}, true)`);
       return fn({ db: tx, userId, workspace, role });
@@ -105,6 +111,7 @@ export function createTenantDb(pool: Pool): TenantDb {
       });
       if (!within) throw new AssistantRefusedError(within === false);
       return withWorkspace(userId, slug, async (ctx) => {
+        if (ctx.role === "guest") throw new AssistantRefusedError(false);
         const { workspaces, assistantGrants: g } = schema;
         const [grant] = await ctx.db
           .select({ clientId: g.clientId })

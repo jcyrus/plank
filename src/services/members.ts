@@ -1,16 +1,18 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx, WorkspaceContext } from "@/lib/db/tenant";
-import { invitations, memberships, users } from "@/lib/db/schema";
+import { boardGuests, boards, invitations, memberships, users } from "@/lib/db/schema";
 import { type Accent, WORKSPACE_ROLES, type WorkspaceRole } from "@/lib/roles";
 import { createToken, hashToken } from "@/lib/tokens";
 import { constraintOf, UserError } from "./errors";
+import { takeTurns } from "./ordering";
 import { requireAdmin } from "./workspaces";
 
 const INVITATION_DAYS = 7;
 const role = z.enum(WORKSPACE_ROLES, "Choose a role.");
 
 export const inviteInput = z.object({
+  boardId: z.uuid().optional(),
   email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email address.")),
   role,
 });
@@ -31,6 +33,7 @@ export interface PendingInvitation {
   expired: boolean;
 }
 export interface InvitationPreview {
+  boardName: string | null;
   workspaceName: string;
   workspaceSlug: string;
   accent: Accent;
@@ -48,7 +51,7 @@ export function listMembers({ db, workspace }: WorkspaceContext): Promise<Member
 }
 
 /** Empty for anyone but admins. */
-export function listInvitations({ db, workspace }: WorkspaceContext): Promise<PendingInvitation[]> {
+export function listInvitations({ db, workspace }: WorkspaceContext, boardId?: string): Promise<PendingInvitation[]> {
   return db
     .select({
       id: invitations.id,
@@ -57,7 +60,11 @@ export function listInvitations({ db, workspace }: WorkspaceContext): Promise<Pe
       expired: sql<boolean>`${invitations.expiresAt} <= now()`,
     })
     .from(invitations)
-    .where(and(eq(invitations.workspaceId, workspace.id), isNull(invitations.acceptedAt)))
+    .where(and(
+      eq(invitations.workspaceId, workspace.id),
+      boardId ? eq(invitations.boardId, boardId) : isNull(invitations.boardId),
+      isNull(invitations.acceptedAt),
+    ))
     .orderBy(asc(invitations.email));
 }
 
@@ -65,6 +72,11 @@ export function listInvitations({ db, workspace }: WorkspaceContext): Promise<Pe
 export async function inviteMember(ctx: WorkspaceContext, input: z.infer<typeof inviteInput>): Promise<string> {
   requireAdmin(ctx);
   const { db, workspace, userId } = ctx;
+  if (input.boardId) {
+    if (input.role !== "member") throw new UserError("Guests have the Member role.");
+    const guests = await listGuests(ctx, input.boardId);
+    if (guests.some((guest) => guest.email === input.email)) throw new UserError("Already a guest on this board.");
+  }
   const existing = await db
     .select({ id: users.id })
     .from(memberships)
@@ -78,6 +90,7 @@ export async function inviteMember(ctx: WorkspaceContext, input: z.infer<typeof 
       and(
         eq(invitations.workspaceId, workspace.id),
         eq(invitations.email, input.email),
+        input.boardId ? eq(invitations.boardId, input.boardId) : isNull(invitations.boardId),
         isNull(invitations.acceptedAt),
       ),
     );
@@ -86,6 +99,7 @@ export async function inviteMember(ctx: WorkspaceContext, input: z.infer<typeof 
     workspaceId: workspace.id,
     email: input.email,
     role: input.role,
+    boardId: input.boardId,
     tokenHash: hashToken(token),
     expiresAt: new Date(Date.now() + INVITATION_DAYS * 86_400_000),
     invitedBy: userId,
@@ -130,6 +144,7 @@ export function membershipError(error: unknown): unknown {
   switch (constraintOf(error)) {
     case "memberships_keep_last_admin":
       return new UserError("A workspace needs at least one admin. Make someone else an admin first.");
+    case "pending_guest_idx":
     case "invitations_one_pending_idx":
       return new UserError("Someone just invited that address. Refresh to see it.");
     case "invitations_daily_limit":
@@ -141,16 +156,41 @@ export function membershipError(error: unknown): unknown {
 
 export async function previewInvitation(db: Tx, token: string): Promise<InvitationPreview | null> {
   const { rows } = await db.execute<InvitationPreview & Record<string, unknown>>(
-    sql`select workspace_name as "workspaceName", workspace_slug as "workspaceSlug", workspace_accent as accent, email, role
+    sql`select board_name as "boardName", workspace_name as "workspaceName", workspace_slug as "workspaceSlug", workspace_accent as accent, email, role
         from app.preview_invitation(${hashToken(token)})`,
   );
   return rows[0] ?? null;
 }
 
-/** Returns the joined workspace's slug, or null if this user cannot use the token. */
+/** Returns the destination relative to /w/, or null if this user cannot use the token. */
 export async function acceptInvitation(db: Tx, token: string): Promise<string | null> {
   const { rows } = await db.execute<{ slug: string | null }>(
     sql`select app.accept_invitation(${hashToken(token)}) as slug`,
   );
   return rows[0]?.slug ?? null;
+}
+
+export async function guestBoardName(ctx: WorkspaceContext, boardId: string) {
+  requireAdmin(ctx);
+  const [board] = await ctx.db.select({ name: boards.name }).from(boards)
+    .where(and(eq(boards.workspaceId, ctx.workspace.id), eq(boards.id, boardId)));
+  if (!board) throw new UserError("Board no longer available.");
+  return board.name;
+}
+
+export function listGuests(ctx: WorkspaceContext, boardId: string) {
+  requireAdmin(ctx);
+  return ctx.db.select({ id: users.id, email: users.email, name: users.name })
+    .from(boardGuests).innerJoin(users, eq(users.id, boardGuests.userId))
+    .where(and(eq(boardGuests.workspaceId, ctx.workspace.id), eq(boardGuests.boardId, boardId)))
+    .orderBy(asc(users.name));
+}
+
+export const removeGuestInput = z.object({ boardId: z.uuid(), userId: z.uuid() });
+
+export async function removeGuest(ctx: WorkspaceContext, input: z.infer<typeof removeGuestInput>) {
+  requireAdmin(ctx);
+  await takeTurns(ctx.db, input.boardId);
+  await ctx.db.delete(boardGuests).where(and(eq(boardGuests.workspaceId, ctx.workspace.id),
+    eq(boardGuests.boardId, input.boardId), eq(boardGuests.userId, input.userId)));
 }

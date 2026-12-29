@@ -248,6 +248,7 @@ function describeFailure(error: unknown): string {
 export async function startChat({ tenant, userId, slug, chat }: ChatDeps, input: ChatInput): Promise<(emit: (event: ChatEvent) => void, signal: AbortSignal) => Promise<void>> {
   const messages = recent(input.messages).map(({ role, text }) => ({ role, content: text }));
   const { board, held, instructions, firstInput } = await tenant.withWorkspace(userId, slug, async (ctx) => {
+    if (ctx.role === "guest") throw new UserError("Chat is unavailable.");
     const board = await openBoard(ctx, input.board);
     const facts = boardSnapshot(board, input.today);
     const instructions = [

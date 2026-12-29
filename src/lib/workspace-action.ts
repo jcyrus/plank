@@ -7,7 +7,7 @@ import { deliverSoon } from "./maintenance";
 import { withWorkspace, type WorkspaceContext } from "./db/tenant";
 
 /**
- * Runs one change inside the workspace named by the URL, then refreshes its pages. Membership is
+ * Runs one change inside the workspace named by the URL, then refreshes its pages. Access is
  * checked on every call, and the change commits only if `run` succeeds.
  */
 export async function workspaceAction<S extends z.ZodType>(

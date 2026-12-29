@@ -5,12 +5,12 @@ import { SignOutButton } from "@/components/common/sign-out-button";
 import { buttonVariants } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth/session";
 import { withUser } from "@/lib/db/tenant";
-import { isOperator, listWorkspaces } from "@/services/workspaces";
+import { isOperator, listDestinations } from "@/services/workspaces";
 
 export default async function HomePage() {
   const user = await requireUser();
   const { first, operator } = await withUser(user.id, async (db) => ({
-    first: (await listWorkspaces(db, user.id))[0],
+    first: (await listDestinations(db, user.id))[0],
     operator: await isOperator(db),
   }));
   if (first) redirect(`/w/${first.slug}`);

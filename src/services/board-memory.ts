@@ -49,6 +49,7 @@ export async function saveBoardMemory(
   ctx: WorkspaceContext,
   input: z.infer<typeof saveBoardMemoryInput>,
 ): Promise<{ conflict: boolean; memory: BoardMemoryData }> {
+  if (ctx.role === "guest") throw new UserError("Board memory is unavailable.");
   await requireEditor(ctx, sql`app.board_role(${input.boardId})`, "That board no longer exists.");
   await takeTurns(ctx.db, input.boardId);
   const content = input.content.replace(/\r\n/g, "\n").trim();
@@ -83,6 +84,7 @@ export async function appendBoardMemory(
   ctx: WorkspaceContext,
   input: z.infer<typeof appendBoardMemoryInput>,
 ): Promise<BoardMemoryData> {
+  if (ctx.role === "guest") throw new UserError("Board memory is unavailable.");
   await requireEditor(ctx, sql`app.board_role(${input.boardId})`, "That board no longer exists.");
   await takeTurns(ctx.db, input.boardId);
   const [existing] = await ctx.db

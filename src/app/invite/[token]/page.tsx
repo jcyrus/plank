@@ -41,14 +41,16 @@ export default async function InvitePage({ params }: PageProps<"/invite/[token]"
     <Gate>
       <div className="flex items-center gap-3">
         <SignalFlag slug={invitation.workspaceSlug} accent={invitation.accent} className="size-9" />
-        <h1>Join {invitation.workspaceName}</h1>
+        <h1>Join {invitation.boardName ?? invitation.workspaceName}</h1>
       </div>
       {matches ? (
         <>
           <p className="text-muted-foreground">
-            You will join as {invitation.role === "admin" ? "an admin" : `a ${invitation.role}`}.
+            {invitation.boardName
+              ? `You can manage all tasks on this board without joining the ${invitation.workspaceName} workspace.`
+              : `You will join as ${invitation.role === "admin" ? "an admin" : `a ${invitation.role}`}.`}
           </p>
-          <ActionForm action={acceptInvitationAction.bind(null, token)} submit={`Join ${invitation.workspaceName}`}>
+          <ActionForm action={acceptInvitationAction.bind(null, token)} submit={`Join ${invitation.boardName ?? invitation.workspaceName}`}>
             {null}
           </ActionForm>
         </>

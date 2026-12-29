@@ -34,7 +34,7 @@ export const loadBoard = cache(async (slug: string, key: string) => {
         savedFilters: await listSavedFilters(ctx, board.id),
         boardMemory: await loadBoardMemory(ctx, board.id),
         canEdit: role !== "viewer",
-        chat: role === "viewer" ? null : await loadChat(ctx),
+        chat: ctx.role === "guest" || role === "viewer" ? null : await loadChat(ctx),
         isAdmin: role === "admin",
       }
     );

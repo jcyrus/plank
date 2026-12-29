@@ -36,6 +36,12 @@ Only they can create, reorder, delete or change the visibility of a board.
 explicitly added members only. Both modes allow per-board roles above or below a person's workspace
 role. Workspace admins always have full access. Existing boards and new boards default to Workspace.
 
+To give a client access to one project, workspace admins can open **Board settings → Access → Invite a guest**.
+Guests can manage all tasks on that board, including archived tasks, comments and files.
+They can assign and mention other guests, explicitly added board members and current assignees.
+Invite the same email separately for additional boards. Removing a guest affects only that board.
+If they later join the workspace, their guest boards become explicit Member grants.
+
 Use **Workspace settings → People** to invite someone. After they join, use **Board settings** to
 grant a board role. To keep someone on a board when restricting it, add them explicitly first.
 Resetting a role on a workspace-wide board restores inheritance. Removing someone from a restricted

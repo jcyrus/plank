@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { generateKeyBetween } from "fractional-indexing";
 import { z } from "zod";
 import type { WorkspaceContext } from "@/lib/db/tenant";
-import { boards, columns, comments, labels, memberships, taskAssignees, taskLabels, tasks, users } from "@/lib/db/schema";
+import { boards, columns, comments, labels, taskAssignees, taskLabels, tasks, users } from "@/lib/db/schema";
 import { PRIORITIES, type Priority } from "@/lib/roles";
 import { columnBoard } from "./boards";
 import { constraintOf, UserError } from "./errors";
@@ -200,19 +200,10 @@ export async function createTask(
   return { key: `${column.key}-${number}`, boardKey: column.key, number };
 }
 
-async function checkPeople({ db, workspace }: WorkspaceContext, boardId: string, userIds: string[]): Promise<void> {
+async function checkPeople({ db }: WorkspaceContext, boardId: string, userIds: string[]): Promise<void> {
   if (!userIds.length) return;
-  const allowed = await db
-    .select({ id: memberships.userId })
-    .from(memberships)
-    .where(
-      and(
-        eq(memberships.workspaceId, workspace.id),
-        inArray(memberships.userId, userIds),
-        sql`app.board_person(${boardId}, ${memberships.userId})`,
-      ),
-    );
-  if (allowed.length !== userIds.length) throw new UserError("Someone you chose cannot access this board.");
+  const allowed = await db.execute(sql`select id from app.board_people(${boardId}) where id = any(${sql.param(userIds)}::uuid[])`);
+  if (allowed.rows.length !== userIds.length) throw new UserError("Someone you chose cannot access this board.");
 }
 
 /** Also keeps the labels from being deleted meanwhile. Take the board's turn first, as imports and bulk edits do. */

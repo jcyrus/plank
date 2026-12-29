@@ -47,6 +47,7 @@ interface WorkspaceLink {
   accent: Accent;
 }
 interface Props {
+  guest: boolean;
   current: WorkspaceLink;
   workspaces: WorkspaceLink[];
   isAdmin: boolean;
@@ -77,7 +78,7 @@ function NavLink({ href, active, children }: { href: string; active: boolean; ch
   );
 }
 
-export function Sidebar({ current, workspaces, isAdmin, canCreate, user, boards, unread, allowance }: Props) {
+export function Sidebar({ guest, current, workspaces, isAdmin, canCreate, user, boards, unread, allowance }: Props) {
   const pathname = usePathname();
   const { theme, setTheme } = useTheme();
   const { setCollapsed } = useWorkspaceSidebar();
@@ -85,8 +86,10 @@ export function Sidebar({ current, workspaces, isAdmin, canCreate, user, boards,
   useRefreshOnFocus();
   const links: { href: string; label: string; icon: LucideIcon; count?: number }[] = [
     { href: `${base}/inbox`, label: "Inbox", icon: InboxIcon, count: unread },
-    { href: `${base}/members`, label: "Members", icon: UsersIcon },
-    { href: `${base}/assistants`, label: "Assistants", icon: PlugIcon },
+    ...(guest ? [] : [
+      { href: `${base}/members`, label: "Members", icon: UsersIcon },
+      { href: `${base}/assistants`, label: "Assistants", icon: PlugIcon },
+    ]),
     ...(isAdmin ? [{ href: `${base}/settings`, label: "Settings", icon: SettingsIcon }] : []),
   ];
 

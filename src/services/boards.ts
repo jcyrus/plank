@@ -3,7 +3,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { z } from "zod";
 import type { Tx, WorkspaceContext } from "@/lib/db/tenant";
-import { boards, columns, labels, memberships, taskAssignees, taskLabels, tasks, users } from "@/lib/db/schema";
+import { boards, columns, labels, taskAssignees, taskLabels, tasks } from "@/lib/db/schema";
 import { type Accent, ACCENTS, type Priority } from "@/lib/roles";
 import { constraintOf, UserError } from "./errors";
 import { labelsKey, positionFor, takeTurns } from "./ordering";
@@ -117,13 +117,8 @@ export function listLabels({ db, workspace }: WorkspaceContext): Promise<Label[]
 }
 
 /** Everyone a task can be assigned to. */
-export function listPeople({ db, workspace }: WorkspaceContext, boardId:string): Promise<Person[]> {
-  return db
-    .select({ id: users.id, name: sql<string>`coalesce(nullif(${users.name}, ''), ${users.email})` })
-    .from(memberships)
-    .innerJoin(users, eq(users.id, memberships.userId))
-    .where(and(eq(memberships.workspaceId, workspace.id), sql`app.board_person(${boardId},${memberships.userId})`))
-    .orderBy(asc(sql`lower(${users.name})`), asc(users.email));
+export async function listPeople({ db }: WorkspaceContext, boardId: string): Promise<Person[]> {
+  return (await db.execute<{ id: string; name: string }>(sql`select * from app.board_people(${boardId})`)).rows;
 }
 
 export function listCards({ db, workspace }: WorkspaceContext, boardId: string, archived = false): Promise<TaskCard[]> {

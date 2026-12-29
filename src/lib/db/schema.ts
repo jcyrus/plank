@@ -444,6 +444,7 @@ export const invitations = pgTable(
     tokenHash: text("token_hash").notNull().unique(),
     expiresAt: at("expires_at").notNull(),
     acceptedAt: at("accepted_at"),
+    boardId: uuid("board_id"),
     invitedBy: uuid("invited_by")
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
@@ -451,9 +452,13 @@ export const invitations = pgTable(
   },
   (t) => [
     check("invitations_email_lowercase", sql`${t.email} = lower(${t.email})`),
+    foreignKey({ name: "invitation_board_fk", columns: [t.workspaceId, t.boardId], foreignColumns: [boards.workspaceId, boards.id] }).onDelete("cascade"),
+    check("guest_role", sql`${t.boardId} is null or ${t.role} = 'member'`),
+    uniqueIndex("pending_guest_idx").on(t.workspaceId, t.boardId, t.email)
+      .where(sql`${t.acceptedAt} is null and ${t.boardId} is not null`),
     uniqueIndex("invitations_one_pending_idx")
       .on(t.workspaceId, t.email)
-      .where(sql`${t.acceptedAt} is null`),
+      .where(sql`${t.acceptedAt} is null and ${t.boardId} is null`),
     index("invitations_pending_email_idx")
       .on(t.email)
       .where(sql`${t.acceptedAt} is null`),
@@ -652,8 +657,8 @@ export const savedFilters = pgTable(
     }).onDelete("cascade"),
     foreignKey({
       name: "saved_filters_member_fk",
-      columns: [t.workspaceId, t.userId],
-      foreignColumns: [memberships.workspaceId, memberships.userId],
+      columns: [t.userId],
+      foreignColumns: [users.id],
     }).onDelete("cascade"),
     uniqueIndex("saved_filters_name_unique").on(t.workspaceId, t.boardId, t.userId, sql`lower(${t.name})`),
     index("saved_filters_member_idx").on(t.workspaceId, t.userId),
@@ -679,8 +684,8 @@ export const taskAssignees = pgTable(
     }).onDelete("cascade"),
     foreignKey({
       name: "task_assignees_member_fk",
-      columns: [t.workspaceId, t.userId],
-      foreignColumns: [memberships.workspaceId, memberships.userId],
+      columns: [t.userId],
+      foreignColumns: [users.id],
     }).onDelete("cascade"),
     index("task_assignees_user_idx").on(t.workspaceId, t.userId),
   ],
@@ -771,7 +776,7 @@ export const notifications = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     workspaceId: workspaceId(),
-    /** References memberships, so leaving a workspace clears its inbox. */
+    /** Access cleanup clears the inbox on removal. */
     recipientId: uuid("recipient_id").notNull(),
     actorId: uuid("actor_id")
       .notNull()
@@ -789,8 +794,8 @@ export const notifications = pgTable(
   (t) => [
     foreignKey({
       name: "notifications_recipient_fk",
-      columns: [t.workspaceId, t.recipientId],
-      foreignColumns: [memberships.workspaceId, memberships.userId],
+      columns: [t.recipientId],
+      foreignColumns: [users.id],
     }).onDelete("cascade"),
     foreignKey({
       name: "notifications_task_fk",
@@ -853,5 +858,25 @@ export const boardMemories = pgTable(
     }).onDelete("cascade"),
     check("board_memories_content_length", sql`char_length(${t.content}) <= 10000`),
     check("board_memories_version_positive", sql`${t.version} >= 1`),
+  ],
+).enableRLS();
+
+export const boardGuests = pgTable(
+  "board_guests",
+  {
+    workspaceId: workspaceId(),
+    boardId: uuid("board_id").notNull(),
+    userId: uuid("user_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.boardId, t.userId] }),
+    foreignKey({ columns: [t.workspaceId, t.boardId], foreignColumns: [boards.workspaceId, boards.id] }).onDelete(
+      "cascade",
+    ),
+    foreignKey({
+      columns: [t.userId],
+      foreignColumns: [users.id],
+    }).onDelete("cascade"),
+    index("board_guests_user_idx").on(t.workspaceId, t.userId),
   ],
 ).enableRLS();
