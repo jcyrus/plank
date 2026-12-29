@@ -1172,8 +1172,11 @@ const isAction = (request: Request) => request.method() === "POST" && "next-acti
 test("a task opens and closes without waiting for the server", async () => {
   await member.goto(board);
   const panel = member.getByRole("dialog");
+  // The card is server-rendered. Its overdue label appears only after hydration.
+  const task = card(member, "Fix the header");
+  await expect(task).toContainText("Overdue since");
   const openNow = await hold(member, asksFor("task=WEB-1"));
-  await card(member, "Fix the header").click();
+  await task.click();
   await expect(panel.getByLabel("Title")).toHaveValue("Fix the header");
   await expect(panel.getByLabel("Priority")).toHaveValue("urgent");
   await expect(panel.getByText("Loading task")).toBeAttached();
