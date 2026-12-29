@@ -70,8 +70,8 @@ const create = (who: Who, args: object = {}) => call(who, "create_task", { works
 const count = async (table: string) => (await owner.query(`select 1 from ${table}`)).rowCount;
 const approve = (who: Who, client = CLAUDE) =>
   auth.query("insert into oauth_consents (client_id, user_id, scopes) values ($1, $2, '{tasks:read}')", [client, ids[who]]);
-async function connect(who: Who, chosen: string[], client = CLAUDE): Promise<void> {
-  await tenant.withUser(ids[who], (db) => connectAssistant(db, client, chosen));
+async function connect(who: Who, chosen: string[], client = CLAUDE, scopes = ["tasks:create"]): Promise<void> {
+  await tenant.withUser(ids[who], (db) => connectAssistant(db, client, chosen, scopes));
   await approve(who, client);
 }
 
@@ -137,7 +137,7 @@ describe("which workspaces an assistant can use", () => {
 
   it("is replaced by choosing again", async () => {
     await connect("member", [ws.alpha]);
-    await tenant.withUser(ids.member, (db) => connectAssistant(db, CLAUDE, [ws.bravo]));
+    await tenant.withUser(ids.member, (db) => connectAssistant(db, CLAUDE, [ws.bravo], []));
     expect((await call("member", "list_boards", { workspace: "alpha" })).error).toBe(true);
     expect((await call("member", "list_boards", { workspace: "bravo" })).error).toBe(false);
   });
@@ -391,9 +391,50 @@ describe("developer workflow", () => {
   const project = { workspace: "alpha", board: "WEB" };
   const write = (name: string, fields: object) => call("member", name, { ...target, ...fields }, options);
   beforeEach(async () => {
-    await connect("member", [ws.alpha]);
+    await connect("member", [ws.alpha], CLAUDE, ["tasks:create", ...options.scopes]);
     await run("admin", (ctx) => allowAssistantWrites(ctx, { on: true }));
     await create("member", { description: "x".repeat(20001) + " needle" });
+  });
+
+  it("intersects live workspace permissions with the token after adding a workspace or narrowing consent", async () => {
+    await run("outsider", (ctx) => allowAssistantWrites(ctx, { on: true }), "bravo");
+    await run("member", (ctx) => createTask(ctx, { title: "Other", columnId: columns[2]! }), "bravo");
+    await run("member", (ctx) => setUsedHere(ctx, { clientId: CLAUDE, on: true }), "bravo");
+    const other = { workspace: "bravo", key: "OPS-1" };
+    expect((await write("get_task_context", other)).data.permissions).toEqual({ edit: false, comment: false, append_memory: false });
+    expect((await write("update_task", { ...other, title: "Wrong" })).text).toContain("Reconnect");
+    expect((await create("member", { workspace: "bravo", board: "OPS" })).text).toContain("Reconnect");
+    expect((await write("update_task", { title: "Allowed" })).error).toBe(false);
+    await tenant.withUser(ids.member, (db) => connectAssistant(db, CLAUDE, [ws.alpha], ["tasks:comment"]));
+    expect((await write("update_task", { title: "Wrong" })).text).toContain("Reconnect");
+    expect((await write("move_task", { column: "Doing" })).text).toContain("Reconnect");
+    expect((await call("member", "append_board_memory", { ...project, entry: "No" }, options)).text).toContain("Reconnect");
+    expect((await write("add_comment", { body: "Allowed" })).error).toBe(false);
+    expect((await write("get_task", {})).data.title).toBe("Allowed");
+  });
+
+  it("withholds versions for abbreviated descriptions and rejects pasted previews", async () => {
+    const preview = (await write("get_task", {})).data;
+    expect(preview).not.toHaveProperty("description_version");
+    expect((await write("update_task", { priority: "low" })).data).not.toHaveProperty("description_version");
+    expect((await write("update_task", { description: preview.description, description_version: 1 })).error).toBe(true);
+    const full = (await write("get_task", { full_description: true })).data;
+    expect(full.description).toContain("needle");
+    expect(full.description_version).toBe(1);
+  });
+
+  it("resolves board guests for mentions and assignments while masking email fallbacks", async () => {
+    await owner.query("insert into board_guests (workspace_id, board_id, user_id) values ($1,$2,$3)", [ws.alpha, board, ids.outsider]);
+    const context = await write("get_task_context", {});
+    expect(context.text).toContain("Unnamed person");
+    expect(context.text).not.toContain("outsider@");
+    await owner.query("update users set name = 'Visitor' where id = $1", [ids.outsider]);
+    expect((await write("update_task", { add_assignees: ["Visitor"] })).error).toBe(false);
+    expect((await write("get_task", {})).data.assignees).toEqual(["Visitor"]);
+    expect((await write("add_comment", { body: "@Visitor please check", mentions: ["Visitor"] })).error).toBe(false);
+    expect((await owner.query("select 1 from notifications where recipient_id=$1 and kind='mentioned'", [ids.outsider])).rowCount).toBe(1);
+    expect((await write("update_task", { remove_assignees: [ids.outsider] })).error).toBe(false);
+    expect((await write("get_task", {})).data.assignees).toEqual([]);
   });
 
   it("reads full context, applies atomic edits, moves and pages discussion", async () => {
@@ -419,7 +460,7 @@ describe("developer workflow", () => {
   it("isolates matching task keys and shares one write budget across tools", async () => {
     await owner.query("update boards set key = 'WEB' where workspace_id = $1", [ws.bravo]);
     await run("member", (ctx) => createTask(ctx, { title: "Other", columnId: columns[2]! }), "bravo");
-    await tenant.withUser(ids.member, (db) => connectAssistant(db, CLAUDE, [ws.alpha, ws.bravo]));
+    await tenant.withUser(ids.member, (db) => connectAssistant(db, CLAUDE, [ws.alpha, ws.bravo], ["tasks:create", ...options.scopes]));
     expect((await write("update_task", { title: "Alpha" })).error).toBe(false);
     expect((await write("get_task_context", { workspace: "bravo" })).data.title).toBe("Other");
     await owner.query("update assistant_grants set created = 19, window_start = now()");
@@ -439,7 +480,7 @@ describe("developer workflow", () => {
   });
 
   it("rejects missing scopes, viewers, archived cards, destructive operations and revoked access", async () => {
-    await connect("viewer", [ws.alpha]);
+    await connect("viewer", [ws.alpha], CLAUDE, options.scopes);
     expect((await call("viewer", "add_comment", { ...target, body: "No" }, options)).error).toBe(true);
     expect((await call("member", "update_task", { ...target, title: "No" })).error).toBe(true);
     for (const name of ["delete_task", "archive_task", "delete_comment", "delete_board_memory"]) {

@@ -93,8 +93,15 @@ export function createAssistantServer({ tenant, userId, clientId, scopes, appUrl
         "Before creating a task, use get_board for the column, label and people names, and search_tasks to avoid a duplicate.",
     },
   );
-  const inWorkspace = <T>(slug: string, fn: (ctx: WorkspaceContext) => Promise<T>, writing = false): Promise<T> =>
-    tenant.withAssistant({ userId, clientId }, slug, writing, fn);
+  type WriteScope = "tasks:create" | "tasks:edit" | "tasks:comment" | "memory:write";
+  const inWorkspace = <T>(
+    slug: string, fn: (ctx: WorkspaceContext, permitted: (scope: WriteScope) => boolean) => Promise<T>, required?: WriteScope,
+  ): Promise<T> =>
+    tenant.withAssistant({ userId, clientId }, slug, !!required, (ctx, approved) => {
+      const permitted = (scope: WriteScope) => scopes.includes(scope) && approved.includes(scope);
+      if (required && !permitted(required)) throw new UserError("Reconnect and approve this action for this workspace.");
+      return fn(ctx, permitted);
+    });
   const link = (slug: string, key: string): string => `${appUrl}/w/${slug}/b/${key.split("-")[0]}?task=${key}`;
 
   server.registerTool(
@@ -216,7 +223,7 @@ export function createAssistantServer({ tenant, userId, clientId, scopes, appUrl
         comment_limit: z.int().min(1).max(MAX_COMMENTS).default(MAX_COMMENTS),
       }),
       annotations: reads,
-    }, (input) => answer(() => inWorkspace(input.workspace, async (ctx) => {
+    }, (input) => answer(() => inWorkspace(input.workspace, async (ctx, permitted) => {
       const { prefix, number, ref } = parseKey(ctx, input.key);
       const info = await openBoard(ctx, prefix);
       const task = await loadTaskPage(ctx, info.id, number, { offset: input.comment_offset, limit: input.comment_limit });
@@ -224,23 +231,24 @@ export function createAssistantServer({ tenant, userId, clientId, scopes, appUrl
       const { id, columns, labels, people } = info;
       const role = await boardRole(ctx, id);
       const allowed = role !== "viewer" && !!role && await assistantWritesAllowed(ctx);
+      const truncated = !input.full_description && task.description.length > MAX_TEXT;
       const remaining = Math.max(0, (task.total ?? 0) - input.comment_offset - task.comments.length);
       return {
         ...ref, title: task.title, archived: task.archived, column: nameOf(columns, task.columnId),
         priority: task.priority, due_date: task.dueDate,
         labels: namesOf(labels, task.labelIds), assignees: namesOf(people, task.assigneeIds),
         description: input.full_description ? task.description : shorten(task.description),
-        description_truncated: !input.full_description && task.description.length > MAX_TEXT,
-        description_version: task.descriptionVersion,
+        description_truncated: truncated,
+        ...(!truncated && { description_version: task.descriptionVersion }),
         comments: task.comments.map(({ author, body, createdAt }) => ({
           author: safeName(author), created_at: createdAt.toISOString(), body: shorten(body),
         })),
         earlier_comments_not_shown: remaining,
         next_comment_offset: remaining ? input.comment_offset + task.comments.length : null,
         permissions: {
-          edit: allowed && !task.archived && scopes.includes("tasks:edit"),
-          comment: allowed && !task.archived && scopes.includes("tasks:comment"),
-          append_memory: allowed && scopes.includes("memory:write"),
+          edit: allowed && !task.archived && permitted("tasks:edit"),
+          comment: allowed && !task.archived && permitted("tasks:comment"),
+          append_memory: allowed && permitted("memory:write"),
         },
         ...(context && { board: { key: info.key, name: info.name, role, columns, people,
           labels: labels.map(({ id, name }) => ({ id, name })), memory: await loadBoardMemory(ctx, id) } }),
@@ -268,7 +276,7 @@ export function createAssistantServer({ tenant, userId, clientId, scopes, appUrl
     const found = await lookupBoard(ctx, input.board);
     const saved = await appendBoardMemory(ctx, { boardId: found.id, entry: input.entry });
     return { board: found.key, appended: input.entry, version: saved.version };
-  }, true)));
+  }, "memory:write")));
 
   const names = z.array(z.string().trim().min(1).max(100)).min(1).max(20).optional()
     .describe("Existing names or IDs from get_task_context.");
@@ -283,7 +291,7 @@ export function createAssistantServer({ tenant, userId, clientId, scopes, appUrl
       await addComment(ctx, { taskId: task.id, body: input.body,
         mentions: input.mentions?.map((name) => pick("person", people, name)) ?? [] });
       return ref;
-    }, true);
+    }, "tasks:comment");
     onNotify();
     return { ...ref, commented: true };
   }));
@@ -300,7 +308,7 @@ export function createAssistantServer({ tenant, userId, clientId, scopes, appUrl
       if (columnId === task.columnId) throw new UserError("Already in that column.");
       await moveTask(ctx, { taskId: task.id, columnId, aboveId: null, belowId: null, fromColumnId: task.columnId });
       return { ...ref, column: nameOf(columns, columnId) };
-    }, true)));
+    }, "tasks:edit")));
 
     server.registerTool("update_task", {
       description: "Patch only specified fields. Read full text and provide description_version when replacing Markdown. Assign only named people. Null clears the due date.",
@@ -319,6 +327,9 @@ export function createAssistantServer({ tenant, userId, clientId, scopes, appUrl
         if (!Object.keys(changes).length) throw new UserError("Supply at least one change.");
         if ((description !== undefined) !== (description_version !== undefined)) {
           throw new UserError("Provide description and description_version together.");
+        }
+        if (description?.includes("\n\n[Shortened by Plank]")) {
+          throw new UserError("Fetch the full description with get_task_context before editing.");
         }
         await editTask(ctx, { taskId, title, priority, dueDate: due_date });
         if (description !== undefined && description_version !== undefined &&
@@ -342,8 +353,8 @@ export function createAssistantServer({ tenant, userId, clientId, scopes, appUrl
             }
           }
         }
-        return { ...ref, changes, description_version: task.descriptionVersion + Number(description !== undefined) };
-      }, true);
+        return { ...ref, changes, ...(description !== undefined && { description_version: task.descriptionVersion + 1 }) };
+      }, "tasks:edit");
       onNotify();
       return result;
     }));
@@ -391,7 +402,7 @@ export function createAssistantServer({ tenant, userId, clientId, scopes, appUrl
             await countCard(ctx, "assistant", clientId);
             return created;
           },
-          true,
+          "tasks:create",
         );
         onNotify();
         return { created: key, title: input.title.trim(), url: link(input.workspace, key) };

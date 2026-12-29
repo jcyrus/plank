@@ -176,6 +176,13 @@
       "when": 1798539625875,
       "tag": "0024_assistant_writes",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798540810904,
+      "tag": "0025_assistant_workspace_scopes",
+      "breakpoints": true
     }
   ]
 }

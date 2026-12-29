@@ -69,9 +69,9 @@ export function listConnectable(db: Tx, userId: string, assistant: string): Prom
 }
 
 /** Lets the assistant use exactly these workspaces, or changes nothing if one of them does not allow it. */
-export async function connectAssistant(db: Tx, assistant: string, workspaceIds: string[]): Promise<void> {
+export async function connectAssistant(db: Tx, assistant: string, workspaceIds: string[], scopes: string[]): Promise<void> {
   const ids = sql.join(workspaceIds.map((id) => sql`${id}::uuid`), sql`, `);
-  const { rows } = await db.execute<{ granted: number }>(sql`select app.connect_assistant(${assistant}, array[${ids}]::uuid[]) as granted`);
+  const { rows } = await db.execute<{ granted: number }>(sql`select app.connect_assistant(${assistant}, array[${ids}]::uuid[], ${sql.param(scopes)}::text[]) as granted`);
   if (rows[0]?.granted !== new Set(workspaceIds).size) {
     throw new UserError("One of those workspaces no longer allows assistants. Reload this page and choose again.");
   }

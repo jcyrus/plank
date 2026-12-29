@@ -226,6 +226,13 @@ test("it stays connected, and disconnecting stops it at once", async () => {
   await member.getByRole("button", { name: "Let Test Assistant use Mast" }).click();
   await expect(member.getByText("Can use Mast")).toBeVisible();
 
+  // Re-adding from Settings gives this still-valid token read access only.
+  const restored = { workspace: slug, key: "WEB-1" };
+  expect(JSON.parse((await tool("get_task_context", restored)).text).permissions).toEqual({
+    edit: false, comment: false, append_memory: false,
+  });
+  expect((await tool("add_comment", { ...restored, body: "No permission" })).text).toContain("Reconnect");
+
   await member.getByRole("button", { name: "Disconnect Test Assistant" }).click();
   await member.getByRole("button", { name: "Disconnect now" }).click();
   await expect(member.getByRole("heading", { name: "Connected" })).toHaveCount(0);

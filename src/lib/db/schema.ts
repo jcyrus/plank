@@ -381,6 +381,7 @@ export const assistantGrants = pgTable(
     clientId: oauthClientId(),
     createdAt: createdAt(),
     lastUsedAt: at("last_used_at"),
+    writeScopes: text("write_scopes").array().notNull().default([]),
     /** Requests since windowStart, which app.count_assistant_call limits. */
     windowStart: at("window_start").notNull().defaultNow(),
     calls: integer("calls").notNull().default(0),

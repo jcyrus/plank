@@ -86,6 +86,7 @@ it costs the operator nothing.
 For Codex and other MCP clients, use the HTTP endpoint shown in Assistants (`/api/mcp`) and sign in through OAuth.
 Request `tasks:read` and whichever of `tasks:create`, `tasks:edit`, `tasks:comment` and `memory:write` you need.
 
+Adding a workspace with **Use here** gives read access only. Reconnect to approve writes for the selected workspaces.
 Assistants follow your board access. They cannot delete anything, archive or restore tasks, or rewrite comments or memory.
 Disconnecting or disabling assistants revokes access immediately. The provider receives requested board data,
 including names, tasks, comments and memory. Account email fields and attachments are excluded.

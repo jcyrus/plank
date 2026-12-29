@@ -26,6 +26,7 @@ export function Connections({ connections, ...props }: Props) {
   return (
     <section className="grid gap-3" aria-labelledby="connected">
       <h2 id="connected">Connected</h2>
+      <p className="text-sm text-muted-foreground">Using a connection here starts with read access. Reconnect from your assistant to approve writes.</p>
       <ul className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/80 bg-card shadow-(--card-shadow)">
         {connections.map((connection) => (
           <Row key={connection.clientId} {...props} {...connection} />

@@ -42,8 +42,8 @@ export interface TenantDb {
   withAssistant<T>(
     assistant: { userId: string; clientId: string },
     slug: string,
-    creating: boolean,
-    fn: (ctx: WorkspaceContext) => Promise<T>,
+    writing: boolean,
+    fn: (ctx: WorkspaceContext, writeScopes: string[]) => Promise<T>,
   ): Promise<T>;
 }
 
@@ -101,11 +101,11 @@ export function createTenantDb(pool: Pool): TenantDb {
   return {
     withUser,
     withWorkspace,
-    withAssistant: async ({ userId, clientId }, slug, creating, fn) => {
+    withAssistant: async ({ userId, clientId }, slug, writing, fn) => {
       // Counted separately, so that requests which fail count too.
       const within = await withUser(userId, async (tx) => {
         const { rows } = await tx.execute<{ within: boolean | null }>(
-          sql`select app.count_assistant_call(${clientId}, ${slug}, ${creating}) as within`,
+          sql`select app.count_assistant_call(${clientId}, ${slug}, ${writing}) as within`,
         );
         return rows[0]?.within ?? null;
       });
@@ -114,12 +114,12 @@ export function createTenantDb(pool: Pool): TenantDb {
         if (ctx.role === "guest") throw new AssistantRefusedError(false);
         const { workspaces, assistantGrants: g } = schema;
         const [grant] = await ctx.db
-          .select({ clientId: g.clientId })
+          .select({ writeScopes: g.writeScopes })
           .from(g)
           .innerJoin(workspaces, and(eq(workspaces.id, g.workspaceId), workspaces.assistantsAllowed))
           .where(and(eq(g.workspaceId, ctx.workspace.id), eq(g.userId, userId), eq(g.clientId, clientId)));
         if (!grant) throw new AssistantRefusedError(false);
-        return fn(ctx);
+        return fn(ctx, grant.writeScopes);
       });
     },
   };
