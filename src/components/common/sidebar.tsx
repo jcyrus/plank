@@ -4,6 +4,7 @@ import {
   CheckIcon,
   ChevronsUpDownIcon,
   InboxIcon,
+  HouseIcon,
   EllipsisIcon,
   KanbanIcon,
   LockIcon,
@@ -156,6 +157,10 @@ export function Sidebar({ guest, current, workspaces, isAdmin, canCreate, user, 
       <CommandMenu slug={current.slug} boards={boards} isAdmin={isAdmin} />
 
       <div className="relative flex min-h-0 min-w-0 flex-1 items-center gap-0.5 overflow-auto md:flex-col md:items-stretch md:gap-0 md:pt-1 plank-scroll">
+        <NavLink href={base} active={pathname === base}>
+          <HouseIcon aria-hidden className="size-4 shrink-0" />
+          <span className="max-md:sr-only">Home</span>
+        </NavLink>
         <p className="px-2 pt-3 pb-1 text-[11px] font-semibold text-muted-foreground/80 max-md:hidden">
           Boards
         </p>

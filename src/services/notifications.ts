@@ -22,7 +22,7 @@ export interface Notification {
 const mine = ({ workspace, userId }: WorkspaceContext) =>
   and(eq(notifications.workspaceId, workspace.id), eq(notifications.recipientId, userId));
 
-export function listNotifications(ctx: WorkspaceContext): Promise<Notification[]> {
+export function listNotifications(ctx: WorkspaceContext, { unreadOnly = false, limit = 100 } = {}): Promise<Notification[]> {
   return ctx.db
     .select({
       id: notifications.id,
@@ -38,9 +38,9 @@ export function listNotifications(ctx: WorkspaceContext): Promise<Notification[]
     .innerJoin(tasks, and(eq(tasks.workspaceId, notifications.workspaceId), eq(tasks.id, notifications.taskId)))
     .innerJoin(boards, and(eq(boards.workspaceId, tasks.workspaceId), eq(boards.id, tasks.boardId)))
     .leftJoin(users, eq(users.id, notifications.actorId))
-    .where(mine(ctx))
+    .where(and(mine(ctx), unreadOnly ? isNull(notifications.readAt) : undefined))
     .orderBy(desc(notifications.createdAt), desc(notifications.id))
-    .limit(100);
+    .limit(limit);
 }
 
 export async function countUnread(ctx: WorkspaceContext, taskId?: string): Promise<number> {

@@ -1,17 +1,27 @@
 import { KanbanIcon } from "lucide-react";
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { requireUser } from "@/lib/auth/session";
+import { listMyTasks } from "@/services/home";
+import { listNotifications } from "@/services/notifications";
+import { WorkspaceHome } from "./workspace-home";
 import { buttonVariants } from "@/components/ui/button";
 import { loadWorkspace } from "@/lib/workspace-page";
 import { listBoards } from "@/services/boards";
 
+export const metadata = { title: "Home" };
+
 export default async function WorkspacePage({ params }: PageProps<"/w/[slug]">) {
   const { slug } = await params;
-  const { first, isAdmin } = await loadWorkspace(slug, async (ctx) => ({
-    first: (await listBoards(ctx))[0],
+  const user = await requireUser();
+  const { boards, tasks, unread, isAdmin } = await loadWorkspace(slug, async (ctx) => ({
+    boards: await listBoards(ctx),
+    tasks: await listMyTasks(ctx),
+    unread: await listNotifications(ctx, { unreadOnly: true, limit: 4 }),
     isAdmin: ctx.role === "admin",
   }));
-  if (first) redirect(`/w/${slug}/b/${first.key}`);
+  if (boards.length) {
+    return <WorkspaceHome slug={slug} name={user.name} boards={boards} tasks={tasks} unread={unread} />;
+  }
   return (
     <div className="grid min-h-[60dvh] place-items-center">
       <div className="grid max-w-md justify-items-center gap-3 rounded-2xl border border-border/80 bg-card px-8 py-10 text-center shadow-(--card-shadow)">

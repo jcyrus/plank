@@ -1,3 +1,4 @@
+import { listMyTasks } from "@/services/home";
 import { resendInvitation, manageGuest, listWorkspaceGuests, inviteMember, acceptInvitation, removeGuest, listMembers, listInvitations, revokeInvitation } from "@/services/members";
 import { listNotifications } from "@/services/notifications";
 import { startUpload, finishUpload, listAttachments } from "@/services/attachments";
@@ -479,6 +480,19 @@ describe("tasks", () => {
     await owner.query("delete from memberships where user_id = $1", [ids.member]);
     const task = await run("admin", (ctx) => loadTask(ctx, board, 1));
     expect(task).toMatchObject({ assigneeIds: [ids.viewer], comments: [{ author: "member" }] });
+  });
+
+  it("shows only my unfinished, non-archived assignments on Home", async () => {
+    const [a, b, c] = await add("active", "done", "archived", "unassigned");
+    for (const task of [a!, b!, c!]) {
+      await run("admin", (ctx) => assign(ctx, { taskId: task.id, userId: ids.viewer, assigned: true }));
+    }
+    await run("admin", (ctx) => assign(ctx, { taskId: a!.id, userId: ids.member, assigned: true }));
+    await move(b!.id, cols[2]!, null, null);
+    await run("member", (ctx) => archiveTask(ctx, { taskId: c!.id }));
+    expect(await run("viewer", listMyTasks)).toMatchObject([{ title: "active" }]);
+    expect(await run("member", listMyTasks)).toMatchObject([{ title: "active" }]);
+    expect(await run("admin", listMyTasks)).toEqual([]);
   });
 
   it("archives, restores to the end, and lets only admins delete", async () => {
