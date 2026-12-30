@@ -39,6 +39,7 @@ function commandsFor({ slug, boards, isAdmin }: Props, query: string, tasks: Fou
   const places: Command[] = [
     ...boards.map(({ key, name }): Command => ({ id: key, group: "Boards", label: name, hint: key, href: `${base}/b/${key}` })),
     ...(chatOffered() ? [{ id: "chat", group: "Go to", label: "Create with AI", hint: "A", chat: true } satisfies Command] : []),
+    { id: "home", group: "Go to", label: "Home", href: base },
     { id: "inbox", group: "Go to", label: "Inbox", href: `${base}/inbox` },
     { id: "members", group: "Go to", label: "Members", href: `${base}/members` },
     { id: "assistants", group: "Go to", label: "Assistants", href: `${base}/assistants` },

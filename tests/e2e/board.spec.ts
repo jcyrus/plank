@@ -1445,6 +1445,14 @@ test("a viewer reads everything and has no controls", async () => {
   expect((await viewer.goto(`${board}/settings`))?.status()).toBe(404);
 });
 
+async function deleteImportedBoard() {
+  await admin.getByRole("button", { name: "Delete board" }).click();
+  await expect(admin).toHaveURL(`/w/${slug}`);
+  const remaining = admin.getByRole("region", { name: "My boards" }).getByRole("link");
+  await expect(remaining).toHaveCount(1);
+  await expect(remaining).toHaveAttribute("href", board);
+}
+
 test("an admin imports a Plane project, matches its people, and can undo it", async () => {
   expect((await member.goto(`/w/${slug}/import`))?.status()).toBe(404);
   await admin.goto(`/w/${slug}/boards/new`);
@@ -1501,8 +1509,7 @@ test("an admin imports a Plane project, matches its people, and can undo it", as
   await expect(admin.locator("[data-task]")).toHaveCount(0);
   await admin.goto(`/w/${slug}/b/SHOP/settings#advanced`);
   await admin.getByLabel("Type SHOP to confirm").fill("SHOP");
-  await admin.getByRole("button", { name: "Delete board" }).click();
-  await expect(admin).toHaveURL(new RegExp(`${board}$`));
+  await deleteImportedBoard();
 });
 
 test("an admin imports a Jira project", async () => {
@@ -1530,8 +1537,7 @@ test("an admin imports a Jira project", async () => {
   // Leaves the workspace as the later tests expect it.
   await admin.goto(`/w/${slug}/b/PIER/settings#advanced`);
   await admin.getByLabel("Type PIER to confirm").fill("PIER");
-  await admin.getByRole("button", { name: "Delete board" }).click();
-  await expect(admin).toHaveURL(new RegExp(`${board}$`));
+  await deleteImportedBoard();
 });
 
 test("an import interrupted part-way continues where it stopped", async () => {
@@ -1572,8 +1578,7 @@ test("an import interrupted part-way continues where it stopped", async () => {
   await admin.unroute("**/import");
   await admin.goto(`/w/${slug}/b/SHOP/settings#advanced`);
   await admin.getByLabel("Type SHOP to confirm").fill("SHOP");
-  await admin.getByRole("button", { name: "Delete board" }).click();
-  await expect(admin).toHaveURL(new RegExp(`${board}$`));
+  await deleteImportedBoard();
 });
 
 test("archiving, restoring, deleting a column and deleting the board", async () => {

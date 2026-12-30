@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { email, OPERATOR, run, shortcut, signIn } from "./helpers";
+import { email, OPERATOR, run, shortcut, shot, signIn } from "./helpers";
 
 // Keep this suite's operator logins in their own per-client email-code window.
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "10.0.0.9" } });
@@ -33,7 +33,28 @@ test("a client joins just one board, manages tasks and loses access on removal",
   await title.press("Enter");
   await expect(title).toHaveValue("");
   await expect(client.locator("[data-saving]")).toHaveCount(0);
+  await client.locator("[data-task]", { hasText: "Review the new homepage" }).press("Enter");
+  const panel = client.getByRole("dialog");
+  await panel.getByRole("button", { name: "Assign", exact: true }).click();
+  await client.getByRole("menuitemcheckbox", { name: "Chris Client" }).click();
+  await client.keyboard.press("Escape");
+  await panel.getByLabel("Due date", { exact: true }).fill("2020-02-03");
+  await panel.getByLabel("Due date", { exact: true }).blur();
+  await expect(client.locator("[data-saving]")).toHaveCount(0);
   await client.goto("/");
+  await expect(client).toHaveURL(`/w/${slug}`);
+  const mine = client.getByRole("region", { name: "My tasks" });
+  await expect(mine.getByRole("button", { name: /Overdue.*1/ })).toBeVisible();
+  await shot(client, "workspace-home");
+  await client.setViewportSize({ width: 375, height: 812 });
+  await mine.getByRole("button", { name: /Today/ }).click();
+  await expect(mine.getByText("Nothing due today.")).toBeVisible();
+  await mine.getByRole("button", { name: /Overdue/ }).click();
+  await shot(client, "workspace-home-mobile");
+  await mine.getByRole("link", { name: /Review the new homepage/ }).click();
+  await expect(panel.getByLabel("Title")).toHaveValue("Review the new homepage");
+  await client.goBack();
+  await client.getByRole("region", { name: "My boards" }).getByRole("link", { name: /Website/ }).click();
   await expect(client.locator("[data-task]", { hasText: "Review the new homepage" })).toBeVisible();
   await page.reload();
   page.once("dialog", (dialog) => dialog.accept());
