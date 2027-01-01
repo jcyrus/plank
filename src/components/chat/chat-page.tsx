@@ -119,7 +119,7 @@ export function ChatPage(props: Props) {
     <div className="flex h-[calc(100dvh-5.25rem)] flex-col md:h-[calc(100dvh-2.5rem)]">
       <BoardHeader slug={slug} board={board} chat />
       <div className="grid min-h-0 flex-1 gap-3 pt-4 max-md:grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[14rem_minmax(0,1fr)] md:gap-6">
-        <aside aria-label="Your chats" className="plank-scroll max-md:hidden md:overflow-y-auto">
+        <aside aria-label="Your chats" className="plank-scroll max-md:hidden md:-m-1 md:overflow-y-auto md:p-1">
           {list}
         </aside>
         <Button variant="outline" size="sm" className="justify-self-start md:hidden" onClick={() => setListOpen(true)}>
@@ -172,6 +172,8 @@ function Thread({ slug, board, offer, chat: saved, missing, columns, labels, peo
   return (
     <DraftBoardContext value={draftBoard}>
       <section aria-label="Chat" className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card/50 text-[13.5px]">
+        {/* A new chat has its own heading, in sight. */}
+        {chat.messages.length > 0 && <h1 className="sr-only">{saved?.title ?? `Chat about ${board.name}`}</h1>}
         {missing && <p className="border-b border-border/80 px-4 py-3 text-muted-foreground">That chat was deleted, or belongs to someone else. You can start a new one here.</p>}
         <Conversation
           chat={chat}
@@ -226,7 +228,7 @@ function ChatRow({ slug, href, chat, open, onOpen, onDeleting }: RowProps) {
           href={href}
           aria-current={open ? "page" : undefined}
           onClick={onOpen}
-          className="min-w-0 flex-1 truncate rounded-[8px] px-2.5 py-1.5 text-[13px] outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
+          className="min-w-0 flex-1 truncate rounded-[8px] px-2.5 py-1.5 text-[13px] outline-none pointer-coarse:py-2.5 focus-visible:ring-3 focus-visible:ring-ring/40"
         >
           {chat.title}
         </Link>

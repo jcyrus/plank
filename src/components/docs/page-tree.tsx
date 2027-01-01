@@ -50,7 +50,7 @@ function Level({ parentId, below, closed, onToggle, ...props }: Props & { parent
   const pathname = usePathname();
   const { slug, boardKey, boardId, pages, canEdit, onOpen } = props;
   return (
-    <ul className={cn("grid gap-px", parentId && "ml-3 border-l border-border/70 pl-1.5")}>
+    <ul className={cn("grid grid-cols-[minmax(0,1fr)] gap-px", parentId && "ml-3 border-l border-border/70 pl-1.5")}>
       {below.get(parentId)?.map((page) => {
         const href = `/w/${slug}/b/${boardKey}/docs/${page.id}`;
         const active = pathname === href;
@@ -58,7 +58,7 @@ function Level({ parentId, below, closed, onToggle, ...props }: Props & { parent
         const expanded = !closed.has(page.id);
         return (
           <li key={page.id}>
-            <div className={cn("group/page flex items-center rounded-lg transition-colors hover:bg-foreground/[0.045]", active && "bg-foreground/[0.07]")}>
+            <div className={cn("group/page flex items-center rounded-[8px] pl-1 transition-colors hover:bg-foreground/[0.045]", active && "bg-foreground/[0.07]")}>
               {nested ? (
                 <button
                   type="button"
@@ -79,7 +79,7 @@ function Level({ parentId, below, closed, onToggle, ...props }: Props & { parent
                 aria-current={active ? "page" : undefined}
                 onClick={onOpen}
                 className={cn(
-                  "flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1.5 pr-1 text-[13px] text-muted-foreground -outline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+                  "flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1.5 pr-1 text-[13px] pointer-coarse:py-2.5 text-muted-foreground -outline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
                   active && "font-medium text-foreground",
                 )}
               >

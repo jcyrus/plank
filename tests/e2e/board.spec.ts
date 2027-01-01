@@ -131,6 +131,18 @@ test("narrow pages center within the workspace and fit mobile screens", async ()
   }
 });
 
+test("the keyboard can skip the sidebar", async () => {
+  await admin.goto(board);
+  await expect(admin.getByRole("heading", { name: "Website", level: 1 })).toBeVisible();
+  const skip = admin.getByRole("link", { name: "Skip to content" });
+  await expect(skip).not.toBeInViewport();
+  await admin.keyboard.press("Tab");
+  await expect(skip).toBeFocused();
+  await expect(skip).toBeInViewport();
+  await admin.keyboard.press("Enter");
+  await expect(admin.getByRole("main")).toBeFocused();
+});
+
 test("a workspace viewer administers a restricted board without workspace privileges", async () => {
   await admin.goto(`/w/${slug}/settings#members`);
   const options = admin.getByRole("button", { name: "Board options for Website" });
@@ -152,12 +164,19 @@ test("a workspace viewer administers a restricted board without workspace privil
   await role.selectOption("viewer");
   await expect(admin.getByRole("button", { name: "Board access for Vic Viewer: Website" })).toBeVisible();
   await admin.setViewportSize({ width: 390, height: 844 });
-  await expect(options).toHaveCSS("opacity", "1");
+  await expect(options).toBeHidden();
   await admin.screenshot({ path: "test-results/people-mobile.png", fullPage: true });
+  await admin.getByRole("button", { name: /^Menu/ }).click();
+  await expect(options).toHaveCSS("opacity", "1");
   await expect.poll(() => admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   const boardsNav = await admin.getByRole("navigation", { name: "Boards" }).boundingBox();
   const workspaceNav = await admin.getByRole("navigation", { name: "Workspace", exact: true }).boundingBox();
-  expect(boardsNav!.x + boardsNav!.width).toBeLessThanOrEqual(workspaceNav!.x);
+  expect(boardsNav!.y + boardsNav!.height).toBeLessThanOrEqual(workspaceNav!.y);
+  await admin.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: "Members" }).click();
+  await expect(admin).toHaveURL(`/w/${slug}/members`);
+  await expect(admin.getByRole("dialog", { name: "Menu" })).toHaveCount(0);
+  await admin.goto(`/w/${slug}/settings#members`);
+  await admin.getByRole("button", { name: "Board access for Vic Viewer: Website" }).click();
   await admin.setViewportSize({ width: 1280, height: 800 });
   await admin.screenshot({ path: "test-results/people.png", fullPage: true });
   admin.once("dialog", (dialog) => dialog.accept());

@@ -77,7 +77,7 @@ export function FilterBar({ button, saved, onSave, filters, onChange, people, la
             />
           }
         >
-          <ListFilterIcon /> Filter
+          <ListFilterIcon /> <span className="max-sm:sr-only">Filter</span>
           {count > 0 && (
             <>
               <span className="sr-only"> ({count})</span>

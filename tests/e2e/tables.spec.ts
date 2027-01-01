@@ -92,6 +92,7 @@ test("a table is built with typed columns and survives a reload", async () => {
   await expect(admin.getByRole("link", { name: "zeta.test/login" })).toHaveAttribute("href", "https://zeta.test/login");
 
   await expect(cell(admin, "Owner of Zeta: Olive Operator")).toBeVisible();
+  await expect(admin.locator("[data-saving]")).toHaveCount(0);
   await expect.poll(async () => {
     await admin.reload();
     return admin.getByRole("row", { name: /Zeta/ }).innerText();
@@ -282,6 +283,15 @@ test("a table fits a phone and dark mode", async () => {
   // The table scrolls inside its own frame, not the page.
   expect(await admin.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await shot(admin, "table-mobile");
+  // The names stay beside the cells they belong to.
+  const name = firstColumn(admin).first();
+  const before = (await name.boundingBox())!.x;
+  const scrolled = await admin.getByRole("region", { name: "Accounts, table" }).evaluate((region) => {
+    region.scrollLeft = region.scrollWidth;
+    return region.scrollLeft;
+  });
+  expect(scrolled).toBeGreaterThan(50);
+  expect(Math.abs((await name.boundingBox())!.x - before)).toBeLessThan(2);
   await admin.setViewportSize({ width: 1280, height: 720 });
   await admin.evaluate(() => localStorage.setItem("theme", "dark"));
   await admin.goto(address);

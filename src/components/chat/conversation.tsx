@@ -70,6 +70,7 @@ export function Conversation({ chat, offer, intro, starts, more, hints, field, c
             draft={draft}
             busy={busy}
             onChange={(next) => chat.change(draft.id, next)}
+            only={chat.pending.length < 2}
             onAdd={() => chat.add([draft])}
             onDiscard={() => {
               chat.discard(draft.id);
@@ -91,7 +92,6 @@ export function Conversation({ chat, offer, intro, starts, more, hints, field, c
       )}
       {chat.pending.length > 1 && (
         <Button
-          variant="outline"
           disabled={busy || chat.pending.some(({ title, columnId }) => !title.trim() || !columns.some(({ id }) => id === columnId))}
           onClick={() => chat.add(chat.pending)}
         >
@@ -217,7 +217,7 @@ export function Conversation({ chat, offer, intro, starts, more, hints, field, c
                 )}
               </div>
             </div>
-            <AllowanceLink percent={percent} />
+            {percent >= NEARLY_USED && <AllowanceLink percent={percent} />}
           </div>
         </form>
       )}
@@ -225,10 +225,13 @@ export function Conversation({ chat, offer, intro, starts, more, hints, field, c
   );
 }
 
+/** From here on, the allowance is worth a mention while writing. Until then the sidebar shows it. */
+const NEARLY_USED = 80;
+
 function AllowanceLink({ percent }: { percent: number }) {
   const { slug } = useDraftBoard();
   return (
-    <Link href={`/w/${slug}/assistants`} className="justify-self-start text-[11.5px] text-muted-foreground tabular-nums underline-offset-4 hover:underline">
+    <Link href={`/w/${slug}/assistants`} className="touch-target relative justify-self-start py-1 text-[11.5px] text-muted-foreground tabular-nums underline-offset-4 hover:underline">
       {percent}% of your monthly allowance used
     </Link>
   );
@@ -271,7 +274,7 @@ function Sources({ sources }: { sources: Source[] }) {
           <li key={source.kind === "task" ? source.key : source.id} className="min-w-0">
             <Link
               href={source.kind === "task" ? taskPath(slug, boardKey, source.number) : `/w/${slug}/b/${boardKey}/docs/${source.id}`}
-              className="flex max-w-64 items-center gap-1.5 rounded-full border border-border/80 bg-card px-2.5 py-1 outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/40"
+              className="touch-target relative flex max-w-64 items-center gap-1.5 rounded-full border border-border/80 bg-card px-2.5 py-1 outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/40"
             >
               <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
               {source.kind === "task" && <span className="shrink-0 font-mono text-[11px]">{source.key}</span>}

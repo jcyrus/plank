@@ -21,9 +21,11 @@ interface Props {
   onChange: (next: Partial<ShownDraft>) => void;
   onAdd: () => void;
   onDiscard: () => void;
+  /** The only draft, so adding it is the main thing to do. Otherwise that is adding them all. */
+  only: boolean;
 }
 
-export function DraftCard({ draft, busy, onChange, onAdd, onDiscard }: Props) {
+export function DraftCard({ draft, busy, onChange, onAdd, onDiscard, only }: Props) {
   const { slug, boardKey, columns, labels, people, openTask } = useDraftBoard();
   const [editing, setEditing] = useState(false);
   const column = columns.find(({ id }) => id === draft.columnId);
@@ -107,11 +109,11 @@ export function DraftCard({ draft, busy, onChange, onAdd, onDiscard }: Props) {
             <Hint key={note}>{note}</Hint>
           ))}
           <div className="flex items-center gap-1.5">
-            <Button size="sm" disabled={draft.adding || !draft.title.trim() || !column} aria-label={`Add ${draft.title}`} onClick={onAdd}>
+            <Button size="sm" variant={only ? "default" : "outline"} disabled={draft.adding || !draft.title.trim() || !column} aria-label={`Add ${draft.title}`} onClick={onAdd}>
               <PlusIcon /> {draft.adding ? "Adding" : "Add"}
             </Button>
             {!draft.error && (
-              <Button size="sm" variant="outline" aria-label={`${open ? "Finish editing" : "Edit"} ${draft.title}`} onClick={() => setEditing(!editing)}>
+              <Button size="sm" variant="ghost" aria-label={`${open ? "Finish editing" : "Edit"} ${draft.title}`} onClick={() => setEditing(!editing)}>
                 {open ? <CheckIcon /> : <PencilIcon />} {open ? "Done" : "Edit"}
               </Button>
             )}

@@ -181,6 +181,7 @@ function TableTitle({ slug, page, isNew, onDone }: { slug: string; page: PageDet
   }
   return (
     <div className="grid flex-1 gap-1.5">
+      <h1 className="sr-only">Rename table</h1>
       <Input
         autoFocus
         aria-label="Table title"
@@ -273,6 +274,7 @@ function PageEditor({ slug, page, start, isNew, rendered, onDone }: { slug: stri
 
   return (
     <section aria-label="Edit page" className="grid gap-3" data-saving={pending || undefined}>
+      <h1 className="sr-only">Edit page</h1>
       {theirs && (
         <div role="alert" className="grid gap-2 rounded-xl border border-destructive/40 p-3.5">
           <p className="text-destructive">Someone else changed this page while you were editing, so yours is not saved. This is theirs:</p>

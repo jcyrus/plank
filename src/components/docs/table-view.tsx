@@ -79,7 +79,7 @@ function useSteady<T>(value: T): T {
 
 /** A table whose cells are edited in place. Keys work as in a board's list view. */
 export function TableView({ slug, pageId, title, table, canEdit }: Props) {
-  const { mutate, error, dismiss } = useMutation();
+  const { mutate, pending, error, dismiss } = useMutation();
   /** Apart from the rest, as leaving a cell for the Add row button saves that cell first. */
   const adding = useMutation();
   const columns = useSteady(table.columns);
@@ -241,7 +241,7 @@ export function TableView({ slug, pageId, title, table, canEdit }: Props) {
   const inOrder = !sort && !filtering;
 
   return (
-    <div className="grid min-w-0 gap-3">
+    <div className="grid min-w-0 gap-3" data-saving={pending || adding.pending || undefined}>
       <ErrorBanner
         message={refused ?? error ?? adding.error}
         onDismiss={() => {
@@ -268,115 +268,117 @@ export function TableView({ slug, pageId, title, table, canEdit }: Props) {
           </p>
         </div>
       )}
-      {/* Takes focus, so that the arrow keys can scroll it when there is nothing in it to edit. */}
-      <div ref={region} role="region" aria-label={`${title}, table`} tabIndex={0} className="plank-scroll overflow-x-auto rounded-2xl border border-border/80 bg-card shadow-(--card-shadow) outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <table ref={body} onClick={onClick} onKeyDown={onKeyDown} className="w-max min-w-full border-separate border-spacing-0 text-[13px]">
-          <thead>
-            <tr>
-              {columns.map((column, index) => {
-                const sorted = sort?.columnId === column.id ? (sort.descending ? "descending" : "ascending") : undefined;
-                const Arrow = sorted === "descending" ? ArrowDownIcon : ArrowUpIcon;
-                return (
-                  <th key={column.id} scope="col" aria-sort={sorted} className={cn("h-9.5 border-b bg-sidebar p-0 text-left text-[11.5px] font-semibold text-muted-foreground", WIDTHS[column.type])}>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        data-column={column.id}
-                        aria-label={`${column.name}, column options`}
-                        className="flex h-full min-h-9.5 w-full items-center gap-1 px-2.5 text-left -outline-offset-2 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-expanded:bg-foreground/8"
-                      >
-                        <span className={cn("max-w-60 truncate", sorted && "text-foreground", column.type === "number" && "ml-auto")}>{column.name}</span>
-                        {sorted && <Arrow aria-hidden className="size-3.5 shrink-0 text-primary-text" />}
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent className="w-48">
-                        <DropdownMenuItem onClick={() => setSort({ columnId: column.id, descending: false })}>
-                          <ArrowUpIcon /> Sort ascending
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => setSort({ columnId: column.id, descending: true })}>
-                          <ArrowDownIcon /> Sort descending
-                        </DropdownMenuItem>
-                        {sorted && (
-                          <DropdownMenuItem onClick={() => setSort(null)}>
-                            <XIcon /> Clear sort
+      <div className="@container min-w-0">
+        {/* Takes focus, so that the arrow keys can scroll it when there is nothing in it to edit. */}
+        <div ref={region} role="region" aria-label={`${title}, table`} tabIndex={0} className="plank-scroll scroll-pr-10 scroll-pl-48 overflow-x-auto rounded-2xl @max-xl:scroll-pl-36 border border-border/80 bg-card shadow-(--card-shadow) outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <table ref={body} onClick={onClick} onKeyDown={onKeyDown} className="w-max min-w-full border-separate border-spacing-0 text-[13px]">
+            <thead>
+              <tr>
+                {columns.map((column, index) => {
+                  const sorted = sort?.columnId === column.id ? (sort.descending ? "descending" : "ascending") : undefined;
+                  const Arrow = sorted === "descending" ? ArrowDownIcon : ArrowUpIcon;
+                  return (
+                    <th key={column.id} scope="col" aria-sort={sorted} className={cn("h-9.5 border-b bg-sidebar p-0 text-left text-[11.5px] font-semibold text-muted-foreground", WIDTHS[column.type], index === 0 && FIRST)}>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          data-column={column.id}
+                          aria-label={`${column.name}, column options`}
+                          className="flex h-full min-h-9.5 w-full pointer-coarse:min-h-11 items-center gap-1 px-2.5 text-left -outline-offset-2 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-expanded:bg-foreground/8"
+                        >
+                          <span className={cn("max-w-60 truncate", sorted && "text-foreground", column.type === "number" && "ml-auto")}>{column.name}</span>
+                          {sorted && <Arrow aria-hidden className="size-3.5 shrink-0 text-primary-text" />}
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent className="w-48">
+                          <DropdownMenuItem onClick={() => setSort({ columnId: column.id, descending: false })}>
+                            <ArrowUpIcon /> Sort ascending
                           </DropdownMenuItem>
-                        )}
-                        {canEdit && (
-                          <>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem onClick={() => askColumn(column.id)}>
-                              <PencilIcon /> Edit column
+                          <DropdownMenuItem onClick={() => setSort({ columnId: column.id, descending: true })}>
+                            <ArrowDownIcon /> Sort descending
+                          </DropdownMenuItem>
+                          {sorted && (
+                            <DropdownMenuItem onClick={() => setSort(null)}>
+                              <XIcon /> Clear sort
                             </DropdownMenuItem>
-                            <DropdownMenuItem
-                              disabled={index === 0}
-                              onClick={() => mutate(() => moveColumnAction(slug, { pageId, columnId: column.id, aboveId: null, belowId: columns[index - 1]!.id }))}
-                            >
-                              <ArrowLeftIcon /> Move left
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              disabled={index === columns.length - 1}
-                              onClick={() => mutate(() => moveColumnAction(slug, { pageId, columnId: column.id, aboveId: columns[index + 1]!.id, belowId: null }))}
-                            >
-                              <ArrowRightIcon /> Move right
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem variant="destructive" disabled={columns.length === 1} onClick={() => ask("column", column.id)}>
-                              <Trash2Icon /> Delete column
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                          )}
+                          {canEdit && (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem onClick={() => askColumn(column.id)}>
+                                <PencilIcon /> Edit column
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                disabled={index === 0}
+                                onClick={() => mutate(() => moveColumnAction(slug, { pageId, columnId: column.id, aboveId: null, belowId: columns[index - 1]!.id }))}
+                              >
+                                <ArrowLeftIcon /> Move left
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                disabled={index === columns.length - 1}
+                                onClick={() => mutate(() => moveColumnAction(slug, { pageId, columnId: column.id, aboveId: columns[index + 1]!.id, belowId: null }))}
+                              >
+                                <ArrowRightIcon /> Move right
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem variant="destructive" disabled={columns.length === 1} onClick={() => ask("column", column.id)}>
+                                <Trash2Icon /> Delete column
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </th>
+                  );
+                })}
+                {canEdit && (
+                  <th scope="col" className="sticky right-0 z-10 h-9.5 w-10 border-b bg-sidebar p-0">
+                    <button
+                      type="button"
+                      aria-label="Add column"
+                      title="Add column"
+                      disabled={columns.length >= MAX_COLUMNS}
+                      onClick={() => askColumn(null)}
+                      className="grid h-9.5 w-10 place-items-center pointer-coarse:h-11 text-muted-foreground -outline-offset-2 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40"
+                    >
+                      <PlusIcon aria-hidden className="size-4" />
+                    </button>
                   </th>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {drawn.map((row) => {
+                const column = editing?.rowId === row.id ? columnOf(editing.columnId) : undefined;
+                return (
+                  <Row
+                    key={row.id}
+                    row={row}
+                    columns={columns}
+                    people={people}
+                    canEdit={canEdit}
+                    editing={column?.id ?? null}
+                    onDone={
+                      column && !editing?.menuAt
+                        ? (value, byKey, problem) => {
+                            if (byKey) returnTo.current = { cell: cellAt(row.id, column.id) };
+                            setEditing(null);
+                            if (problem) setRefused(problem);
+                            else if (value !== undefined) save(row.id, column, value);
+                          }
+                        : undefined
+                    }
+                  />
                 );
               })}
-              {canEdit && (
-                <th scope="col" className="sticky right-0 z-10 h-9.5 w-10 border-b bg-sidebar p-0">
-                  <button
-                    type="button"
-                    aria-label="Add column"
-                    title="Add column"
-                    disabled={columns.length >= MAX_COLUMNS}
-                    onClick={() => askColumn(null)}
-                    className="grid h-9.5 w-10 place-items-center text-muted-foreground -outline-offset-2 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40"
-                  >
-                    <PlusIcon aria-hidden className="size-4" />
-                  </button>
-                </th>
+              {drawn.length === 0 && (
+                <tr>
+                  <td colSpan={columns.length + (canEdit ? 1 : 0)} className="px-2.5 py-3 text-muted-foreground">
+                    {filtering ? "No rows match." : "No rows yet."}
+                  </td>
+                </tr>
               )}
-            </tr>
-          </thead>
-          <tbody>
-            {drawn.map((row) => {
-              const column = editing?.rowId === row.id ? columnOf(editing.columnId) : undefined;
-              return (
-                <Row
-                  key={row.id}
-                  row={row}
-                  columns={columns}
-                  people={people}
-                  canEdit={canEdit}
-                  editing={column?.id ?? null}
-                  onDone={
-                    column && !editing?.menuAt
-                      ? (value, byKey, problem) => {
-                          if (byKey) returnTo.current = { cell: cellAt(row.id, column.id) };
-                          setEditing(null);
-                          if (problem) setRefused(problem);
-                          else if (value !== undefined) save(row.id, column, value);
-                        }
-                      : undefined
-                  }
-                />
-              );
-            })}
-            {drawn.length === 0 && (
-              <tr>
-                <td colSpan={columns.length + (canEdit ? 1 : 0)} className="px-2.5 py-3 text-muted-foreground">
-                  {filtering ? "No rows match." : "No rows yet."}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+            </tbody>
+          </table>
+        </div>
       </div>
       <div className="flex flex-wrap gap-2">
         {canEdit && (
@@ -512,7 +514,9 @@ const WIDTHS: Record<ColumnType, string> = {
   person: "min-w-36",
   link: "min-w-44",
 };
-const CELL = "flex min-h-9.5 w-full min-w-0 items-center px-2.5 py-1.5 text-left -outline-offset-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring";
+/** Stays in view while the rest scrolls sideways, so that each row can be told apart. Narrow where there is little room. */
+const FIRST = "sticky left-0 z-10 @max-xl:w-36 @max-xl:min-w-36 @max-xl:max-w-36 @max-xl:border-r";
+const CELL = "flex min-h-9.5 pointer-coarse:min-h-11 w-full min-w-0 items-center px-2.5 py-1.5 text-left -outline-offset-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring";
 
 /** Nothing for the value leaves the cell as it was. */
 type Done = (value: CellValue | null | undefined, byKey: boolean, problem?: string) => void;
@@ -533,8 +537,8 @@ const Row = memo(
     const name = (first && cellText(first, row.cells[first.id], people)) || "untitled row";
     return (
       <tr data-row={row.id} className="group/row transition-colors last:[&>td]:border-b-0 hover:bg-foreground/[0.025]">
-        {columns.map((column) => (
-          <td key={column.id} className={cn("h-px border-b p-0 align-top", WIDTHS[column.type])}>
+        {columns.map((column, index) => (
+          <td key={column.id} className={cn("h-px border-b p-0 align-top", WIDTHS[column.type], index === 0 && cn(FIRST, "bg-card"))}>
             {editing === column.id && onDone ? (
               <TextCell label={`${column.name} of ${name}`} column={column} value={row.cells[column.id]} onDone={onDone} />
             ) : (
@@ -550,7 +554,7 @@ const Row = memo(
               data-cell="menu"
               aria-haspopup="menu"
               aria-label={`Options for ${name}`}
-              className="grid h-9.5 w-10 place-items-center text-muted-foreground -outline-offset-2 transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-hover/row:opacity-100 [@media(hover:hover)]:opacity-0"
+              className="grid h-9.5 w-10 place-items-center pointer-coarse:h-11 text-muted-foreground -outline-offset-2 transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-hover/row:opacity-100 [@media(hover:hover)]:opacity-0"
             >
               <EllipsisIcon aria-hidden className="size-4" />
             </button>

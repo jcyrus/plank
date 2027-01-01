@@ -1,6 +1,6 @@
 "use client";
 
-import { ArchiveIcon, FilesIcon, PlusIcon, Table2Icon } from "lucide-react";
+import { ArchiveIcon, FilesIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import { ErrorBanner } from "@/components/board/task-bits";
@@ -26,41 +26,39 @@ export function DocsFrame({ slug, boardId, boardKey, pages, guest, canEdit, chil
   const [open, setOpen] = useState(false);
   const { create, pending, error, dismiss } = useNewPage(slug, boardId, boardKey);
   const list = (
-    <div className="grid content-start gap-2">
+    <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2">
+      {canEdit && (
+        <div className="grid grid-cols-2 gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={pending}
+            onClick={() => {
+              setOpen(false);
+              create();
+            }}
+          >
+            <PlusIcon /> New page
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={pending}
+            onClick={() => {
+              setOpen(false);
+              create({ kind: "table" });
+            }}
+          >
+            <PlusIcon /> New table
+          </Button>
+        </div>
+      )}
       <PageTree slug={slug} boardId={boardId} boardKey={boardKey} pages={pages} canEdit={canEdit} onOpen={() => setOpen(false)} />
-      {canEdit && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="justify-start text-muted-foreground"
-          disabled={pending}
-          onClick={() => {
-            setOpen(false);
-            create();
-          }}
-        >
-          <PlusIcon /> New page
-        </Button>
-      )}
-      {canEdit && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="-mt-2 justify-start text-muted-foreground"
-          disabled={pending}
-          onClick={() => {
-            setOpen(false);
-            create({ kind: "table" });
-          }}
-        >
-          <Table2Icon /> New table
-        </Button>
-      )}
       {!guest && (
         <Link
           href={`/w/${slug}/b/${boardKey}/docs/archive`}
           onClick={() => setOpen(false)}
-          className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "justify-start text-muted-foreground")}
+          className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "justify-start gap-[5px] pl-2 text-muted-foreground")}
         >
           <ArchiveIcon /> Archived pages
         </Link>
@@ -68,8 +66,8 @@ export function DocsFrame({ slug, boardId, boardKey, pages, guest, canEdit, chil
     </div>
   );
   return (
-    <div className="grid gap-4 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-8">
-      <aside aria-label="Knowledgebase pages" className="max-md:hidden md:sticky md:top-20 md:max-h-[calc(100dvh-6rem)] md:self-start md:overflow-y-auto plank-scroll">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-6">
+      <aside aria-label="Knowledgebase pages" className="max-md:hidden md:-m-1 md:p-1 md:sticky md:top-16 md:max-h-[calc(100dvh-5rem)] md:self-start md:overflow-y-auto plank-scroll">
         {list}
       </aside>
       <Button variant="outline" size="sm" className="justify-self-start md:hidden" onClick={() => setOpen(true)}>

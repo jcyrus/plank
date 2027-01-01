@@ -94,6 +94,12 @@ export function WorkspaceShell({ sidebar, children }: { sidebar: ReactNode; chil
 
   return (
     <SidebarContext value={{ collapsed, toggle, setCollapsed }}>
+      <a
+        href="#main"
+        className="fixed top-2 left-2 z-50 -translate-y-16 rounded-[9px] bg-primary px-3.5 py-2 text-[13.5px] font-medium text-primary-foreground outline-none focus:translate-y-0 focus-visible:ring-3 focus-visible:ring-ring/40"
+      >
+        Skip to content
+      </a>
       <div
         data-sidebar-collapsed={collapsed || undefined}
         className={cn(
@@ -109,7 +115,7 @@ export function WorkspaceShell({ sidebar, children }: { sidebar: ReactNode; chil
         >
           {sidebar}
         </div>
-        <main className="relative min-w-0 p-4 md:px-6 md:py-5">
+        <main id="main" tabIndex={-1} className="relative outline-none min-w-0 p-4 md:px-6 md:py-5">
           {collapsed && (
             <div className="mb-3 max-md:hidden group-has-[[data-inline-sidebar-reveal]]/shell:hidden">
               <SidebarRevealButton className="glass-chrome border shadow-xs" />

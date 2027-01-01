@@ -229,3 +229,18 @@ test("the knowledgebase fits a phone and dark mode", async () => {
   await admin.goto(board);
   await shot(admin, "board-tabs");
 });
+
+test("a long title leaves room for the page's options", async () => {
+  await admin.setViewportSize({ width: 1280, height: 720 });
+  await admin.goto(docs);
+  const title = "Everything a new designer or developer needs to read in the first week";
+  await admin.getByRole("button", { name: "New page" }).click();
+  await admin.getByLabel("Page title").fill(title);
+  await admin.getByRole("button", { name: "Save page" }).click();
+  await expect(heading(admin, title)).toBeVisible();
+  const fits = await tree(admin).evaluate((nav) => {
+    const edge = nav.getBoundingClientRect().right;
+    return [...nav.querySelectorAll("a, button")].every((one) => one.getBoundingClientRect().right <= edge + 1);
+  });
+  expect(fits).toBe(true);
+});

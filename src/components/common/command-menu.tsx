@@ -167,7 +167,7 @@ export function CommandMenu({ slug, boards, isAdmin }: Props) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex h-8.5 items-center gap-2 rounded-[9px] bg-card/85 px-2.5 text-[13px] text-muted-foreground shadow-[0_1px_2px_rgba(15,23,42,0.04),0_0_0_1px_rgba(15,23,42,0.06)] -outline-offset-2 transition-[color,background-color,box-shadow] duration-150 hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:size-8 max-md:justify-center max-md:bg-transparent max-md:px-0 max-md:shadow-none dark:bg-white/[0.06] dark:shadow-[0_0_0_1px_rgba(255,255,255,0.07)] dark:hover:bg-white/[0.1]"
+        className="flex h-8.5 items-center gap-2 rounded-[9px] bg-card/85 px-2.5 text-[13px] text-muted-foreground shadow-[0_1px_2px_rgba(15,23,42,0.04),0_0_0_1px_rgba(15,23,42,0.06)] -outline-offset-2 transition-[color,background-color,box-shadow] duration-150 hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:size-8 pointer-coarse:max-md:size-9 touch-target relative max-md:ml-auto max-md:justify-center max-md:bg-transparent max-md:px-0 max-md:shadow-none dark:bg-white/[0.06] dark:shadow-[0_0_0_1px_rgba(255,255,255,0.07)] dark:hover:bg-white/[0.1]"
       >
         <SearchIcon className="size-3.5 shrink-0" />
         <span className="max-md:sr-only">Search</span>
@@ -211,7 +211,7 @@ export function CommandMenu({ slug, boards, isAdmin }: Props) {
                   if (settled) run(commands[index]);
                   else submitted.current = query;
                 }}
-                className="w-full bg-transparent py-3.5 text-[15px] outline-none placeholder:text-muted-foreground/80"
+                className="w-full bg-transparent py-3.5 text-[15px] outline-none placeholder:text-muted-foreground"
               />
               <kbd
                 aria-hidden
@@ -226,7 +226,7 @@ export function CommandMenu({ slug, boards, isAdmin }: Props) {
                 return (
                   <li key={`${command.group}-${command.id}`} role="presentation">
                     {command.group !== commands[i - 1]?.group && (
-                      <div aria-hidden className="px-2.5 pt-2.5 pb-1 text-[11px] font-semibold text-muted-foreground/85">
+                      <div aria-hidden className="px-2.5 pt-2.5 pb-1 text-[11px] font-semibold text-muted-foreground">
                         {command.group}
                       </div>
                     )}
