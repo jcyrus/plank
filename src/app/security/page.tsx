@@ -7,7 +7,9 @@ import { Methods } from "./methods";
 
 export const metadata = { title: "Sign-in methods" };
 
-export default async function SecurityPage() {
+export default async function SecurityPage({ searchParams }: PageProps<"/security">) {
+  const { from } = await searchParams;
+  const setup = from === "setup";
   const user = await requireUser();
   const auth = await getAuth();
   const request = { headers: await headers() };
@@ -18,7 +20,7 @@ export default async function SecurityPage() {
       <p className="break-all text-muted-foreground">{user.email}</p>
       <Methods hasPassword={accounts.some(account => account.providerId === "credential")}
         passkeys={keys.map(({ id, name, createdAt }) => ({ id, name: name || `Passkey added ${createdAt.toISOString().slice(0, 10)}` }))} />
-      <Link href="/" className="text-primary">Back to Plank</Link>
+      <Link href={setup ? "/operator/setup" : from === "operator" ? "/operator" : "/"} className="text-primary">{setup ? "Back to setup" : from === "operator" ? "Back to administration" : "Back to Plank"}</Link>
     </Gate>
   );
 }

@@ -23,6 +23,75 @@ pnpm dev
 
 Open http://localhost:3000 and sign in with that address. Local email arrives at http://localhost:8026.
 
+## First operator sign-in
+
+After migrations, run `pnpm plank:bootstrap --email you@example.com` with the address you control.
+Keep the database owner connection out of the running app. Bootstrap creates the account
+if needed and grants instance operator access immediately, including to an existing account.
+Running it for a different address adds another operator. Signing in first does not grant this role.
+
+1. Open `/login`, enter the bootstrapped address and choose **Email me a code**. Bootstrap itself
+   sends no email and sets no password.
+2. Use the email link or enter the eight-digit code within 10 minutes. Save your name if prompted.
+3. Choose **Set up Plank** or open `/operator/setup` to add a passkey, test email and check optional file storage.
+   You can return here through **Instance administration → Setup and diagnostics**.
+4. Choose **New workspace** to create a workspace you administer. From any workspace, return through
+   **Your account → Instance administration**.
+
+The email check sends only to your signed-in address. Confirm delivery in your inbox. The storage check
+uploads a temporary five-byte object under `check/`, reads it back and deletes it. These checks run
+on the server, at most once per operator per service per minute. For browser upload permissions,
+use the [full storage check](docs/deploy-vercel.md#3-file-storage-cloudflare-r2-optional).
+
+### Set up a new operator when email delivery is unavailable
+
+In a private terminal, run `pnpm plank:bootstrap --email you@example.com --setup-link` with a **new**
+address you control. Along with the migration connection, supply the app’s `APP_URL`, `AUTH_SECRET`
+and `AUTH_DATABASE_URL`. Use HTTPS or localhost. The running app still needs its normal mail configuration.
+
+The command prints a sign-in link containing a one-time code. Anyone with it can sign in as this operator.
+Keep it out of logs and do not run this option in CI. Open the link and click **Sign in** within 10 minutes,
+then save your name and add a passkey. Existing addresses cannot receive a CLI link. If the link expires,
+use normal email sign-in or bootstrap a different trusted address and revoke the unused operator.
+
+### Manage people and operators
+
+Open **Instance administration → People and operators** (`/operator/people`). This area requires
+a passkey sign-in within the last 10 minutes. If you signed in by email, register a passkey under
+**Sign-in methods**, then sign out and choose **Sign in with a passkey**. Registration alone does
+not unlock the directory. **All workspaces** and **Activity log** require the same recent sign-in.
+The dashboard, setup, workspace creation and AI usage still accept normal sign-in methods.
+
+**Your workspaces** shows your own memberships and guest access. **All workspaces** lets operators
+search the entire instance, view member and admin counts, and edit names and flag colours.
+Changing a workspace here keeps its address and permissions intact. Operators still need the appropriate
+membership or guest access to open boards.
+
+Search by name or email to see accounts across the instance, including email addresses, membership
+counts and active browser session counts. Confirm the address and who controls the account before
+granting access. If the person received a generated password, have them replace it first.
+Select **Manage** next to an account to grant or revoke operator access or end browser sessions.
+Review the email address in the panel before confirming.
+You cannot change your own access. A role change, including a new grant by bootstrap, ends the
+affected person's browser sessions. Existing workspace roles and outside assistant connections stay intact.
+
+**Activity log** (`/operator/activity`) shows the latest 50 operator grants, revocations, administrative browser
+sign-outs and workspace directory edits. Changes from owner commands appear under **Database administrator**.
+
+### Recover operator access
+
+After running migrations, use these commands with `MIGRATION_DATABASE_URL` in the owner environment.
+
+```sh
+pnpm plank:operators list
+pnpm plank:operators signout --email you@example.com
+pnpm plank:operators revoke --email you@example.com
+```
+
+Sign-out clears browser sessions and leaves the role in place. Revocation removes the role and clears
+browser sessions. The command refuses to remove the last operator. If nobody can sign in, bootstrap
+another trusted address and confirm access before revoking the old one.
+
 ## Passwords and passkeys
 
 An instance operator who administers a workspace can open **Members → Add a new member with a password**.
@@ -70,9 +139,9 @@ Resetting a role on a workspace-wide board restores inheritance. Removing someon
 board clears their access, assignments and notifications there. Removing a workspace member deletes
 their board roles too. Rejoining does not restore those grants.
 
-**Operators**, added with `pnpm plank:bootstrap`, can also create workspaces. They cannot see workspaces they
-do not belong to, with one exception: the AI usage page shows them the names of workspaces and people who used AI,
-with totals. It never shows tasks or chats.
+**Operators** can create workspaces and [manage accounts](#manage-people-and-operators) across the instance.
+They need membership or guest access to open a workspace. The AI usage page shows the names of workspaces
+and people who used AI, with totals. It never shows tasks or chats.
 
 ## Knowledgebase
 
@@ -184,7 +253,7 @@ You need PostgreSQL 17 or 18 and a way to send email: a [Resend](https://resend.
 - `DATABASE_URL` must use the role `plank_app`, `AUTH_DATABASE_URL` the role `plank_auth` and
   `WORKER_DATABASE_URL` the role `plank_worker`. Choose a long password for each, using URL-safe characters.
   The migration creates all three roles.
-- `MIGRATION_DATABASE_URL` is the database owner. Give it only to the migration and bootstrap commands,
+- `MIGRATION_DATABASE_URL` is the database owner. Give it only to migration, bootstrap and operator recovery commands,
   never to the running app. Migrations set the role passwords in SQL, so keep `log_statement` at its default
   of `none` if you run your own server.
 - Email carries sign-in codes and invitations. Notifications stay in the inbox, unless a person turns on email

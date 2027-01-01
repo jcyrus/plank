@@ -22,7 +22,15 @@ export default async function HomePage() {
           ? "Each client gets a private workspace with its own boards and members."
           : `You are signed in as ${user.email}. Open the link in your invitation email, or ask a workspace admin to invite you.`}
       </p>
-      <div className="flex gap-2">
+      {operator && (
+        <p className="break-words text-[13px]">
+          You’re signed in as an instance operator (<span className="break-all">{user.email}</span>).{" "}
+          <Link href="/operator/setup" className="text-primary-text underline underline-offset-4">Set up Plank</Link>
+          {" · "}
+          <Link href="/operator" className="text-primary-text underline underline-offset-4">Instance administration</Link>
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
         {operator && (
           <Link href="/workspaces/new" className={buttonVariants()}>
             Create workspace

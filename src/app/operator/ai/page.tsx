@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { ActionForm, Field } from "@/components/common/form";
 import { Meter } from "@/components/common/meter";
+import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { aiService, chatModel } from "@/lib/ai";
 import { requireUser } from "@/lib/auth/session";
@@ -28,14 +28,14 @@ export default async function OperatorAiPage() {
   const spent = cost(chat, limits);
   const service = aiService();
   return (
-    <main className="mx-auto grid w-full max-w-4xl gap-6 px-4 py-8 md:px-6">
+    <>
       <header className="grid gap-1">
-        <Link href="/" className="justify-self-start text-[13px] text-muted-foreground underline-offset-4 hover:underline">
-          Back to your workspaces
-        </Link>
-        <h1>AI usage and limits</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1>AI usage and limits</h1>
+          <a className={buttonVariants({ variant: "outline" })} href="#limits">Edit limits</a>
+        </div>
         <p className="text-muted-foreground">
-          This Plank, {monthName(today)} {today.slice(0, 4)}, in UTC. Starts again on {resetText()}.
+          {monthName(today)} {today.slice(0, 4)} · UTC. Limits reset on {resetText()}.
         </p>
       </header>
 
@@ -53,7 +53,7 @@ export default async function OperatorAiPage() {
         </Card>
       )}
 
-      <dl className="grid overflow-hidden rounded-2xl border border-border/80 bg-card shadow-(--card-shadow) max-md:divide-y md:grid-cols-[1.5fr_1fr_1fr_1fr] md:divide-x">
+      <dl className="grid overflow-hidden rounded-2xl border border-border/80 bg-card shadow-(--card-shadow) max-lg:divide-y lg:grid-cols-[1.5fr_1fr_1fr_1fr] lg:divide-x">
         <Stat name="Tokens used" value={shortTokens(chat.tokens)} suffix={limits ? `of ${shortTokens(limits.instanceTokens)}` : undefined}>
           {limits && (
             <>
@@ -75,7 +75,7 @@ export default async function OperatorAiPage() {
 
       {chat.requests > 0 && <DailyChart days={report.days} />}
 
-      <div className="grid items-start gap-6 md:grid-cols-2">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         <Table
           title="Chat by workspace"
           head={["Workspace", "Tasks", "Tokens", ...(spent ? ["Cost"] : [])]}
@@ -96,7 +96,7 @@ export default async function OperatorAiPage() {
         <Table title="Chat by model" head={["Model", "Requests", "Tokens"]} rows={report.models.map(({ name, requests, tokens }) => [name, requests, shortTokens(tokens)])} />
       )}
 
-      <Card title="Limits and prices">
+      <Card title="Limits and prices" id="limits">
         <p className="text-[13px] text-muted-foreground">
           {service
             ? `Chat uses ${chatModel()?.name} from ${service}. The model and its key are set on the server, not here.`
@@ -108,13 +108,13 @@ export default async function OperatorAiPage() {
         You see names and totals here, never tasks or chats. Outside assistants run on each person&apos;s own plan, so Plank cannot see their
         tokens or cost. A chat that is cut off keeps its full reservation, as its real use is unknown.
       </p>
-    </main>
+    </>
   );
 }
 
-function Card({ title, children }: { title: string; children: ReactNode }) {
+function Card({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
   return (
-    <section className="grid gap-3 rounded-2xl border border-border/80 bg-card p-5 shadow-(--card-shadow)">
+    <section id={id} className="grid scroll-mt-20 gap-3 rounded-2xl border border-border/80 bg-card p-5 shadow-(--card-shadow)">
       <h2>{title}</h2>
       {children}
     </section>

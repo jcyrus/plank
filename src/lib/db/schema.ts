@@ -60,6 +60,15 @@ export const users = pgTable(
   ],
 ).enableRLS();
 
+// Keep the IDs even when an account is deleted.
+export const operatorEvents = pgTable("operator_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  actorId: uuid("actor_id"),
+  targetId: uuid("target_id").notNull(),
+  action: text("action").notNull(),
+  createdAt: createdAt(),
+});
+
 export const sessions = pgTable(
   "sessions",
   {
@@ -67,6 +76,7 @@ export const sessions = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    passkeyVerified: boolean("passkey_verified").notNull().default(false),
     token: text("token").notNull().unique(),
     expiresAt: at("expires_at").notNull(),
     ipAddress: text("ip_address"),

@@ -200,3 +200,14 @@ export async function loadReport(db: Tx): Promise<UsageRow[]> {
     cards: row.cards,
   }));
 }
+
+/** Overview totals without sending individual names or usage rows to the dashboard. */
+export async function monthlyTotals(db: Tx) {
+  const { rows } = await db.execute<{ tokens: string; requests: string; cards: string }>(sql`
+    select sum(input_tokens + output_tokens + reserved_tokens) filter (where source = 'chat') as tokens,
+      sum(requests) filter (where source = 'assistant') as requests, sum(cards) as cards
+    from app.ai_report()
+  `);
+  const row = rows[0];
+  return { tokens: Number(row?.tokens ?? 0), requests: Number(row?.requests ?? 0), cards: Number(row?.cards ?? 0) };
+}

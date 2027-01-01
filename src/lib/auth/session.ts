@@ -12,9 +12,13 @@ export interface CurrentUser {
   email: string;
 }
 
-export const getUser = cache(async (): Promise<CurrentUser | null> => {
+export const getSession = cache(async () => {
   const auth = await getAuth();
-  const session = await auth.api.getSession({ headers: await headers() });
+  return auth.api.getSession({ headers: await headers() });
+});
+
+export const getUser = cache(async (): Promise<CurrentUser | null> => {
+  const session = await getSession();
   return session && { id: session.user.id, name: session.user.name, email: session.user.email };
 });
 

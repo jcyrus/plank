@@ -13,6 +13,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env.local scripts/migrate.ts",
     "plank:export-plane": "tsx scripts/plane-export.ts",
+    "plank:operators": "tsx --env-file-if-exists=.env.local scripts/operators.ts",
     "plank:bootstrap": "tsx --env-file-if-exists=.env.local scripts/bootstrap.ts"
   },
   "dependencies": {
