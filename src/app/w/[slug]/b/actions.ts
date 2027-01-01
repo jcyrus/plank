@@ -1,5 +1,7 @@
 "use server";
 
+import { promptInput, savePrompt } from "@/services/task-prompts";
+import { generatePrompt } from "@/services/generate-prompt";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth/session";
@@ -243,4 +245,19 @@ export async function appendBoardMemoryAction(
     undefined,
     true,
   );
+}
+
+export async function taskPromptAction(slug: string, input: z.input<typeof promptInput>): Promise<ActionState> {
+  const user = await requireUser();
+  return runAction(promptInput, input, async ({ action, taskId, version, content }) => {
+    if (action === "generate") await generatePrompt(user.id, slug, taskId, version);
+    else {
+      if (action === "edit" && !content) return { error: "Enter a prompt." };
+      await withWorkspace(user.id, slug, ctx => savePrompt(ctx, taskId, version, {
+        source: "manual", content: action === "remove" ? null : content!,
+      }));
+    }
+    revalidatePath("/w/[slug]/b/[key]", "page");
+    return {};
+  });
 }

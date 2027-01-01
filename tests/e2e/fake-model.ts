@@ -43,6 +43,13 @@ const server = createServer(async (request, response) => {
   for await (const part of request) body += part;
   const { messages, tools = [] } = JSON.parse(body) as { messages: Message[]; tools?: { function: { name: string } }[] };
   const asked = textOf(messages.findLast(({ role }) => role === "user")!);
+  if (messages.some(m => textOf(m).includes("portable Markdown implementation prompt"))) {
+    return void response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+      id: "prompt", model: "fake-1", created: 1, object: "chat.completion",
+      choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "Inspect local code and verify the fix." } }],
+      usage: { prompt_tokens: 300, completion_tokens: 10, total_tokens: 310 },
+    }));
+  }
   if (asked.includes("fail")) return void response.writeHead(400, { "Content-Type": "application/json" }).end('{"error":{"message":"No"}}');
 
   response.writeHead(200, { "Content-Type": "text/event-stream" });

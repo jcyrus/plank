@@ -40,6 +40,7 @@ import type { Person } from "@/services/boards";
 import type { Comment, TaskDetail } from "@/services/tasks";
 import { useDescriptionImages } from "./use-description-images";
 import { MediaViewer } from "./media-viewer";
+import { TaskAgentPrompt, type PanelPrompt } from "./task-agent-prompt";
 import { Attachments } from "./attachments";
 import { useBoard } from "./board-context";
 import { MentionTextarea } from "./mention-textarea";
@@ -61,6 +62,7 @@ export type TaskFields = Omit<TaskDetail, "comments" | "description" | "descript
 
 /** Everything the server adds. */
 export interface LoadedTask {
+  prompt: PanelPrompt | null;
   task: Omit<TaskDetail, "comments">;
   /** The description. Markdown is rendered on the server and handed over ready to show. */
   rendered: ReactNode;
@@ -300,6 +302,15 @@ export function TaskPanel({ task, loaded }: { task: TaskFields; loaded: LoadedTa
             people={others}
             onDraft={(dirty) => setDraft("description", dirty)}
           />
+
+          {loaded.prompt && <TaskAgentPrompt
+            key={taskId}
+            prompt={loaded.prompt}
+            taskId={taskId}
+            editable={canEdit && !loaded.task.archived}
+            hasDraft={() => drafts.current.has("description") || drafts.current.has("title")}
+            onDraft={dirty => setDraft("prompt", dirty)}
+          />}
 
           <Attachments
             slug={slug}

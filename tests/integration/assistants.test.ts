@@ -1,3 +1,5 @@
+import { claimPrompt, releasePrompt, savePrompt } from "@/services/task-prompts";
+import { sql } from "drizzle-orm";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTenantDb, type WorkspaceContext } from "@/lib/db/context";
@@ -293,7 +295,7 @@ describe("creating tasks", () => {
     expect((await create("viewer")).text).toContain("Viewers can read tasks but not change them.");
     const offered = async (canCreate: boolean) =>
       ((await rpc("member", "tools/list", {}, { canCreate })) as unknown as { result: { tools: { name: string }[] } }).result.tools.map(({ name }) => name);
-    const reading = ["list_workspaces", "list_boards", "get_board", "search_tasks", "get_task", "get_task_context", "get_board_memory"];
+    const reading = ["list_workspaces", "list_boards", "get_board", "search_tasks", "get_task", "get_task_context", "get_board_memory", "get_task_prompt"];
     expect(await offered(true)).toEqual([...reading, "create_task"]);
     expect(await offered(false)).toEqual(reading);
     expect((await call("member", "create_task", { workspace: "alpha", board: "WEB", title: "x" }, { canCreate: false })).error).toBe(true);
@@ -394,6 +396,35 @@ describe("developer workflow", () => {
     await connect("member", [ws.alpha], CLAUDE, ["tasks:create", ...options.scopes]);
     await run("admin", (ctx) => allowAssistantWrites(ctx, { on: true }));
     await create("member", { description: "x".repeat(20001) + " needle" });
+  });
+
+  it("admits one generator, preserves a previous prompt on failure and refuses viewer writes", async () => {
+    const id: string = (await owner.query("select id from tasks where board_id = $1", [board])).rows[0].id;
+    await run("member", ctx => savePrompt(ctx, id, 0, { source: "mcp", content: "Original" }));
+    const attempts = await Promise.allSettled(["member", "admin"].map(who =>
+      run(who as Who, ctx => claimPrompt(ctx, id, 1))));
+    expect(attempts.filter(a => a.status === "fulfilled")).toHaveLength(1);
+    const winner = attempts.find(a => a.status === "fulfilled")!;
+    await run("admin", ctx => releasePrompt(ctx, id, winner.value.lease));
+    expect((await write("get_task_prompt", {})).data.content).toBe("Original");
+    await expect(run("viewer", ctx => claimPrompt(ctx, id, 1))).rejects.toThrow();
+    expect((await run("viewer", async ctx => ctx.db.execute(sql`update task_agent_prompts set content = 'bad'`))).rowCount).toBe(0);
+    await run("member", ctx => savePrompt(ctx, id, 1, { source: "manual", content: null }));
+    expect((await write("get_task_prompt", {})).data).toMatchObject({ available: false, version: 2 });
+  });
+
+  it("shares one revisioned prompt without sending its body in normal context", async () => {
+    const { title, description_version } = (await write("get_task_context", {})).data;
+    const fields = { title, description_version, version: 0, content: "Implement the requested fix." };
+    expect((await write("save_task_prompt", fields)).data.version).toBe(1);
+    expect((await write("save_task_prompt", fields)).error).toBe(true);
+    expect((await write("get_task_context", {})).data.agent_prompt).toEqual({
+      available: true, version: 1, stale: false, source: "mcp",
+    });
+    expect((await write("update_task", { title: "Changed" })).error).toBe(false);
+    expect((await write("get_task_prompt", {})).data).toMatchObject({ stale: true, content: fields.content });
+    expect((await write("save_task_prompt", { ...fields, version: 1 })).error).toBe(true);
+    expect((await run("member", async ctx => ctx.db.execute(sql`select * from task_agent_prompts`), "bravo")).rowCount).toBe(0);
   });
 
   it("intersects live workspace permissions with the token after adding a workspace or narrowing consent", async () => {

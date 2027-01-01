@@ -9,6 +9,9 @@ import { loadWorkspace } from "@/lib/workspace-page";
 import { listAttachments } from "@/services/attachments";
 import { findBoard } from "@/services/boards";
 import { countUnread } from "@/services/notifications";
+import { aiService } from "@/lib/ai";
+import { chatReadsContent } from "@/services/ai-usage";
+import { readPrompt } from "@/services/task-prompts";
 import { loadTask } from "@/services/tasks";
 
 type Props = PageProps<"/w/[slug]/b/[key]">;
@@ -29,6 +32,9 @@ const loadPage = cache((slug: string, key: string, taskKey: string | undefined) 
     return {
       board,
       task,
+      prompt: task && ctx.role !== "guest" ? {
+        ...await readPrompt(ctx, task), canGenerate: !!aiService() && await chatReadsContent(ctx),
+      } : null,
       files: task ? await listAttachments(ctx, task.id) : [],
       hasUnread: task ? (await countUnread(ctx, task.id)) > 0 : false,
     };
@@ -58,6 +64,7 @@ export default async function TaskPage(props: Props) {
       missing={false}
       detail={{
         task,
+        prompt: data.prompt,
         files: data.files,
         uploadLimit: uploadLimit(),
         hasUnread: data.hasUnread,
