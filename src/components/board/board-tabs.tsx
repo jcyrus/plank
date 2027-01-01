@@ -3,16 +3,16 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-/** Goes between a board's pages: its tasks and its knowledgebase. */
-export function BoardTabs({ slug, boardKey }: { slug: string; boardKey: string }) {
+/** Goes between a board's pages: its tasks, its knowledgebase and the chat, where there is one. */
+export function BoardTabs({ slug, boardKey, chat }: { slug: string; boardKey: string; chat: boolean }) {
   const pathname = usePathname();
   const base = `/w/${slug}/b/${boardKey}`;
-  const docs = `${base}/docs`;
-  const inDocs = pathname === docs || pathname.startsWith(`${docs}/`);
-  const tabs = [
-    { href: base, label: "Tasks", active: !inDocs },
-    { href: docs, label: "Knowledgebase", active: inDocs },
-  ];
+  const isIn = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const others = [
+    { href: `${base}/docs`, label: "Knowledgebase" },
+    ...(chat ? [{ href: `${base}/chat`, label: "Chat" }] : []),
+  ].map((tab) => ({ ...tab, active: isIn(tab.href) }));
+  const tabs = [{ href: base, label: "Tasks", active: !others.some(({ active }) => active) }, ...others];
   return (
     <nav aria-label="Board pages" className="flex shrink-0 items-center gap-0.5">
       {tabs.map(({ href, label, active }) => (

@@ -7,7 +7,7 @@ import type { BoardSummary } from "@/services/boards";
 import { BoardTabs } from "./board-tabs";
 
 /** The bar above a board's other pages. The board itself has its own, with filters. */
-export function BoardHeader({ slug, board, children }: { slug: string; board: BoardSummary; children?: ReactNode }) {
+export function BoardHeader({ slug, board, chat, children }: { slug: string; board: BoardSummary; chat: boolean; children?: ReactNode }) {
   return (
     <header
       data-inline-sidebar-reveal=""
@@ -18,7 +18,7 @@ export function BoardHeader({ slug, board, children }: { slug: string; board: Bo
         {board.visibility === "restricted" && <LockIcon aria-label="Restricted" className="size-4" />}
         {/* Not a heading: the page below has its own. */}
         <p className="truncate font-heading text-[1.375rem] leading-tight font-semibold tracking-[-0.022em]">{board.name}</p>
-        <BoardTabs slug={slug} boardKey={board.key} />
+        <BoardTabs slug={slug} boardKey={board.key} chat={chat} />
       </div>
       {children}
     </header>

@@ -7,7 +7,7 @@ import { ActionForm, Field } from "@/components/common/form";
 import { Input } from "@/components/ui/input";
 import { loadWorkspace } from "@/lib/workspace-page";
 import { aiService } from "@/lib/ai";
-import { chatAllowed } from "@/services/ai-usage";
+import { chatAllowed, chatReadsContent } from "@/services/ai-usage";
 import { assistantsAllowed, assistantWritesAllowed } from "@/services/assistants";
 import { listLabels } from "@/services/boards";
 import { updateWorkspaceAction } from "../actions";
@@ -18,13 +18,14 @@ export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage({ params }: PageProps<"/w/[slug]/settings">) {
   const { slug } = await params;
-  const { workspace, role, labels, assistants, writes, chat } = await loadWorkspace(slug, async (ctx) => ({
+  const { workspace, role, labels, assistants, writes, chat, chatReads } = await loadWorkspace(slug, async (ctx) => ({
     workspace: ctx.workspace,
     role: ctx.role,
     labels: await listLabels(ctx),
     assistants: await assistantsAllowed(ctx),
     writes: await assistantWritesAllowed(ctx),
     chat: await chatAllowed(ctx),
+    chatReads: await chatReadsContent(ctx),
   }));
   if (role !== "admin") notFound();
   return (
@@ -49,7 +50,7 @@ export default async function SettingsPage({ params }: PageProps<"/w/[slug]/sett
         ) },
         { id: "members", name: "People", content: <People slug={slug} /> },
         { id: "labels", name: "Labels", content: <LabelSettings slug={slug} labels={labels} /> },
-        { id: "ai", name: "AI", content: <AiSettings slug={slug} assistants={assistants} writes={writes} chat={chat} service={aiService()} /> },
+        { id: "ai", name: "AI", content: <AiSettings slug={slug} assistants={assistants} writes={writes} chat={chat} chatReads={chatReads} service={aiService()} /> },
       ]}
     />
   );

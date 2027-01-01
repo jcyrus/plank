@@ -103,7 +103,7 @@ export function BoardMemoryEditor({ slug, boardId, initial, compact = false, onS
           Board memory
         </Label>
         <p className="text-[12.5px] text-muted-foreground">
-          Shared context for this board. AI chat reads this when drafting tasks.
+          Shared context for this board. AI chat reads this when it answers or drafts tasks.
         </p>
       </div>
       <Textarea

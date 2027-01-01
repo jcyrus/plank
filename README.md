@@ -90,7 +90,7 @@ number, date, checkbox, choice, person or link. Cells save one at a time, so two
 who can read a table can sort and filter it for themselves. A table holds up to 30 columns and 1,000 rows, and search
 finds it by its title only.
 
-Pages cannot hold images or files yet. Outside assistants and the chat cannot read them.
+Pages cannot hold images or files yet. Outside assistants cannot read them. The chat can, if a workspace admin allows it.
 
 ## Connect Claude, Codex, ChatGPT or Gemini
 
@@ -137,20 +137,29 @@ git clone https://github.com/jcyrus/plank
 gemini extensions install ./plank/integrations/gemini-cli
 ```
 
-## Chat that drafts tasks
+## Chat about a board
 
-People can also describe work in a chat on the board and get draft tasks to edit, add or discard. Nothing reaches the
-board until someone adds it. This uses the operator's own API key, so it costs the operator money, within limits:
+Each board has a **Chat** page to ask about its work, and a card on the board itself for turning a description into draft
+tasks to edit, add or discard. Both are the same chat. Nothing reaches the board until someone adds it. Viewers can ask
+but get no drafts, and guests have no chat. This uses the operator's own API key, so it costs the operator money, within limits:
 
 1. Set `AI_PROVIDER` (`anthropic`, `openai` or `google`), `AI_API_KEY` and `AI_MODEL` on the server. Choose a model that
    supports tool calling. `AI_BASE_URL` is only for a gateway or another service that speaks the same API.
 2. An operator opens **AI usage and limits** from the account menu and sets how many tokens the instance and each person
    may use a month. The same page then shows use, and an estimated cost if you enter prices.
 3. A workspace admin turns on **Workspace settings → AI → Allow chat in Plank**. It is off by default.
+4. To get answers from what is written on a board, the admin also turns on **Let chat read tasks and the knowledgebase**.
+   This is off by default too. Answers then list the tasks and pages that were read.
 
 The AI service receives what people type, the names of the board and its columns, labels and people, and the titles of
 tasks with the same key words, from any board that person can open. It never receives email addresses, unless someone
-typed one into the chat or a title. Plank does not store chats, only counts.
+typed one into something that is sent. With the switch in step 4 on, it also receives who tasks are assigned to and when they
+are due and, when a question calls for it, descriptions, comments, pages and tables from that board. It reads them as the
+person who asks, so never more than they can open.
+
+Plank saves chats so that people can go back to them. Each is shown only to the person who had it: not to colleagues,
+workspace admins or operators. They can delete it, and it is deleted when they leave the workspace. Chats are in the
+database and its backups, so whoever runs the server could read them there.
 
 ## Deploy
 

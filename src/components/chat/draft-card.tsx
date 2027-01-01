@@ -1,8 +1,8 @@
 "use client";
 
 import { CheckIcon, InfoIcon, PencilIcon, PlusIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import Link from "next/link";
 import { type ReactNode, useId, useState } from "react";
-import { useBoard } from "@/components/board/board-context";
 import { Avatar, DueDate, LabelChip, PRIORITY_NAMES, PriorityIcon } from "@/components/board/task-bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,8 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { PRIORITIES, type Priority } from "@/lib/roles";
+import { taskPath } from "@/lib/task-link";
+import { useDraftBoard } from "./draft-board";
 import type { ShownDraft } from "./use-chat";
 
 interface Props {
@@ -22,27 +24,27 @@ interface Props {
 }
 
 export function DraftCard({ draft, busy, onChange, onAdd, onDiscard }: Props) {
-  const { columns, labels, people, cards, openTask } = useBoard();
+  const { slug, boardKey, columns, labels, people, openTask } = useDraftBoard();
   const [editing, setEditing] = useState(false);
   const column = columns.find(({ id }) => id === draft.columnId);
   const open = editing || Boolean(draft.error);
   const added = draft.added;
 
   if (added) {
-    const card = cards.find(({ number }) => number === added.number);
+    const look = "shrink-0 rounded-[5px] font-mono text-[12px] text-primary-text underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/40";
     return (
       <li className="flex items-center gap-2.5 px-3.5 py-3">
         <CheckIcon aria-hidden className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
         <span className="min-w-0 flex-1 truncate">{draft.title}</span>
-        <button
-          type="button"
-          disabled={!card}
-          onClick={(event) => card && openTask(card, event)}
-          aria-label={`Open ${added.key}`}
-          className="shrink-0 rounded-[5px] font-mono text-[12px] text-primary-text underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/40"
-        >
-          {added.key}
-        </button>
+        {openTask ? (
+          <button type="button" onClick={(event) => openTask(added.number, event)} aria-label={`Open ${added.key}`} className={look}>
+            {added.key}
+          </button>
+        ) : (
+          <Link href={taskPath(slug, boardKey, added.number)} aria-label={`Open ${added.key}`} className={look}>
+            {added.key}
+          </Link>
+        )}
       </li>
     );
   }
@@ -134,7 +136,7 @@ function Hint({ warning, children }: { warning?: boolean; children: ReactNode })
 }
 
 function DraftFields({ draft, onChange }: Pick<Props, "draft" | "onChange">) {
-  const { columns, labels, people } = useBoard();
+  const { columns, labels, people } = useDraftBoard();
   const id = useId();
   const known = columns.some((column) => column.id === draft.columnId);
   return (

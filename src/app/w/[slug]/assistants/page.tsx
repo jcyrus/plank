@@ -36,7 +36,6 @@ export default async function AssistantsPage({ params }: PageProps<"/w/[slug]/as
           : "An admin can enable edits, moves, comments and memory notes in workspace settings."}</p>}
       </header>
       {aiService() &&
-        role !== "viewer" &&
         (chat && allowance.ready ? (
           <Usage allowance={allowance} />
         ) : (

@@ -12,7 +12,7 @@ export const maxDuration = 120;
 const MAX_BODY = 1_000_000;
 const refuse = (status: number, error: string): Response => Response.json({ error }, { status });
 
-/** Answers one chat message as lines of JSON, each a ChatEvent. Nothing said here is saved. */
+/** Answers one chat message as lines of JSON, each a ChatEvent, and saves both for the person who asked. */
 export async function POST(request: Request, { params }: RouteContext<"/w/[slug]/chat">): Promise<Response> {
   // Only Plank's own pages may spend someone's allowance.
   if (request.headers.get("origin") !== env().APP_URL) return refuse(403, "Open Plank and try again.");

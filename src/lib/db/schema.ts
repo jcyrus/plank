@@ -19,6 +19,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { SavedDraft, SavedSuggestion, Source } from "../drafts";
 import type { Filters } from "../filters";
 import { type CellValue, COLUMN_TYPES, type Option } from "../page-table";
 import { ACCENTS, NOTIFICATION_KINDS, PRIORITIES, WORKSPACE_ROLES } from "../roles";
@@ -343,6 +344,8 @@ export const workspaces = pgTable(
     assistantWrites: boolean("assistant_writes").notNull().default(false),
     /** Whether people may use the chat in Plank, which sends what they type to the instance's AI service. */
     chatAllowed: boolean("chat_allowed").notNull().default(false),
+    /** Whether that chat may also read, and so send, descriptions, comments and the knowledgebase. */
+    chatReadsContent: boolean("chat_reads_content").notNull().default(false),
   },
   (t) => [
     check("workspaces_slug_format", sql`${t.slug} ~ '^[a-z0-9](-?[a-z0-9]){1,39}$'`),
@@ -991,5 +994,73 @@ export const boardGuests = pgTable(
       foreignColumns: [users.id],
     }).onDelete("cascade"),
     index("board_guests_user_idx").on(t.workspaceId, t.userId),
+  ],
+).enableRLS();
+
+// ---- Chats ----
+
+/** A conversation with AI about a board. Only the person who had it can read it. */
+export const chats = pgTable(
+  "chats",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId(),
+    boardId: uuid("board_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    title: text("title").notNull(),
+    /** The drafts on offer as they stand, and those that became tasks. */
+    drafts: jsonb("drafts").$type<SavedDraft[]>().notNull().default([]),
+    /** Suggestions for board memory. */
+    memory: jsonb("memory").$type<SavedSuggestion[]>().notNull().default([]),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("chats_workspace_id_id_key").on(t.workspaceId, t.id),
+    foreignKey({
+      name: "chats_board_fk",
+      columns: [t.workspaceId, t.boardId],
+      foreignColumns: [boards.workspaceId, boards.id],
+    }).onDelete("cascade"),
+    // Leaving the workspace deletes them. Guests, who have no membership, have no chats.
+    foreignKey({
+      name: "chats_member_fk",
+      columns: [t.workspaceId, t.userId],
+      foreignColumns: [memberships.workspaceId, memberships.userId],
+    }).onDelete("cascade"),
+    index("chats_mine_idx").on(t.workspaceId, t.userId, t.boardId, t.updatedAt),
+    check("chats_title_length", sql`char_length(${t.title}) between 1 and 100`),
+    check("chats_drafts_array", sql`jsonb_typeof(${t.drafts}) = 'array'`),
+    check("chats_memory_array", sql`jsonb_typeof(${t.memory}) = 'array'`),
+  ],
+).enableRLS();
+
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId(),
+    chatId: uuid("chat_id").notNull(),
+    /** Odd for what the person wrote, and the even number after it for the answer. */
+    seq: integer("seq").notNull(),
+    text: text("text").notNull(),
+    /** The tasks and pages that were read for an answer. */
+    sources: jsonb("sources").$type<Source[]>().notNull().default([]),
+    /** False for an answer that was stopped or failed part-way. */
+    complete: boolean("complete").notNull().default(true),
+    /** Whether the chat could read content then. If so, the answer may repeat some, which must not be sent once that is off. */
+    fromContent: boolean("from_content").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "chat_messages_chat_fk",
+      columns: [t.workspaceId, t.chatId],
+      foreignColumns: [chats.workspaceId, chats.id],
+    }).onDelete("cascade"),
+    unique("chat_messages_seq_key").on(t.workspaceId, t.chatId, t.seq),
+    check("chat_messages_seq_positive", sql`${t.seq} >= 1`),
+    check("chat_messages_text_length", sql`char_length(${t.text}) <= 100000`),
+    check("chat_messages_sources_array", sql`jsonb_typeof(${t.sources}) = 'array'`),
   ],
 ).enableRLS();

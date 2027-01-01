@@ -11,10 +11,10 @@ interface Props {
 /** The list of pages stays put while pages open beside it. */
 export default async function DocsLayout({ children, params }: Props) {
   const { slug, key } = await params;
-  const { board, pages, guest, canEdit } = await loadDocs(slug, key);
+  const { board, pages, guest, canEdit, hasChat } = await loadDocs(slug, key);
   return (
     <div className="grid gap-5">
-      <BoardHeader slug={slug} board={board} />
+      <BoardHeader slug={slug} board={board} chat={hasChat} />
       <DocsFrame slug={slug} boardId={board.id} boardKey={board.key} pages={pages} guest={guest} canEdit={canEdit}>
         {children}
       </DocsFrame>

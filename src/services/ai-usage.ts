@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type aiSettings, workspaces } from "@/lib/db/schema";
 import type { Tx, WorkspaceContext } from "@/lib/db/tenant";
@@ -22,7 +22,7 @@ export const allowChatInput = z.object({ on: z.boolean() });
 export const limitsInput = z
   .object({
     instance: tokens,
-    // A usual request holds about 40 thousand while it runs.
+    // A usual request holds 40 to 90 thousand while it runs.
     person: tokens.min(100, "Allow each person at least 100 thousand, or a long chat may not fit."),
     inputPrice: price,
     outputPrice: price,
@@ -68,7 +68,20 @@ export async function chatAllowed({ db, workspace }: WorkspaceContext): Promise<
 
 export async function allowChat(ctx: WorkspaceContext, { on }: z.infer<typeof allowChatInput>): Promise<void> {
   requireAdmin(ctx);
-  await ctx.db.update(workspaces).set({ chatAllowed: on }).where(eq(workspaces.id, ctx.workspace.id));
+  // Turned on again later, it starts out reading names and titles only.
+  await ctx.db.update(workspaces).set({ chatAllowed: on, ...(!on && { chatReadsContent: false }) }).where(eq(workspaces.id, ctx.workspace.id));
+}
+
+/** Whether the chat may read descriptions, comments and the knowledgebase, as well as names and titles. */
+export async function chatReadsContent({ db, workspace }: WorkspaceContext): Promise<boolean> {
+  const [found] = await db.select({ on: workspaces.chatReadsContent }).from(workspaces).where(and(eq(workspaces.id, workspace.id), workspaces.chatAllowed));
+  return found?.on ?? false;
+}
+
+export async function allowChatReading(ctx: WorkspaceContext, { on }: z.infer<typeof allowChatInput>): Promise<void> {
+  requireAdmin(ctx);
+  if (on && !(await chatAllowed(ctx))) throw new UserError("Allow chat in Plank first.");
+  await ctx.db.update(workspaces).set({ chatReadsContent: on }).where(eq(workspaces.id, ctx.workspace.id));
 }
 
 /** When allowances start again: the first of next month, in UTC. */

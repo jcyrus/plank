@@ -5,6 +5,7 @@ import { boardRole } from "@/services/access";
 import { findBoard } from "@/services/boards";
 import { loadTable } from "@/services/page-tables";
 import { listPages, loadPage } from "@/services/pages";
+import { loadChatOffer, showsChat } from "./chat-page";
 import { loadWorkspace } from "./workspace-page";
 
 /** A board's knowledgebase without its tasks, or the not-found page. Loaded once per request. */
@@ -14,7 +15,7 @@ export const loadDocs = cache(async (slug: string, key: string) => {
     const role = board && (await boardRole(ctx, board.id));
     if (!board || !role) return null;
     const guest = ctx.role === "guest";
-    return { board, pages: await listPages(ctx, board.id), guest, canEdit: !guest && role !== "viewer", isAdmin: !guest && role === "admin" };
+    return { board, pages: await listPages(ctx, board.id), hasChat: await showsChat(ctx, board.id, await loadChatOffer(ctx)), guest, canEdit: !guest && role !== "viewer", isAdmin: !guest && role === "admin" };
   });
   if (!data) notFound();
   return data;

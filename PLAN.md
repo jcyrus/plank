@@ -1,7 +1,7 @@
 # Plank: implementation plan
 
 **Status:** approved on 2026-12-26. Slices 1 to 7 are done and
-approved; Slice 8 is under way. Next is deployment, described in [docs/deploy-vercel.md](docs/deploy-vercel.md).
+approved; Slice 8 awaits approval. Next is deployment, described in [docs/deploy-vercel.md](docs/deploy-vercel.md).
 **Date:** 2026-12-26
 
 Plank is a lean, open-source Kanban app that replaces Plane and Jira for agency clients: private
@@ -275,7 +275,7 @@ A chat card on the board turns a description into draft tasks, using the operato
   and `settle_ai_tokens` replaces it with what was used. If a server stops part-way, the hold stays.
 - **Months are in UTC.** A person's limit covers all their workspaces.
 - **Only counts are kept,** in `ai_usage`, per person, day and model or assistant. Never prompts, answers or task text.
-  Chats live in the browser tab.
+  Chats lived in the browser tab until Slice 8, which saves them for their author.
 - **Operators see names and totals** through functions that check `is_operator()`. They gain no access to a workspace, and
   workspace admins cannot see what their colleagues use.
 - **Outside assistants are counted too,** as requests and created tasks. Their tokens are on the person's own plan.
@@ -322,7 +322,33 @@ A page can be a table instead of text. It keeps its place in the tree, its shari
 - Simultaneous edits to one row all survive. Values of the wrong type are refused.
 - Keyboard use, sorting, filtering and a guest's view work in the browser.
 
-Next, after approval: saved chats and a Chat page (Slice 8).
+### Slice 8: the Chat page and saved chats
+
+A board's third page, **Chat**, answers questions. The card on the board drafts tasks as before. Both use one service.
+
+- **Chats are saved, which reverses Slice 5.** Policies on `chats` and `chat_messages` show them to their author only, while
+  that person can open the board. A foreign key to `memberships` deletes them when the person leaves the workspace.
+- **The browser sends one message, not the conversation.** The server reads the rest from the database, so nobody can put
+  words in the assistant's mouth.
+- **A question and its answer have numbers next to each other,** so two windows cannot mix them up. An answer that was
+  stopped or failed is marked, and only such an answer can be replaced. The browser names each question, so sending it
+  again never saves it twice.
+- **`chat_reads_content` is a switch of its own, off at first.** Without it the chat knows what it did before. With it there
+  are three more tools, `get_task`, `search_pages` and `read_page`. They only read, on this board, as the person who asks.
+- **Turning that off also covers the past.** Answers and drafts made while it was on are marked, and left out of what is sent.
+- **All reading for one answer shares 10,000 tokens,** which the reservation includes.
+- **The model still cannot write.** A draft becomes a task through the person, once: adding it locks the chat.
+- **Answers are not trusted.** HTML shows as text, images are not loaded and links show their full address, since a page
+  could ask the model to leak what it read. The list of what was read comes from the server.
+- **Viewers can ask,** without the tools for drafts and board memory. Guests have no chat.
+
+**Tests**
+- A colleague, a workspace admin and an operator find nothing of someone's chats, even in SQL as `plank_app`.
+- With the switch off, no description, comment, page, assignee or due date reaches the model. Email addresses never do.
+- A draft added three times at once becomes one task.
+- In the browser: ask about a page, open what was read, reload, go on, rename and delete.
+
+Next, if wanted: images in pages.
 
 ## 6. Completion gate for every slice
 

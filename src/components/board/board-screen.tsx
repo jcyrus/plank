@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { createTaskAction, deleteFilterAction, editTasksAction, moveColumnAction, saveFilterAction } from "@/app/w/[slug]/b/actions";
-import { ChatCard, type ChatOffer } from "@/components/chat/chat-card";
+import { ChatCard } from "@/components/chat/chat-card";
 import { SidebarRevealButton } from "@/components/common/workspace-shell";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -13,7 +13,7 @@ import { useIsClient } from "@/hooks/use-is-client";
 import { useMutation } from "@/hooks/use-mutation";
 import { useUndo } from "@/hooks/use-undo";
 import { offerChat } from "@/lib/chat-opener";
-import type { BoardMemoryData } from "@/lib/drafts";
+import type { BoardMemoryData, ChatOffer } from "@/lib/drafts";
 import { changeSaved, type Filters, findSaved, matches, readFilters, type SavedFilter, writeFilters } from "@/lib/filters";
 import { copyTaskLink } from "@/lib/copy-link";
 import { moveItem } from "@/lib/move-item";
@@ -56,6 +56,8 @@ interface Props {
   isAdmin: boolean;
   /** Null while the chat is off here, or the person cannot add tasks. */
   chat: ChatOffer | null;
+  /** Whether the board has a Chat page for this person. */
+  hasChat: boolean;
   /** The open task's panel, which belongs to the page. */
   children: ReactNode;
 }
@@ -85,7 +87,7 @@ let added = 0;
 
 const taskButton = (id: string) => document.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"]`);
 
-export function BoardScreen({ slug, board, columns, cards, labels, people, savedFilters, boardMemory, userId, canEdit, isAdmin, chat, children }: Props) {
+export function BoardScreen({ slug, board, columns, cards, labels, people, savedFilters, boardMemory, userId, canEdit, isAdmin, chat, hasChat, children }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -97,8 +99,8 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
   const [heading, setHeading] = useOptimistic<BoardContextValue["heading"]>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
-  const hasChat = chat !== null;
-  useEffect(() => (hasChat ? offerChat(() => setChatOpen(true)) : undefined), [hasChat]);
+  const hasCard = chat !== null;
+  useEffect(() => (hasCard ? offerChat(() => setChatOpen(true)) : undefined), [hasCard]);
   const { mutate, pending, error, dismiss } = useMutation();
 
   const [shownCards, changeCardsNow] = useOptimistic<ShownCard[], ShownCard | Edit | BulkEdit>(cards, (current, next) => {
@@ -371,7 +373,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
         compose(shownColumns[0].id);
         return;
       }
-      if (event.key.toLowerCase() === "a" && hasChat && target.getAttribute("aria-pressed") !== "true") {
+      if (event.key.toLowerCase() === "a" && hasCard && target.getAttribute("aria-pressed") !== "true") {
         event.preventDefault();
         setChatOpen(true);
         return;
@@ -442,7 +444,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
             >
               {visible.length === shownCards.length ? shownCards.length : `${visible.length} / ${shownCards.length}`}
             </span>
-            <BoardTabs slug={slug} boardKey={board.key} />
+            <BoardTabs slug={slug} boardKey={board.key} chat={hasChat} />
           </div>
           <div
             role="group"
