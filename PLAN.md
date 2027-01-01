@@ -1,7 +1,7 @@
 # Plank: implementation plan
 
-**Status:** approved on 2026-12-26. All three slices are done and
-approved. Next is deployment, described in [docs/deploy-vercel.md](docs/deploy-vercel.md).
+**Status:** approved on 2026-12-26. Slices 1 to 7 are done and
+approved; Slice 8 awaits approval. Next is deployment, described in [docs/deploy-vercel.md](docs/deploy-vercel.md).
 **Date:** 2026-12-26
 
 Plank is a lean, open-source Kanban app that replaces Plane and Jira for agency clients: private
@@ -102,6 +102,8 @@ transaction also requires a live row in `assistant_grants` and the workspace's s
 | 4, tenant | `assistant_grants` |
 | 5, global | `ai_settings` |
 | 5, tenant | `ai_usage` |
+| 6, tenant | `pages` |
+| 7, tenant | `page_columns`, `page_rows` |
 
 - `users` has RLS too: `plank_app` sees only the current user and people in the active workspace.
 - `tasks` holds title, Markdown description, column, `position`, priority
@@ -273,7 +275,7 @@ A chat card on the board turns a description into draft tasks, using the operato
   and `settle_ai_tokens` replaces it with what was used. If a server stops part-way, the hold stays.
 - **Months are in UTC.** A person's limit covers all their workspaces.
 - **Only counts are kept,** in `ai_usage`, per person, day and model or assistant. Never prompts, answers or task text.
-  Chats live in the browser tab.
+  Chats lived in the browser tab until Slice 8, which saves them for their author.
 - **Operators see names and totals** through functions that check `is_operator()`. They gain no access to a workspace, and
   workspace admins cannot see what their colleagues use.
 - **Outside assistants are counted too,** as requests and created tasks. Their tokens are on the person's own plan.
@@ -283,6 +285,70 @@ A chat card on the board turns a description into draft tasks, using the operato
 - Only this workspace's names and titles are sent, and no email addresses.
 - Viewers, outsiders, people without access to a restricted board, and other websites are refused before anything is sent.
 - Nobody but an operator can read the report or change the limits.
+
+### Slice 6: board pages and the knowledgebase
+
+A board has a bar of pages: **Tasks**, at the address it always had, and **Knowledgebase**.
+
+- **Pages hold Markdown** and use the description editor. They cannot hold images yet, as attachments belong to tasks.
+- **Guests are the risk.** On their board they hold the role `member`, which is right for tasks. Every policy on `pages` also
+  asks for `active_role()`, which guests lack, and lets them read only current pages with `shared_with_guests` set.
+- **Sharing covers one page.** A shared page inside an internal one is listed at the top for guests, without naming the other.
+- **Title and text share a version,** so a stale save is refused and shown beside the newer one.
+- **Changes to the tree take turns on the board's lock,** so two moves cannot make a loop. Pages nest up to five levels.
+- **Archived together, restored together:** pages archived in one go share the exact time. Only board admins delete, and
+  only from the archive.
+
+**Tests**
+- Other workspaces, and people without access to a restricted board, find no pages, by list, address or search.
+- Guests read shared pages only and write nothing, even in SQL as `plank_app`.
+- Loops, a sixth level and a parent on another board are refused.
+
+### Slice 7: typed tables
+
+A page can be a table instead of text. It keeps its place in the tree, its sharing and its archive.
+
+- **Cells are `jsonb`, by column ID.** Saving one writes that key alone, so edits to other cells of the row are kept.
+- **Types are checked in the service.** A column keeps its type, and links open `http`, `https` and `mailto` addresses only.
+- **Policies ask `app.table_pages` once per query.** Asking `app.page_role` for each row took 619 ms for a full table, and
+  this takes 6. Guests follow the same rule as for pages.
+- **Guests see names of people they know on the board.** Anyone else in a person cell is "Someone", without an ID.
+- **Removing a column or choice empties its cells in the same transaction,** and cell edits wait for it.
+- **Limits:** 30 columns, 1,000 rows and 2 MB of cells, since a table is sent whole. The browser sorts and filters, and draws
+  200 rows at a time.
+
+**Tests**
+- Other workspaces, viewers and guests change nothing, even in SQL as `plank_app`, and read only what its page allows.
+- Simultaneous edits to one row all survive. Values of the wrong type are refused.
+- Keyboard use, sorting, filtering and a guest's view work in the browser.
+
+### Slice 8: the Chat page and saved chats
+
+A board's third page, **Chat**, answers questions. The card on the board drafts tasks as before. Both use one service.
+
+- **Chats are saved, which reverses Slice 5.** Policies on `chats` and `chat_messages` show them to their author only, while
+  that person can open the board. A foreign key to `memberships` deletes them when the person leaves the workspace.
+- **The browser sends one message, not the conversation.** The server reads the rest from the database, so nobody can put
+  words in the assistant's mouth.
+- **A question and its answer have numbers next to each other,** so two windows cannot mix them up. An answer that was
+  stopped or failed is marked, and only such an answer can be replaced. The browser names each question, so sending it
+  again never saves it twice.
+- **`chat_reads_content` is a switch of its own, off at first.** Without it the chat knows what it did before. With it there
+  are three more tools, `get_task`, `search_pages` and `read_page`. They only read, on this board, as the person who asks.
+- **Turning that off also covers the past.** Answers and drafts made while it was on are marked, and left out of what is sent.
+- **All reading for one answer shares 10,000 tokens,** which the reservation includes.
+- **The model still cannot write.** A draft becomes a task through the person, once: adding it locks the chat.
+- **Answers are not trusted.** HTML shows as text, images are not loaded and links show their full address, since a page
+  could ask the model to leak what it read. The list of what was read comes from the server.
+- **Viewers can ask,** without the tools for drafts and board memory. Guests have no chat.
+
+**Tests**
+- A colleague, a workspace admin and an operator find nothing of someone's chats, even in SQL as `plank_app`.
+- With the switch off, no description, comment, page, assignee or due date reaches the model. Email addresses never do.
+- A draft added three times at once becomes one task.
+- In the browser: ask about a page, open what was read, reload, go on, rename and delete.
+
+Next, if wanted: images in pages.
 
 ## 6. Completion gate for every slice
 

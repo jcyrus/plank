@@ -19,7 +19,9 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { SavedDraft, SavedSuggestion, Source } from "../drafts";
 import type { Filters } from "../filters";
+import { type CellValue, COLUMN_TYPES, type Option } from "../page-table";
 import { ACCENTS, NOTIFICATION_KINDS, PRIORITIES, WORKSPACE_ROLES } from "../roles";
 
 /*
@@ -342,6 +344,8 @@ export const workspaces = pgTable(
     assistantWrites: boolean("assistant_writes").notNull().default(false),
     /** Whether people may use the chat in Plank, which sends what they type to the instance's AI service. */
     chatAllowed: boolean("chat_allowed").notNull().default(false),
+    /** Whether that chat may also read, and so send, descriptions, comments and the knowledgebase. */
+    chatReadsContent: boolean("chat_reads_content").notNull().default(false),
   },
   (t) => [
     check("workspaces_slug_format", sql`${t.slug} ~ '^[a-z0-9](-?[a-z0-9]){1,39}$'`),
@@ -881,6 +885,98 @@ export const boardMemories = pgTable(
   ],
 ).enableRLS();
 
+export const pageKind = pgEnum("page_kind", ["doc", "table"]);
+
+/** The knowledgebase: lasting notes on a board, nested by parent. */
+export const pages = pgTable(
+  "pages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId(),
+    boardId: uuid("board_id").notNull(),
+    parentId: uuid("parent_id"),
+    kind: pageKind("kind").notNull().default("doc"),
+    title: text("title").notNull(),
+    /** Markdown. */
+    body: text("body").notNull().default(""),
+    /** Incremented whenever the title or body changes, so a stale edit is refused instead of overwriting. */
+    version: integer("version").notNull().default(1),
+    /** Among the pages with the same parent. Services take turns on the board, which keeps these distinct. */
+    position: orderKey("position").notNull(),
+    /** Guests see nothing else here. It covers this page only, not the ones under it. */
+    sharedWithGuests: boolean("shared_with_guests").notNull().default(false),
+    /** Pages archived together share the exact time, so they can be restored together. */
+    archivedAt: at("archived_at"),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+    updatedBy: uuid("updated_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("pages_workspace_id_id_key").on(t.workspaceId, t.id),
+    unique("pages_workspace_id_board_id_id_key").on(t.workspaceId, t.boardId, t.id),
+    foreignKey({
+      name: "pages_board_fk",
+      columns: [t.workspaceId, t.boardId],
+      foreignColumns: [boards.workspaceId, boards.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "pages_parent_fk",
+      columns: [t.workspaceId, t.boardId, t.parentId],
+      foreignColumns: [t.workspaceId, t.boardId, t.id],
+    }).onDelete("cascade"),
+    index("pages_parent_idx").on(t.workspaceId, t.boardId, t.parentId, t.position),
+    check("pages_not_own_parent", sql`${t.parentId} <> ${t.id}`),
+    check("pages_title_length", sql`char_length(${t.title}) between 1 and 200`),
+    check("pages_body_length", sql`char_length(${t.body}) <= 100000`),
+    check("pages_version_positive", sql`${t.version} >= 1`),
+  ],
+).enableRLS();
+
+export const pageColumnType = pgEnum("page_column_type", COLUMN_TYPES);
+
+/** The columns of a knowledgebase table. A column keeps its type for good, as its values would not fit another. */
+export const pageColumns = pgTable(
+  "page_columns",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId(),
+    pageId: uuid("page_id").notNull(),
+    name: text("name").notNull(),
+    type: pageColumnType("type").notNull(),
+    /** The choices of a select column. */
+    options: jsonb("options").$type<Option[]>().notNull().default([]),
+    position: orderKey("position").notNull(),
+  },
+  (t) => [
+    foreignKey({ name: "page_columns_page_fk", columns: [t.workspaceId, t.pageId], foreignColumns: [pages.workspaceId, pages.id] }).onDelete("cascade"),
+    index("page_columns_page_idx").on(t.workspaceId, t.pageId, t.position),
+    check("page_columns_name_length", sql`char_length(${t.name}) between 1 and 60`),
+    check("page_columns_options_array", sql`jsonb_typeof(${t.options}) = 'array'`),
+  ],
+).enableRLS();
+
+export const pageRows = pgTable(
+  "page_rows",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId(),
+    pageId: uuid("page_id").notNull(),
+    /** Values by column ID. Empty cells are left out. */
+    cells: jsonb("cells").$type<Record<string, CellValue>>().notNull().default({}),
+    position: orderKey("position").notNull(),
+  },
+  (t) => [
+    foreignKey({ name: "page_rows_page_fk", columns: [t.workspaceId, t.pageId], foreignColumns: [pages.workspaceId, pages.id] }).onDelete("cascade"),
+    index("page_rows_page_idx").on(t.workspaceId, t.pageId, t.position),
+    check("page_rows_cells_object", sql`jsonb_typeof(${t.cells}) = 'object'`),
+  ],
+).enableRLS();
+
 export const boardGuests = pgTable(
   "board_guests",
   {
@@ -898,5 +994,73 @@ export const boardGuests = pgTable(
       foreignColumns: [users.id],
     }).onDelete("cascade"),
     index("board_guests_user_idx").on(t.workspaceId, t.userId),
+  ],
+).enableRLS();
+
+// ---- Chats ----
+
+/** A conversation with AI about a board. Only the person who had it can read it. */
+export const chats = pgTable(
+  "chats",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId(),
+    boardId: uuid("board_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    title: text("title").notNull(),
+    /** The drafts on offer as they stand, and those that became tasks. */
+    drafts: jsonb("drafts").$type<SavedDraft[]>().notNull().default([]),
+    /** Suggestions for board memory. */
+    memory: jsonb("memory").$type<SavedSuggestion[]>().notNull().default([]),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("chats_workspace_id_id_key").on(t.workspaceId, t.id),
+    foreignKey({
+      name: "chats_board_fk",
+      columns: [t.workspaceId, t.boardId],
+      foreignColumns: [boards.workspaceId, boards.id],
+    }).onDelete("cascade"),
+    // Leaving the workspace deletes them. Guests, who have no membership, have no chats.
+    foreignKey({
+      name: "chats_member_fk",
+      columns: [t.workspaceId, t.userId],
+      foreignColumns: [memberships.workspaceId, memberships.userId],
+    }).onDelete("cascade"),
+    index("chats_mine_idx").on(t.workspaceId, t.userId, t.boardId, t.updatedAt),
+    check("chats_title_length", sql`char_length(${t.title}) between 1 and 100`),
+    check("chats_drafts_array", sql`jsonb_typeof(${t.drafts}) = 'array'`),
+    check("chats_memory_array", sql`jsonb_typeof(${t.memory}) = 'array'`),
+  ],
+).enableRLS();
+
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId(),
+    chatId: uuid("chat_id").notNull(),
+    /** Odd for what the person wrote, and the even number after it for the answer. */
+    seq: integer("seq").notNull(),
+    text: text("text").notNull(),
+    /** The tasks and pages that were read for an answer. */
+    sources: jsonb("sources").$type<Source[]>().notNull().default([]),
+    /** False for an answer that was stopped or failed part-way. */
+    complete: boolean("complete").notNull().default(true),
+    /** Whether the chat could read content then. If so, the answer may repeat some, which must not be sent once that is off. */
+    fromContent: boolean("from_content").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "chat_messages_chat_fk",
+      columns: [t.workspaceId, t.chatId],
+      foreignColumns: [chats.workspaceId, chats.id],
+    }).onDelete("cascade"),
+    unique("chat_messages_seq_key").on(t.workspaceId, t.chatId, t.seq),
+    check("chat_messages_seq_positive", sql`${t.seq} >= 1`),
+    check("chat_messages_text_length", sql`char_length(${t.text}) <= 100000`),
+    check("chat_messages_sources_array", sql`jsonb_typeof(${t.sources}) = 'array'`),
   ],
 ).enableRLS();

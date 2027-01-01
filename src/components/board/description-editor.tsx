@@ -94,11 +94,11 @@ const choices = (people: Person[], onMention: (userId: string) => void, query: s
     },
   }));
 
-function RichText({ pasteImages, imageSource, initial, people, onMention, onDirty, onSave, handle }: DescriptionEditorProps) {
+function RichText({ label = "Description", placeholder = "Add details, steps or links", autoFocus = true, pasteImages, imageSource, initial, people, onMention, onDirty, onSave, handle }: DescriptionEditorProps) {
   const [menu] = useState(() => new SuggestionStore());
   const [extensions] = useState(() => [
     ...richTextExtensions.map(ext => ext.name === "taskImage" ? ext.configure({ source: imageSource }) : ext),
-    Placeholder.configure({ placeholder: "Add details, steps or links" }),
+    Placeholder.configure({ placeholder }),
     suggest(menu, {
       name: "mentionMenu",
       label: "People to mention",
@@ -128,12 +128,12 @@ function RichText({ pasteImages, imageSource, initial, people, onMention, onDirt
   const editor = useEditor({
     extensions,
     content,
-    autofocus: "end",
+    autofocus: autoFocus && "end",
     // Safe, as this only ever runs in the browser. Under Next.js the default is to wait.
     immediatelyRender: true,
     shouldRerenderOnTransaction: false,
     editorProps: {
-      attributes: { role: "textbox", "aria-multiline": "true", "aria-label": "Description", class: "markdown rich-text" },
+      attributes: { role: "textbox", "aria-multiline": "true", "aria-label": label, class: "markdown rich-text" },
       handleKeyDown(_, event) {
         if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return false;
         onSave();

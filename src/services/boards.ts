@@ -71,13 +71,15 @@ export interface TaskCard {
   hasDescription: boolean;
 }
 
-export function listSidebarBoards({ db, workspace }: WorkspaceContext) {
+export function listSidebarBoards({ db, workspace, userId }: WorkspaceContext) {
   return db
     .select({
       key: boards.key,
       name: boards.name,
       visibility: boards.visibility,
       canManage: sql<boolean>`app.board_role(${boards.id}) = 'admin'`,
+      /** The person's own, which stay within reach after chat is turned off. Named in full: `id` alone would be the chat's. */
+      hasChats: sql<boolean>`exists (select 1 from chats c where c.workspace_id = ${workspace.id} and c.user_id = ${userId} and c.board_id = boards.id)`,
     })
     .from(boards)
     .where(eq(boards.workspaceId, workspace.id))

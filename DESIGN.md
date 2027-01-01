@@ -64,15 +64,25 @@ Icon shape + semantic tone + `sr-only` text:
 - `--radius-xl`: `16px` (Kanban columns, dialogs, command palette, bulk bar, detached desktop Task Inspector, grouped settings cards)
 - **Motion**: Apple spring-out curve `cubic-bezier(0.32, 0.72, 0, 1)`, 150–250ms transitions; `prefers-reduced-motion: reduce` collapses movement while keeping short opacity fades.
 
+## Touch & Contrast
+
+- Every control grows on touch screens (`pointer-coarse:`): buttons `36-38px`, fields `40px`, list rows about `40px`, table rows `44px`. `touch-target` makes the pressable height at least `44px`; the element has to be positioned.
+- Text, labels and placeholders use `text-muted-foreground` at full strength. Lower opacities of it are for icons and borders only, because they fall under 4.5:1 in light mode.
+- Each page has one `h1`. Where its name is already in sight in another form (an open chat, an editor), the `h1` is `sr-only`.
+
 ## Key Layout & Component Patterns
 
-- **Workspace Shell**: Collapsible `236px` (`14.75rem`) desktop sidebar toggled via header button or `⌘\` (persisted in `localStorage`). Compact single-row bar on `<768px`.
-- **Board Toolbar**: 3-zone sticky `glass-chrome` bar — Leading (sidebar reveal + board title + task count pill), Center/Trailing (Apple Segmented Control `Board | List` + Filter trigger with count badge + grouped utility icons), Far-trailing single prominent `+ New task` CTA.
+- **Workspace Shell**: Collapsible `236px` (`14.75rem`) desktop sidebar toggled via header button or `⌘\` (persisted in `localStorage`). Under `768px` it is a single-row bar (menu, workspace, search, account), and the menu button opens every board and workspace link in a left sheet; its dot marks unread notifications. "Skip to content" is the first keyboard stop.
+- **Board sub-pages**: The open board lists Tasks, Knowledgebase and Chat under its name in the sidebar, one level deep, without icons. `BoardTabs` shows the same links above the page only on phones and while the sidebar is hidden.
+- **Board Toolbar**: 3-zone sticky `glass-chrome` bar — Leading (sidebar reveal + board title + task count pill), Center/Trailing (Apple Segmented Control `Board | List` + Filter trigger with count badge + grouped utility icons), Far-trailing single prominent `+ New task` CTA. Two rows on phones: the name with the actions as icons, then the tabs with Board/List.
 - **Kanban Columns**: `296px` (`18.5rem`) concentric `rounded-2xl` lanes, subtle status indicator dot, pill count, hover/focus-disclosed drag grip and options menu (`opacity-35` at rest, `100%` on hover/focus/touch), `.plank-scroll` thin scrollbars, and `scroll-fade-y`/`scroll-fade-x` edge fades.
 - **Kanban Scrolling**: The mouse can pull the board sideways by its empty space (`useDragScroll`); `grab` cursor only when there is more to show.
 - **Task Cards**: Key and priority, title (three lines at most), up to three labels then `+N`, and a footer for due date, description, files, comments and overlapping avatars, left out when empty. Copy link and full view appear top right on hover or keyboard focus, hidden on touch.
 - **Task Inspector Full View**: The same sheet at full window width (`data-full`, `?full=1`); from `lg` the metadata card becomes a sticky `22rem` right column. Only classes change, so drafts survive the switch.
 - **Task Inspector Sheet**: Detached floating panel on desktop (`sm:inset-y-2 sm:right-2 sm:rounded-2xl`), sticky `glass-chrome` key header, seamless editable title, grouped inset `<dl>` metadata card, elevated TipTap toolbar, and avatar-backed comment cards.
+- **Knowledgebase**: A sticky `14rem` page list beside the page (a left sheet on phones). Outline `New page` and `New table` sit above the list and `Archived pages` below it. Text is at most `48rem` wide; tables use the full width. Long titles are cut with an ellipsis.
+- **Typed Tables**: Rows at least `38px` tall with in-place editing, in one `rounded-2xl` surface that scrolls sideways. The first column and the options column stay in view; the first is `9rem` wide while the table has under `36rem` (a container query, not the window). Tables written inside text are only as wide as their columns.
+- **Chat Page**: The same `14rem` list, with `New chat` above it, beside one bordered thread at most `44rem` wide. With several drafts, only `Add all` is primary. The monthly allowance shows under the message field from 80%; until then the sidebar has it.
 - **Chat Card**: Non-modal floating card, bottom right (`25.5rem` wide, larger on request, full screen under `768px`). It replaces its own pill button, which hides while the bulk bar is shown. Drafts sit in one divided, inset list under the newest reply.
 - **Usage Meters**: One thin bar, always beside its number as text. Primary, then `priority-high` from 80%, then destructive at the limit.
 - **Secondary Pages**: Inset grouped cards (`rounded-2xl border bg-card shadow-(--card-shadow) divide-y`), clean `← Board` breadcrumb pill, and composed empty states.

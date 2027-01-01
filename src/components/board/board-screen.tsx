@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { createTaskAction, deleteFilterAction, editTasksAction, moveColumnAction, saveFilterAction } from "@/app/w/[slug]/b/actions";
-import { ChatCard, type ChatOffer } from "@/components/chat/chat-card";
+import { ChatCard } from "@/components/chat/chat-card";
 import { SidebarRevealButton } from "@/components/common/workspace-shell";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -13,7 +13,7 @@ import { useIsClient } from "@/hooks/use-is-client";
 import { useMutation } from "@/hooks/use-mutation";
 import { useUndo } from "@/hooks/use-undo";
 import { offerChat } from "@/lib/chat-opener";
-import type { BoardMemoryData } from "@/lib/drafts";
+import type { BoardMemoryData, ChatOffer } from "@/lib/drafts";
 import { changeSaved, type Filters, findSaved, matches, readFilters, type SavedFilter, writeFilters } from "@/lib/filters";
 import { copyTaskLink } from "@/lib/copy-link";
 import { moveItem } from "@/lib/move-item";
@@ -33,6 +33,7 @@ import {
 import { taskPath } from "@/lib/task-link";
 import { cn } from "@/lib/utils";
 import type { BoardColumn, BoardSummary, Label, Person, TaskCard } from "@/services/boards";
+import { BoardTabs } from "./board-tabs";
 import { BoardContext, type BoardContextValue, type ShownCard } from "./board-context";
 import { FilterBar } from "./filter-bar";
 import { type Drop, Kanban } from "./kanban";
@@ -55,6 +56,8 @@ interface Props {
   isAdmin: boolean;
   /** Null while the chat is off here, or the person cannot add tasks. */
   chat: ChatOffer | null;
+  /** Whether the board has a Chat page for this person. */
+  hasChat: boolean;
   /** The open task's panel, which belongs to the page. */
   children: ReactNode;
 }
@@ -63,7 +66,7 @@ type Edit = { card: TaskCard; change: TaskChange };
 type BulkEdit = { cards: ShownCard[]; edits: TaskEdit[] };
 
 const SHORTCUTS = [
-  ["Ctrl K or ⌘K", "Search tasks and boards"],
+  ["Ctrl K or ⌘K", "Search tasks, pages and boards"],
   ["C", "New task"],
   ["A", "Create tasks with AI, where it is turned on"],
   ["Arrow keys", "Go between tasks"],
@@ -84,7 +87,7 @@ let added = 0;
 
 const taskButton = (id: string) => document.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"]`);
 
-export function BoardScreen({ slug, board, columns, cards, labels, people, savedFilters, boardMemory, userId, canEdit, isAdmin, chat, children }: Props) {
+export function BoardScreen({ slug, board, columns, cards, labels, people, savedFilters, boardMemory, userId, canEdit, isAdmin, chat, hasChat, children }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -96,8 +99,8 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
   const [heading, setHeading] = useOptimistic<BoardContextValue["heading"]>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
-  const hasChat = chat !== null;
-  useEffect(() => (hasChat ? offerChat(() => setChatOpen(true)) : undefined), [hasChat]);
+  const hasCard = chat !== null;
+  useEffect(() => (hasCard ? offerChat(() => setChatOpen(true)) : undefined), [hasCard]);
   const { mutate, pending, error, dismiss } = useMutation();
 
   const [shownCards, changeCardsNow] = useOptimistic<ShownCard[], ShownCard | Edit | BulkEdit>(cards, (current, next) => {
@@ -370,7 +373,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
         compose(shownColumns[0].id);
         return;
       }
-      if (event.key.toLowerCase() === "a" && hasChat && target.getAttribute("aria-pressed") !== "true") {
+      if (event.key.toLowerCase() === "a" && hasCard && target.getAttribute("aria-pressed") !== "true") {
         event.preventDefault();
         setChatOpen(true);
         return;
@@ -431,21 +434,24 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
             view === "board" && "sticky top-0 z-20",
           )}
         >
-          <div className="mr-auto flex min-w-0 items-center gap-2">
+          {/* On phones, one row for the name and actions, and one for going between pages and views. */}
+          <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2 max-md:contents">
             <SidebarRevealButton />
             {board.visibility === "restricted" && <LockIcon aria-label="Restricted" className="size-4" />}
-            <h1 className="truncate">{board.name}</h1>
+            <h1 className="truncate max-md:min-w-0 max-md:flex-1">{board.name}</h1>
             <span
               aria-label={`${visible.length} visible tasks`}
               className="shrink-0 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-[11.5px] font-medium text-muted-foreground tabular-nums max-sm:hidden"
             >
               {visible.length === shownCards.length ? shownCards.length : `${visible.length} / ${shownCards.length}`}
             </span>
+            <BoardTabs slug={slug} boardKey={board.key} chat={hasChat} className="max-md:order-2 max-md:mr-auto" />
           </div>
+          <span aria-hidden className="order-1 -mb-2 basis-full md:hidden" />
           <div
             role="group"
             aria-label="View"
-            className="flex items-center rounded-[10px] bg-(--segment-track) p-[3px]"
+            className="flex items-center rounded-[10px] bg-(--segment-track) p-[3px] max-md:order-2"
           >
             {(["board", "list"] as const).map((option) => {
               const Icon = option === "board" ? Columns3Icon : ListIcon;
@@ -455,10 +461,10 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
                   type="button"
                   aria-pressed={view === option}
                   onClick={() => setView(option)}
-                  className="flex h-6.5 items-center gap-1.5 rounded-[7px] px-2.5 text-[12.5px] font-medium text-muted-foreground capitalize transition-[color,background-color,box-shadow] duration-150 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/40 aria-pressed:bg-(--segment-active) aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.08),0_0_0_1px_rgba(15,23,42,0.04)] dark:aria-pressed:shadow-none"
+                  className="touch-target relative flex h-6.5 items-center gap-1.5 rounded-[7px] pointer-coarse:h-8 px-2.5 text-[12.5px] font-medium text-muted-foreground capitalize transition-[color,background-color,box-shadow] duration-150 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/40 aria-pressed:bg-(--segment-active) aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.08),0_0_0_1px_rgba(15,23,42,0.04)] dark:aria-pressed:shadow-none"
                 >
                   <Icon aria-hidden className="size-3.5" />
-                  <span>{option}</span>
+                  <span className="max-sm:sr-only">{option}</span>
                 </button>
               );
             })}
@@ -479,7 +485,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
               size="icon-sm"
               aria-label="Keyboard shortcuts"
               title="Keyboard shortcuts (?)"
-              className="size-6.5 rounded-[7px] text-muted-foreground hover:bg-card hover:text-foreground hover:shadow-xs max-md:hidden dark:hover:bg-white/[0.1]"
+              className="size-6.5 rounded-[7px] text-muted-foreground pointer-coarse:size-8 hover:bg-card hover:text-foreground hover:shadow-xs max-md:hidden dark:hover:bg-white/[0.1]"
               onClick={() => setShowShortcuts(true)}
             >
               <KeyboardIcon className="size-3.5" />
@@ -490,7 +496,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
               title="Archived tasks"
               className={cn(
                 buttonVariants({ variant: "ghost", size: "icon-sm" }),
-                "size-6.5 rounded-[7px] text-muted-foreground hover:bg-card hover:text-foreground hover:shadow-xs dark:hover:bg-white/[0.1]",
+                "size-6.5 rounded-[7px] text-muted-foreground pointer-coarse:size-8 hover:bg-card hover:text-foreground hover:shadow-xs dark:hover:bg-white/[0.1]",
               )}
             >
               <ArchiveIcon className="size-3.5" />
@@ -502,7 +508,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
                 title="Board settings"
                 className={cn(
                   buttonVariants({ variant: "ghost", size: "icon-sm" }),
-                  "size-6.5 rounded-[7px] text-muted-foreground hover:bg-card hover:text-foreground hover:shadow-xs dark:hover:bg-white/[0.1]",
+                  "size-6.5 rounded-[7px] text-muted-foreground pointer-coarse:size-8 hover:bg-card hover:text-foreground hover:shadow-xs dark:hover:bg-white/[0.1]",
                 )}
               >
                 <SettingsIcon className="size-3.5" />
@@ -511,7 +517,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
           </div>
           {canEdit && (
             <Button size="sm" title="New task (C)" onClick={() => compose(shownColumns[0]?.id ?? null)}>
-              <PlusIcon /> New task
+              <PlusIcon /> <span className="max-sm:sr-only">New task</span>
             </Button>
           )}
         </header>

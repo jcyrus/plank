@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRightIcon, FileTextIcon, KanbanIcon, SearchIcon, SunMoonIcon } from "lucide-react";
+import { ArrowRightIcon, BookOpenIcon, FileTextIcon, KanbanIcon, SearchIcon, SunMoonIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
@@ -9,17 +9,22 @@ import { useIsClient } from "@/hooks/use-is-client";
 import { chatOffered, openChat } from "@/lib/chat-opener";
 import { mayLeave } from "@/lib/leave";
 import { cn } from "@/lib/utils";
-import type { FoundTask } from "@/services/search";
+import type { FoundPage, FoundTask } from "@/services/search";
 
 interface CommandText {
   id: string;
-  group: "Tasks" | "Boards" | "Go to" | "Appearance";
+  group: "Tasks" | "Pages" | "Boards" | "Go to" | "Appearance";
   label: string;
   hint?: string;
 }
 /** A command opens a page or the board's chat, or changes the theme. */
 type Command = CommandText & ({ href: string } | { theme: "light" | "dark" | "system" } | { chat: true });
-type Results = { query: string; tasks: FoundTask[]; failed?: boolean };
+interface Found {
+  tasks: FoundTask[];
+  pages: FoundPage[];
+}
+type Results = Found & { query: string; failed?: boolean };
+const NOTHING: Found = { tasks: [], pages: [] };
 
 interface Props {
   slug: string;
@@ -29,12 +34,13 @@ interface Props {
 
 const GROUP_ICONS = {
   Tasks: FileTextIcon,
+  Pages: BookOpenIcon,
   Boards: KanbanIcon,
   "Go to": ArrowRightIcon,
   Appearance: SunMoonIcon,
 } as const;
 
-function commandsFor({ slug, boards, isAdmin }: Props, query: string, tasks: FoundTask[]): Command[] {
+function commandsFor({ slug, boards, isAdmin }: Props, query: string, { tasks, pages }: Found): Command[] {
   const base = `/w/${slug}`;
   const places: Command[] = [
     ...boards.map(({ key, name }): Command => ({ id: key, group: "Boards", label: name, hint: key, href: `${base}/b/${key}` })),
@@ -63,9 +69,12 @@ function commandsFor({ slug, boards, isAdmin }: Props, query: string, tasks: Fou
       href: `${base}/b/${boardKey}?task=${boardKey}-${number}`,
     }),
   );
+  const texts = pages.map(
+    ({ id, boardKey, title }): Command => ({ id, group: "Pages", label: title, hint: boardKey, href: `${base}/b/${boardKey}/docs/${id}` }),
+  );
   const lower = query.toLowerCase();
   return [
-    ...(query ? found : []),
+    ...(query ? [...found, ...texts] : []),
     ...places.filter(({ label, hint }) => `${label} ${hint ?? ""}`.toLowerCase().includes(lower)),
   ];
 }
@@ -79,7 +88,7 @@ export function CommandMenu({ slug, boards, isAdmin }: Props) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [active, setActive] = useState(0);
-  const [results, setResults] = useState<Results>({ query: "", tasks: [] });
+  const [results, setResults] = useState<Results>({ query: "", ...NOTHING });
   const query = text.trim();
   /** Set when Enter was pressed before the results for that text arrived. */
   const submitted = useRef<string | null>(null);
@@ -94,8 +103,8 @@ export function CommandMenu({ slug, boards, isAdmin }: Props) {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const openFirst = useEffectEvent((forQuery: string, tasks: FoundTask[]) =>
-    run(commandsFor({ slug, boards, isAdmin }, forQuery, tasks)[0]),
+  const openFirst = useEffectEvent((forQuery: string, found: Found) =>
+    run(commandsFor({ slug, boards, isAdmin }, forQuery, found)[0]),
   );
   useEffect(() => {
     submitted.current = null;
@@ -105,11 +114,11 @@ export function CommandMenu({ slug, boards, isAdmin }: Props) {
       try {
         const response = await fetch(`/w/${slug}/search?q=${encodeURIComponent(query)}`, { signal: controller.signal });
         if (!response.ok) throw new Error();
-        const tasks = (await response.json()) as FoundTask[];
-        setResults({ query, tasks });
-        if (submitted.current === query) openFirst(query, tasks);
+        const found = (await response.json()) as Found;
+        setResults({ query, ...found });
+        if (submitted.current === query) openFirst(query, found);
       } catch {
-        if (!controller.signal.aborted) setResults({ query, tasks: [], failed: true });
+        if (!controller.signal.aborted) setResults({ query, ...NOTHING, failed: true });
       }
     }, 150);
     return () => {
@@ -118,7 +127,7 @@ export function CommandMenu({ slug, boards, isAdmin }: Props) {
     };
   }, [open, query, slug]);
 
-  const commands = commandsFor({ slug, boards, isAdmin }, query, results.tasks);
+  const commands = commandsFor({ slug, boards, isAdmin }, query, results);
   const index = Math.min(active, commands.length - 1);
   const settled = !query || results.query === query;
 
@@ -127,7 +136,7 @@ export function CommandMenu({ slug, boards, isAdmin }: Props) {
     if (next) return;
     setText("");
     setActive(0);
-    setResults({ query: "", tasks: [] });
+    setResults({ query: "", ...NOTHING });
   }
   function run(command: Command | undefined) {
     if (!command) return;
@@ -158,7 +167,7 @@ export function CommandMenu({ slug, boards, isAdmin }: Props) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex h-8.5 items-center gap-2 rounded-[9px] bg-card/85 px-2.5 text-[13px] text-muted-foreground shadow-[0_1px_2px_rgba(15,23,42,0.04),0_0_0_1px_rgba(15,23,42,0.06)] -outline-offset-2 transition-[color,background-color,box-shadow] duration-150 hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:size-8 max-md:justify-center max-md:bg-transparent max-md:px-0 max-md:shadow-none dark:bg-white/[0.06] dark:shadow-[0_0_0_1px_rgba(255,255,255,0.07)] dark:hover:bg-white/[0.1]"
+        className="flex h-8.5 items-center gap-2 rounded-[9px] bg-card/85 px-2.5 text-[13px] text-muted-foreground shadow-[0_1px_2px_rgba(15,23,42,0.04),0_0_0_1px_rgba(15,23,42,0.06)] -outline-offset-2 transition-[color,background-color,box-shadow] duration-150 hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:size-8 pointer-coarse:max-md:size-9 touch-target relative max-md:ml-auto max-md:justify-center max-md:bg-transparent max-md:px-0 max-md:shadow-none dark:bg-white/[0.06] dark:shadow-[0_0_0_1px_rgba(255,255,255,0.07)] dark:hover:bg-white/[0.1]"
       >
         <SearchIcon className="size-3.5 shrink-0" />
         <span className="max-md:sr-only">Search</span>
@@ -179,11 +188,11 @@ export function CommandMenu({ slug, boards, isAdmin }: Props) {
               <input
                 autoFocus
                 role="combobox"
-                aria-label="Search tasks and boards"
+                aria-label="Search tasks, pages and boards"
                 aria-expanded={commands.length > 0}
                 aria-controls={id}
                 aria-activedescendant={commands.length ? `${id}-${index}` : undefined}
-                placeholder="Search tasks by title or key, or go to a board"
+                placeholder="Search tasks and pages, or go to a board"
                 value={text}
                 maxLength={200}
                 onChange={(event) => {
@@ -196,11 +205,13 @@ export function CommandMenu({ slug, boards, isAdmin }: Props) {
                     move(event.key === "ArrowDown" ? 1 : -1);
                   }
                   if (event.key !== "Enter") return;
+                  // Closing hands focus back at once, and the same key press would then click whatever has it.
+                  event.preventDefault();
                   // Never open a match for older text: wait for the results, then open the first.
                   if (settled) run(commands[index]);
                   else submitted.current = query;
                 }}
-                className="w-full bg-transparent py-3.5 text-[15px] outline-none placeholder:text-muted-foreground/80"
+                className="w-full bg-transparent py-3.5 text-[15px] outline-none placeholder:text-muted-foreground"
               />
               <kbd
                 aria-hidden
@@ -215,7 +226,7 @@ export function CommandMenu({ slug, boards, isAdmin }: Props) {
                 return (
                   <li key={`${command.group}-${command.id}`} role="presentation">
                     {command.group !== commands[i - 1]?.group && (
-                      <div aria-hidden className="px-2.5 pt-2.5 pb-1 text-[11px] font-semibold text-muted-foreground/85">
+                      <div aria-hidden className="px-2.5 pt-2.5 pb-1 text-[11px] font-semibold text-muted-foreground">
                         {command.group}
                       </div>
                     )}

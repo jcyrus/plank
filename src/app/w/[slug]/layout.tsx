@@ -26,7 +26,7 @@ export default async function WorkspaceLayout({ children, params }: LayoutProps<
     canCreate: await isOperator(ctx.db),
     boards: await listSidebarBoards(ctx),
     unread: await countUnread(ctx),
-    allowance: ctx.role !== "guest" && aiService() && ctx.role !== "viewer" && (await chatAllowed(ctx)) ? await myAllowance(ctx.db) : null,
+    allowance: ctx.role !== "guest" && aiService() && (await chatAllowed(ctx)) ? await myAllowance(ctx.db) : null,
   }));
   return (
     <WorkspaceShell sidebar={<Sidebar {...props} user={{ name: user.name, email: user.email }} />}>

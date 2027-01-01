@@ -70,12 +70,15 @@ test("an operator creates a workspace, and a client joins, works within their ro
   await guest.getByRole("button", { name: "Join Acme Co" }).click();
 
   await expect(guest.getByText("Ask a workspace admin to create a board or give you access.")).toBeVisible();
+  await guest.getByRole("button", { name: /^Menu/ }).click();
   await guest.getByRole("link", { name: "Members" }).click();
 
   // A viewer sees people, but no controls, no settings and no other client.
   await expect(guest.getByText("Olive Operator")).toBeVisible();
   await shot(guest, "members-viewer-mobile-dark");
   await expect(guest.getByRole("button", { name: /Remove|Send invitation/ })).toHaveCount(0);
+  await guest.getByRole("button", { name: /^Menu/ }).click();
+  await expect(guest.getByRole("link", { name: "Members" })).toBeVisible();
   await expect(guest.getByRole("link", { name: "Settings" })).toHaveCount(0);
   for (const path of ["/w/acme-co/settings", "/w/acme-co/boards/new", "/w/bravo/members", "/w/nowhere/members", "/workspaces/new"]) {
     const response = await guest.goto(path);

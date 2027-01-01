@@ -19,6 +19,10 @@ export interface ActionState {
   started?: StartedImport;
   /** The task that was just added. */
   created?: { key: string; number: number };
+  /** The knowledgebase page that was just added. */
+  page?: { id: string };
+  /** The table row that was just added. */
+  row?: { id: string };
   /** How many tasks the import has added so far. */
   imported?: number;
   /** Latest saved board memory (or the conflicting version). */

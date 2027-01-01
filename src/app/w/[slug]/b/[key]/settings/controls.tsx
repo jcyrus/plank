@@ -47,7 +47,7 @@ export function DeleteBoard({ slug, board }: { slug: string; board: BoardSummary
         Delete this board
       </h2>
       <p className="text-[13px] text-muted-foreground">
-        Deletes its tasks and comments for everyone, archived ones included. This cannot be undone.
+        Deletes its tasks, comments and knowledgebase pages for everyone, archived ones included. This cannot be undone.
       </p>
       <form action={dispatch} className="grid gap-2.5">
         <input type="hidden" name="boardId" value={board.id} />

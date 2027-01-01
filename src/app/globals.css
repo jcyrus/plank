@@ -176,6 +176,20 @@
 }
 
 /* macOS-style thin overlay scrollbars. */
+/* On touch screens, a control can be pressed up to 44px tall, however tall it looks. It has to be positioned. */
+@utility touch-target {
+  @media (pointer: coarse) {
+    &::after {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      top: 50%;
+      height: max(100%, 2.75rem);
+      transform: translateY(-50%);
+    }
+  }
+}
+
 @utility plank-scroll {
   scrollbar-width: thin;
   scrollbar-color: rgba(120, 120, 128, 0.28) transparent;
@@ -290,7 +304,7 @@
     @apply my-2 border-border;
   }
   .markdown table {
-    @apply block overflow-x-auto rounded-[10px] border;
+    @apply block w-fit max-w-full overflow-x-auto rounded-[10px] border;
   }
   .markdown :is(th, td) {
     @apply border-b border-r px-2.5 py-1.5 text-left last:border-r-0;
@@ -300,6 +314,25 @@
   }
   .markdown tr:last-child td {
     @apply border-b-0;
+  }
+  /* A knowledgebase page, which is long enough to need a scale of headings. */
+  .document .markdown {
+    @apply gap-3 text-[14.5px];
+  }
+  .document .markdown h1 {
+    @apply mt-4 text-xl;
+  }
+  .document .markdown h2 {
+    @apply mt-4 text-lg tracking-[-0.015em];
+  }
+  .document .markdown h3 {
+    @apply mt-3 text-[0.9375rem];
+  }
+  .document .markdown > :first-child {
+    @apply mt-0;
+  }
+  .document .rich-text {
+    @apply min-h-72;
   }
   /* The description editor. It is also .markdown, so text looks the same while it is edited. */
   .rich-text {

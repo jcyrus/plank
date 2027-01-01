@@ -1,8 +1,8 @@
 import { Client } from "pg";
 import { migrateDatabase } from "../../src/lib/db/migrate";
+import { DATABASE, OPERATOR } from "./slot";
 
-export const OPERATOR = "operator@plank.test";
-const url = (role: string, name = "plank_e2e") => `postgres://${role}:${role}@localhost:54329/${name}`;
+const url = (role: string, name = DATABASE) => `postgres://${role}:${role}@localhost:54329/${name}`;
 
 async function run(connectionString: string, ...statements: string[]): Promise<void> {
   const client = new Client({ connectionString });
@@ -14,11 +14,11 @@ async function run(connectionString: string, ...statements: string[]): Promise<v
   }
 }
 
-async function main(): Promise<void> {
+async function prepare(): Promise<void> {
   await run(
     url("plank_owner", "plank"),
-    "drop database if exists plank_e2e with (force)",
-    "create database plank_e2e",
+    `drop database if exists ${DATABASE} with (force)`,
+    `create database ${DATABASE}`,
   );
   await migrateDatabase({
     owner: url("plank_owner"),
@@ -31,6 +31,18 @@ async function main(): Promise<void> {
     `with person as (insert into users (email, email_verified) values ('${OPERATOR}', true) returning id)
      insert into instance_operators (user_id) select id from person`,
   );
+}
+
+/** One at a time: the database roles belong to the whole server, which every slot shares. */
+async function main(): Promise<void> {
+  const turn = new Client({ connectionString: url("plank_owner", "plank") });
+  await turn.connect();
+  try {
+    await turn.query("select pg_advisory_lock(hashtext('plank_e2e'))");
+    await prepare();
+  } finally {
+    await turn.end();
+  }
 }
 
 main().catch((error: unknown) => {

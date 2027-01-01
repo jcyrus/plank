@@ -6,18 +6,19 @@ import { Switch } from "@/components/common/switch";
 import { useMutation } from "@/hooks/use-mutation";
 import type { ActionState } from "@/lib/action";
 import { allowAssistantsAction, allowAssistantWritesAction } from "../assistants/actions";
-import { allowChatAction } from "../chat/actions";
+import { allowChatAction, allowChatReadingAction } from "../chat/actions";
 
 interface Props {
   slug: string;
   assistants: boolean;
   writes: boolean;
   chat: boolean;
+  chatReads: boolean;
   /** Who answers the chat, or null if this Plank has no AI service. */
   service: string | null;
 }
 
-export function AiSettings({ slug, assistants, writes, chat, service }: Props) {
+export function AiSettings({ slug, assistants, writes, chat, chatReads, service }: Props) {
   return (
     <section className="scroll-mt-4 divide-y divide-border/70 rounded-2xl border border-border/80 bg-card shadow-(--card-shadow)">
       <h2 className="px-5 py-4">AI</h2>
@@ -44,15 +45,25 @@ export function AiSettings({ slug, assistants, writes, chat, service }: Props) {
           name="Allow chat in Plank"
           on={chat}
           send={(on) => allowChatAction(slug, { on })}
-          leaves={`what people type into the chat, the names of the board and its columns, labels and people, and the titles of tasks with the same key words, from any board that person can open. It goes to ${service}, chosen and paid for by whoever runs this Plank. Plank does not save chats.`}
+          leaves={`what people type into the chat, the names of the board and its columns, labels and people, and the titles of tasks with the same key words, from any board that person can open. It goes to ${service}, chosen and paid for by whoever runs this Plank. Plank saves chats, each for the person who had it: no one else can read them here, and they can delete them.`}
         >
-          People who can edit a board can describe work and get draft tasks. Nothing is added until they review it.
+          People can ask about a board, and those who can edit it can describe work and get draft tasks. Nothing is added until they review it.
         </Choice>
       ) : (
         <div className="grid gap-1 p-5">
           <p className="font-medium">Chat in Plank</p>
           <p className="text-[13px] text-muted-foreground">Not available. Whoever runs this Plank has not set up an AI service.</p>
         </div>
+      )}
+      {service && chat && (
+        <Choice
+          name="Let chat read tasks and the knowledgebase"
+          on={chatReads}
+          send={(on) => allowChatReadingAction(slug, { on })}
+          leaves={`also who tasks are assigned to and when they are due. When a question calls for it, the descriptions and comments of tasks on that board, and the pages and tables of its knowledgebase, internal ones included. It goes to ${service}. Email addresses and attached files are not sent, unless included in shared text.`}
+        >
+          Chat can then answer from what is written on a board, and lists what it read. It reads only what the person asking can open.
+        </Choice>
       )}
     </section>
   );
