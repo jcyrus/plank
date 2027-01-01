@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { type BrowserContext, expect, type Locator, type Page, type Request, test } from "@playwright/test";
-import { email, OPERATOR, run, shortcut, shot, signIn } from "./helpers";
+import { email, listening, OPERATOR, run, shortcut, shot, signIn } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -269,6 +269,7 @@ test("a member adds and moves tasks by mouse and keyboard", async () => {
 
 test("focus follows a task moved at the moment an earlier move is saved", async () => {
   await member.goto(board);
+  await listening(member);
   await card(member, "Pick fonts").focus();
   await member.keyboard.press("[");
   await expect(cards(member, "To do").filter({ hasText: "Pick fonts" })).toBeFocused();
@@ -315,6 +316,7 @@ test("a refused move goes back and says why", async () => {
 
 test("task details save, and hostile Markdown is harmless", async () => {
   await member.goto(board);
+  await listening(member);
   await card(member, "Fix header").focus();
   await member.keyboard.press("Enter");
   await expect(member).toHaveURL(/task=WEB-1/);
@@ -532,6 +534,7 @@ test("dragging works while a filter hides other tasks", async () => {
   await saved(member);
   await member.goto(board);
   await expect(cards(member, "In progress")).toContainText(["Fix the header", "Write copy", "Pick fonts"]);
+  await listening(member);
   await card(member, "Write copy").focus();
   await member.keyboard.press("[");
   await expect(cards(member, "To do")).toContainText(["Write copy"]);
@@ -899,6 +902,7 @@ test("several tasks are changed at once, and one undo takes it back", async () =
   await expect(bar).toContainText(`${urgent} selected`);
   await member.goto(`${board}?view=list`);
   await expect(tasks).toHaveCount(total);
+  await listening(member);
 
   // By key alone: select two, archive them, and carry on from the task that takes their place.
   await tasks.nth(0).locator("[data-task]").focus();
@@ -1438,6 +1442,8 @@ test("a viewer reads everything and has no controls", async () => {
   await viewer.goto(board);
   await expect(card(viewer, "Fix the header")).toBeVisible();
   await expect(viewer.getByRole("button", { name: /Add task|New task|Add column|Reorder|column options/ })).toHaveCount(0);
+  // Otherwise nothing would happen for anyone.
+  await listening(viewer);
   await viewer.locator("body").press("c");
   await expect(viewer.getByLabel("Task title")).toHaveCount(0);
   await drag(viewer, card(viewer, "Write copy"), column(viewer, "Client review"));
