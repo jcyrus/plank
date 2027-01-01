@@ -881,6 +881,58 @@ export const boardMemories = pgTable(
   ],
 ).enableRLS();
 
+export const pageKind = pgEnum("page_kind", ["doc", "table"]);
+
+/** The knowledgebase: lasting notes on a board, nested by parent. */
+export const pages = pgTable(
+  "pages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId(),
+    boardId: uuid("board_id").notNull(),
+    parentId: uuid("parent_id"),
+    kind: pageKind("kind").notNull().default("doc"),
+    title: text("title").notNull(),
+    /** Markdown. */
+    body: text("body").notNull().default(""),
+    /** Incremented whenever the title or body changes, so a stale edit is refused instead of overwriting. */
+    version: integer("version").notNull().default(1),
+    /** Among the pages with the same parent. Services take turns on the board, which keeps these distinct. */
+    position: orderKey("position").notNull(),
+    /** Guests see nothing else here. It covers this page only, not the ones under it. */
+    sharedWithGuests: boolean("shared_with_guests").notNull().default(false),
+    /** Pages archived together share the exact time, so they can be restored together. */
+    archivedAt: at("archived_at"),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+    updatedBy: uuid("updated_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("pages_workspace_id_id_key").on(t.workspaceId, t.id),
+    unique("pages_workspace_id_board_id_id_key").on(t.workspaceId, t.boardId, t.id),
+    foreignKey({
+      name: "pages_board_fk",
+      columns: [t.workspaceId, t.boardId],
+      foreignColumns: [boards.workspaceId, boards.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "pages_parent_fk",
+      columns: [t.workspaceId, t.boardId, t.parentId],
+      foreignColumns: [t.workspaceId, t.boardId, t.id],
+    }).onDelete("cascade"),
+    index("pages_parent_idx").on(t.workspaceId, t.boardId, t.parentId, t.position),
+    check("pages_not_own_parent", sql`${t.parentId} <> ${t.id}`),
+    check("pages_title_length", sql`char_length(${t.title}) between 1 and 200`),
+    check("pages_body_length", sql`char_length(${t.body}) <= 100000`),
+    check("pages_version_positive", sql`${t.version} >= 1`),
+  ],
+).enableRLS();
+
 export const boardGuests = pgTable(
   "board_guests",
   {

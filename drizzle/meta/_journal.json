@@ -183,6 +183,13 @@
       "when": 1798540810904,
       "tag": "0025_assistant_workspace_scopes",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798779541011,
+      "tag": "0026_pages",
+      "breakpoints": true
     }
   ]
 }

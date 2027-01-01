@@ -5,7 +5,7 @@ Private Kanban boards for client work. One instance, one isolated workspace per 
 **Can a small team run Plank for $0?** Yes, if you already have a server and email delivery, or if your
 personal, non-commercial project fits the free hosting tiers. [Compare the two setups](#starting-at-0-a-month).
 
-Plank is in development. Workspaces, members, roles, boards, tasks, comments, file attachments,
+Plank is in development. Workspaces, members, roles, boards, tasks, a knowledgebase per board, comments, file attachments,
 search, notifications, Plane and Jira imports, and connections from Claude, ChatGPT and Gemini work today. [PLAN.md](PLAN.md) has the full scope.
 
 ## Run it locally
@@ -42,10 +42,11 @@ Only they can create, reorder, delete or change the visibility of a board.
 
 | Board permission | Admin | Member | Viewer |
 |---|:-:|:-:|:-:|
-| Read tasks, comments and files, save personal filters | ✓ | ✓ | ✓ |
+| Read tasks, comments, files and knowledgebase pages, save personal filters | ✓ | ✓ | ✓ |
 | Create, edit, move and archive tasks, comment and attach files | ✓ | ✓ | |
 | Rename the board, manage columns and board members | ✓ | | |
-| Delete tasks and moderate comments and files | ✓ | | |
+| Write, move, archive and share knowledgebase pages | ✓ | ✓ | |
+| Delete tasks and archived pages, moderate comments and files | ✓ | | |
 
 **Workspace** boards inherit workspace roles. **Restricted** boards admit workspace admins and
 explicitly added members only. Both modes allow per-board roles above or below a person's workspace
@@ -72,6 +73,19 @@ their board roles too. Rejoining does not restore those grants.
 **Operators**, added with `pnpm plank:bootstrap`, can also create workspaces. They cannot see workspaces they
 do not belong to, with one exception: the AI usage page shows them the names of workspaces and people who used AI,
 with totals. It never shows tasks or chats.
+
+## Knowledgebase
+
+Each board has a **Knowledgebase** beside its tasks, for what outlasts a task: onboarding, specs and reference notes.
+Pages are Markdown, nest up to five levels and turn up in search.
+
+- **Guests see nothing until you share it.** Choose **Share with guests** in a page's **…** menu. That covers this one
+  page, not the pages inside it, and guests can only read it.
+- **Two people editing at once** cannot overwrite each other unnoticed. The second to save sees the other version first.
+- **Archiving** a page takes the pages inside it along. **Archived pages** brings them back. Only board admins can delete
+  them for good.
+
+Pages cannot hold images or files yet. Outside assistants and the chat cannot read them.
 
 ## Connect Claude, Codex, ChatGPT or Gemini
 

@@ -33,6 +33,7 @@ import {
 import { taskPath } from "@/lib/task-link";
 import { cn } from "@/lib/utils";
 import type { BoardColumn, BoardSummary, Label, Person, TaskCard } from "@/services/boards";
+import { BoardTabs } from "./board-tabs";
 import { BoardContext, type BoardContextValue, type ShownCard } from "./board-context";
 import { FilterBar } from "./filter-bar";
 import { type Drop, Kanban } from "./kanban";
@@ -63,7 +64,7 @@ type Edit = { card: TaskCard; change: TaskChange };
 type BulkEdit = { cards: ShownCard[]; edits: TaskEdit[] };
 
 const SHORTCUTS = [
-  ["Ctrl K or ⌘K", "Search tasks and boards"],
+  ["Ctrl K or ⌘K", "Search tasks, pages and boards"],
   ["C", "New task"],
   ["A", "Create tasks with AI, where it is turned on"],
   ["Arrow keys", "Go between tasks"],
@@ -431,7 +432,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
             view === "board" && "sticky top-0 z-20",
           )}
         >
-          <div className="mr-auto flex min-w-0 items-center gap-2">
+          <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2">
             <SidebarRevealButton />
             {board.visibility === "restricted" && <LockIcon aria-label="Restricted" className="size-4" />}
             <h1 className="truncate">{board.name}</h1>
@@ -441,6 +442,7 @@ export function BoardScreen({ slug, board, columns, cards, labels, people, saved
             >
               {visible.length === shownCards.length ? shownCards.length : `${visible.length} / ${shownCards.length}`}
             </span>
+            <BoardTabs slug={slug} boardKey={board.key} />
           </div>
           <div
             role="group"

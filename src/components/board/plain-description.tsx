@@ -6,6 +6,10 @@ import type { Person } from "@/services/boards";
 import { MentionTextarea } from "./mention-textarea";
 
 export interface DescriptionEditorProps {
+  /** What the text is, for screen readers. A task's description unless said otherwise. */
+  label?: string;
+  placeholder?: string;
+  autoFocus?: boolean;
   pasteImages: (data: DataTransfer | null) => string[] | null;
   imageSource: (id: string) => string | undefined;
   initial: string;
@@ -22,13 +26,13 @@ export interface DescriptionHandle {
 }
 
 /** The description as Markdown source. Also stands in if the rich editor cannot be downloaded. */
-export function PlainDescription({ pasteImages, initial, people, onMention, onDirty, onSave, handle }: DescriptionEditorProps) {
+export function PlainDescription({ label = "Description", autoFocus = true, pasteImages, initial, people, onMention, onDirty, onSave, handle }: DescriptionEditorProps) {
   const [value, setValue] = useState(initial);
   useImperativeHandle(handle, () => ({ read: () => value }), [value]);
   return (
     <MentionTextarea
-      autoFocus
-      aria-label="Description"
+      autoFocus={autoFocus}
+      aria-label={label}
       rows={10}
       people={people}
       onMention={onMention}

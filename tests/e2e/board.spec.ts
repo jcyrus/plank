@@ -1068,7 +1068,7 @@ test("a mention reaches the inbox and email, and opening the task clears it", as
 
 test("search opens from the keyboard and finds tasks and boards", async () => {
   await member.goto(`/w/${slug}/members`);
-  const search = member.getByRole("combobox", { name: "Search tasks and boards" });
+  const search = member.getByRole("combobox", { name: "Search tasks, pages and boards" });
   await shortcut(member, "ControlOrMeta+k", search);
   await search.fill("copy");
   await expect(member.getByRole("option", { name: /Write copy/ })).toBeVisible();
@@ -1130,7 +1130,7 @@ test("the theme can be switched from the sidebar and from search", async () => {
   await card(member, "Write copy").hover();
   await shot(member, "board-dark");
 
-  const search = member.getByRole("combobox", { name: "Search tasks and boards" });
+  const search = member.getByRole("combobox", { name: "Search tasks, pages and boards" });
   await shortcut(member, "ControlOrMeta+k", search);
   await search.fill("match system");
   await search.press("Enter");

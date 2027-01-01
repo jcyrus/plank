@@ -1,7 +1,7 @@
 # Plank: implementation plan
 
-**Status:** approved on 2026-12-26. All three slices are done and
-approved. Next is deployment, described in [docs/deploy-vercel.md](docs/deploy-vercel.md).
+**Status:** approved on 2026-12-26. Slices 1 to 5 are done and
+approved; Slice 6 awaits approval. Next is deployment, described in [docs/deploy-vercel.md](docs/deploy-vercel.md).
 **Date:** 2026-12-26
 
 Plank is a lean, open-source Kanban app that replaces Plane and Jira for agency clients: private
@@ -102,6 +102,7 @@ transaction also requires a live row in `assistant_grants` and the workspace's s
 | 4, tenant | `assistant_grants` |
 | 5, global | `ai_settings` |
 | 5, tenant | `ai_usage` |
+| 6, tenant | `pages` |
 
 - `users` has RLS too: `plank_app` sees only the current user and people in the active workspace.
 - `tasks` holds title, Markdown description, column, `position`, priority
@@ -283,6 +284,26 @@ A chat card on the board turns a description into draft tasks, using the operato
 - Only this workspace's names and titles are sent, and no email addresses.
 - Viewers, outsiders, people without access to a restricted board, and other websites are refused before anything is sent.
 - Nobody but an operator can read the report or change the limits.
+
+### Slice 6: board pages and the knowledgebase
+
+A board has a bar of pages: **Tasks**, at the address it always had, and **Knowledgebase**.
+
+- **Pages hold Markdown** and use the description editor. They cannot hold images yet, as attachments belong to tasks.
+- **Guests are the risk.** On their board they hold the role `member`, which is right for tasks. Every policy on `pages` also
+  asks for `active_role()`, which guests lack, and lets them read only current pages with `shared_with_guests` set.
+- **Sharing covers one page.** A shared page inside an internal one is listed at the top for guests, without naming the other.
+- **Title and text share a version,** so a stale save is refused and shown beside the newer one.
+- **Changes to the tree take turns on the board's lock,** so two moves cannot make a loop. Pages nest up to five levels.
+- **Archived together, restored together:** pages archived in one go share the exact time. Only board admins delete, and
+  only from the archive.
+
+**Tests**
+- Other workspaces, and people without access to a restricted board, find no pages, by list, address or search.
+- Guests read shared pages only and write nothing, even in SQL as `plank_app`.
+- Loops, a sixth level and a parent on another board are refused.
+
+Next, each after approval: typed tables (Slice 7), then saved chats and a Chat page (Slice 8).
 
 ## 6. Completion gate for every slice
 

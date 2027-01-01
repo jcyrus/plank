@@ -28,6 +28,7 @@ Primary usage is desktop web (macOS/Windows/Linux browsers), extended to mobile 
 
 - **Stack**: Next.js 16 (App Router, RSC), React 19, Tailwind CSS v4, Base UI primitives (`@base-ui/react`), `@dnd-kit`, TipTap 3, Drizzle ORM, PostgreSQL RLS, `better-auth`. Package manager: `pnpm` only.
 - **Board access**: Workspace-wide by default, or restricted to explicit members and workspace admins. Board roles override inherited permissions in either direction. Board admins manage access and columns. Workspace admins retain visibility and lifecycle controls.
+- **Knowledgebase**: Nested Markdown pages per board for lasting material. Internal by default; a page can be shared with the board's guests, who read only.
 - **Outside assistants**: People can connect their own Claude, ChatGPT or Gemini to read boards and create tasks. With additional approval they can edit and move cards, post comments and append board memory. Off until a workspace admin allows it; each person chooses the workspaces.
 - **Chat**: A floating card on the board drafts tasks from a description, on the operator's API key and within monthly limits. Off until an operator sets limits and a workspace admin allows it. Nothing is added until someone reviews it.
 - **Roles**: Admin, Member, Viewer, plus instance Operators (who can create workspaces, and see AI usage totals and set its limits).
