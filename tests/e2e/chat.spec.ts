@@ -1,5 +1,6 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { email, OPERATOR, run, shortcut, shot, signIn } from "./helpers";
+import { MODEL_PORT, PORT } from "./slot";
 
 test.describe.configure({ mode: "serial" });
 
@@ -65,7 +66,7 @@ test.afterAll(() => Promise.all(contexts.map((context) => context.close())));
 
 test("chat needs both an operator's limits and an admin's consent", async () => {
   await admin.goto(`/w/${slug}/settings#ai`);
-  await expect(admin.getByText(/It goes to localhost:31948/)).toBeVisible();
+  await expect(admin.getByText(`It goes to localhost:${MODEL_PORT}`)).toBeVisible();
   await admin.getByRole("switch", { name: /Allow chat in Plank/ }).check();
   await expect(admin.locator("[data-saving]")).toHaveCount(0);
   await member.goto(board);
@@ -191,7 +192,7 @@ test("only Plank's own pages can use the chat", async () => {
   const data = { board: "WEB", today: "2026-12-27", messages: [{ role: "user", text: "Hi" }], drafts: [] };
   const post = (page: Page, origin: string) => page.request.post(`/w/${slug}/chat`, { data, headers: { origin } });
   expect((await post(member, "http://evil.test")).status()).toBe(403);
-  const refused = await post(viewer, "http://localhost:31947");
+  const refused = await post(viewer, `http://localhost:${PORT}`);
   expect([refused.status(), await refused.json()]).toEqual([409, { error: "Viewers can read tasks but not create them." }]);
 });
 

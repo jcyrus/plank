@@ -1,8 +1,9 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
+export { OPERATOR } from "./slot";
+
 const MAIL = "http://localhost:8026/api/v1";
 export const run = Date.now();
-export const OPERATOR = "operator@plank.test";
 
 const read = new Set<string>();
 

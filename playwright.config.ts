@@ -1,8 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
+import { DATABASE, MODEL_PORT as modelPort, PORT as port } from "./tests/e2e/slot";
 
-const port = 31947;
-const modelPort = 31948;
-const database = (role: string) => `postgres://${role}:${role}@localhost:54329/plank_e2e`;
+const database = (role: string) => `postgres://${role}:${role}@localhost:54329/${DATABASE}`;
 
 // Runs the production build; `pnpm build` first.
 export default defineConfig({
