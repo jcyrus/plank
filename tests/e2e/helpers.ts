@@ -31,6 +31,14 @@ export async function shortcut(page: Page, key: string, opens: Locator): Promise
   }).toPass({ timeout: 20_000 });
 }
 
+/** Waits until a board that has just loaded listens to keys. Before that, one pressed once is lost. */
+export async function listening(page: Page): Promise<void> {
+  const shortcuts = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await shortcut(page, "?", shortcuts);
+  await page.keyboard.press("Escape");
+  await expect(shortcuts).toHaveCount(0);
+}
+
 /** Signs in with an emailed code, adding a name on first visit. */
 export async function signIn(page: Page, address: string, name: string): Promise<void> {
   await page.goto("/login");
