@@ -430,6 +430,27 @@ test("board memory can be edited directly and updated from AI suggestions", asyn
   );
 });
 
+test("one developer generates a prompt and a viewer can copy it on mobile", async () => {
+  const url = board + "?task=WEB-1";
+  await member.goto(url);
+  await expect(member.getByText("Preview prompt")).toHaveCount(0);
+  await member.getByRole("button", { name: "Generate prompt" }).click();
+  await expect(member.getByRole("button", { name: "Copy prompt" })).toBeVisible();
+  await viewer.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await viewer.setViewportSize({ width: 375, height: 720 });
+  await viewer.goto(url);
+  await expect(viewer.getByRole("button", { name: "Prompt actions" })).toHaveCount(0);
+  await viewer.getByRole("button", { name: "Copy prompt" }).click();
+  await expect(viewer.getByText("Copied", { exact: true })).toBeVisible();
+  expect(await viewer.evaluate(() => navigator.clipboard.readText())).toContain("Inspect local code");
+  await member.getByRole("button", { name: "Prompt actions" }).click();
+  await member.getByRole("menuitem", { name: "Edit", exact: true }).click();
+  await member.getByLabel("Edit agent prompt").fill("Run tests first.");
+  await member.getByRole("button", { name: "Save prompt" }).click();
+  await member.getByText("Preview prompt").press("Enter");
+  await expect(member.getByText("Run tests first.")).toBeVisible();
+});
+
 test("the limit stops the chat and says when it returns", async () => {
   // Less than one request holds, but more than was used.
   await setLimits("100", "100");

@@ -1074,3 +1074,25 @@ export const chatMessages = pgTable(
     check("chat_messages_sources_array", sql`jsonb_typeof(${t.sources}) = 'array'`),
   ],
 ).enableRLS();
+
+// Board access is inherited from the referenced task. A cleared row retains its revision.
+export const taskPrompts = pgTable("task_agent_prompts", {
+  workspaceId: workspaceId(),
+  taskId: uuid("task_id").notNull(),
+  content: text("content"),
+  source: text("source", { enum: ["manual", "mcp", "plank_ai"] }),
+  title: text("task_title"),
+  descriptionVersion: integer("description_version"),
+  version: integer("version").notNull().default(0),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+  lease: uuid("lease"),
+  leaseUntil: at("lease_until"),
+}, (t) => [
+  primaryKey({ columns: [t.workspaceId, t.taskId] }),
+  foreignKey({ columns: [t.workspaceId, t.taskId], foreignColumns: [tasks.workspaceId, tasks.id] }).onDelete("cascade"),
+  check("prompt_length", sql`char_length(${t.content}) between 1 and 16000`),
+  check("prompt_source", sql`${t.source} in ('manual','mcp','plank_ai')`),
+]).enableRLS();
