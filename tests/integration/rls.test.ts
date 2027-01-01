@@ -437,6 +437,7 @@ describe("catalog guard", () => {
       "oauth_consents",
       "oauth_refresh_tokens",
       "oauth_resources",
+      "operator_events",
       "passkeys",
       "rate_limits",
       "sessions",
@@ -504,4 +505,81 @@ it("keeps row values out of thrown errors", async () => {
     .catch((e: unknown) => e);
   expect(error).toMatchObject({ code: "23505", constraint: "invitations_one_pending_idx" });
   expect(JSON.stringify(error, Object.getOwnPropertyNames(error))).not.toMatch(/guest@example|another-hash/);
+});
+
+describe("instance access administration", () => {
+  async function session(user: string, verified = true, minutes = 0) {
+    const id = randomUUID();
+    await owner.query(`insert into sessions(id, user_id, token, expires_at, passkey_verified, created_at)
+      values ($1, $2, $3, now() + interval '1 day', $4, now() - $5 * interval '1 minute')`,
+      [id, user, randomUUID(), verified, minutes]);
+    return id;
+  }
+
+  const change = (actor: string, sid: string, target: string, action: string) =>
+    as(actor, null, async c => (await c.query("select app.manage_person($1,$2,$3) as ok", [sid, target, action])).rows[0].ok);
+
+  it("requires a fresh passkey session belonging to the operator, even for reads", async () => {
+    await owner.query("insert into instance_operators(user_id) values ($1)", [f.adminA]);
+    const other = await session(f.adminB);
+    for (const [actor, sid] of [
+      [f.adminA, await session(f.adminA, false)], [f.adminA, await session(f.adminA, true, 11)],
+      [f.adminA, other], [f.adminB, other],
+    ] as const) {
+      await as(actor, null, async c => {
+        expect(await count(c, "select * from app.operator_people($1,'')", [sid])).toBe(0);
+        expect(await count(c, "select * from app.operator_history($1)", [sid])).toBe(0);
+        expect(await count(c, "select * from app.operator_workspaces($1,'')", [sid])).toBe(0);
+        expect((await c.query("select app.edit_workspace($1,$2,'bravo','harbor','new','kelp') as ok", [sid, f.b])).rows[0].ok).toBe(false);
+      });
+      expect(await change(actor, sid, f.viewerA, "grant")).toBe(false);
+    }
+    await expect(app.query("select * from operator_events")).rejects.toMatchObject(DENIED);
+  });
+
+  it("ends sessions, records changes and preserves at least one operator", async () => {
+    await owner.query("insert into instance_operators(user_id) values ($1)", [f.adminA]);
+    const sid = await session(f.adminA);
+    expect(await change(f.adminA, sid, f.adminA, "revoke")).toBe(false);
+    for (const action of ["grant", "signout", "revoke"]) {
+      await session(f.adminB);
+      expect(await change(f.adminA, sid, f.adminB, action)).toBe(true);
+      expect((await owner.query("select id from sessions where user_id=$1", [f.adminB])).rowCount).toBe(0);
+    }
+    const events = await owner.query("select action from operator_events where actor_id=$1 order by created_at", [f.adminA]);
+    expect(events.rows.map(r => r.action)).toEqual(["grant", "signout", "revoke"]);
+  });
+
+  it("allows audited workspace edits without granting membership or overwriting concurrent changes", async () => {
+    await owner.query("insert into instance_operators(user_id) values ($1)", [f.adminA]);
+    const sid = await session(f.adminA);
+    await as(f.adminA, null, async c => {
+      const spaces = await c.query("select * from app.operator_workspaces($1,'BRAVO')", [sid]);
+      expect(spaces.rows).toEqual([{ id: f.b, name: "bravo", slug: "bravo", accent: "harbor", members: "2", admins: "1" }]);
+      const update = () => c.query("select app.edit_workspace($1,$2,'bravo','harbor','new','kelp') as ok", [sid, f.b]);
+      expect((await update()).rows[0].ok).toBe(true);
+      expect((await update()).rows[0].ok).toBe(false);
+      expect(await count(c, "select id from workspaces where id = $1", [f.b])).toBe(0);
+      expect(await count(c, "select * from app.operator_history($1) where target='bravo' and action='workspace'", [sid])).toBe(1);
+    });
+  });
+
+  it("limits setup checks per operator and service", async () => {
+    await owner.query("insert into instance_operators(user_id) values ($1)", [f.adminA]);
+    const start = (actor: string, kind: string) =>
+      as(actor, null, async c => (await c.query("select app.start_operator_check($1) as ok", [kind])).rows[0].ok);
+    expect(await start(f.adminB, "mail")).toBe(false);
+    expect(await start(f.adminA, "mail")).toBe(true);
+    expect(await start(f.adminA, "mail")).toBe(false);
+    expect(await start(f.adminA, "storage")).toBe(true);
+    expect(await start(f.adminA, "other")).toBe(false);
+  });
+
+  it("serializes simultaneous revocations", async () => {
+    await owner.query("insert into instance_operators(user_id) values ($1), ($2)", [f.adminA, f.adminB]);
+    const a = await session(f.adminA);
+    const b = await session(f.adminB);
+    const results = await Promise.all([change(f.adminA, a, f.adminB, "revoke"), change(f.adminB, b, f.adminA, "revoke")]);
+    expect(results.sort()).toEqual([false, true]);
+  });
 });

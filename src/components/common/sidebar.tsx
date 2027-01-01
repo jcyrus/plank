@@ -14,6 +14,7 @@ import {
   PlugIcon,
   PlusIcon,
   SettingsIcon,
+  ShieldCheckIcon,
   StarIcon,
   UsersIcon,
 } from "lucide-react";
@@ -325,7 +326,16 @@ export function Sidebar({ guest, current, workspaces, isAdmin, canCreate, user, 
                 Change your name
               </DropdownMenuItem>
               <DropdownMenuItem render={<Link href="/security" />}>Sign-in methods</DropdownMenuItem>
-              {canCreate && <DropdownMenuItem render={<Link href="/operator/ai" />}>AI usage and limits</DropdownMenuItem>}
+              {canCreate && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-muted-foreground">Instance operator</DropdownMenuLabel>
+                  <DropdownMenuItem render={<Link href="/operator" />}>
+                    <ShieldCheckIcon aria-hidden /> Instance administration
+                  </DropdownMenuItem>
+                  <DropdownMenuItem render={<Link href="/operator/ai" />}>AI usage and limits</DropdownMenuItem>
+                </>
+              )}
               <DropdownMenuItem className="md:hidden" render={<a {...githubLink} />}>
                 <StarIcon aria-hidden /> {starLabel}
               </DropdownMenuItem>

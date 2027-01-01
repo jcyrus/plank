@@ -80,7 +80,7 @@ test("an operator creates a workspace, and a client joins, works within their ro
   await guest.getByRole("button", { name: /^Menu/ }).click();
   await expect(guest.getByRole("link", { name: "Members" })).toBeVisible();
   await expect(guest.getByRole("link", { name: "Settings" })).toHaveCount(0);
-  for (const path of ["/w/acme-co/settings", "/w/acme-co/boards/new", "/w/bravo/members", "/w/nowhere/members", "/workspaces/new"]) {
+  for (const path of ["/w/acme-co/settings", "/w/acme-co/boards/new", "/w/bravo/members", "/w/nowhere/members", "/workspaces/new", "/operator", "/operator/people", "/operator/activity", "/operator/workspaces", "/operator/setup", "/operator/ai"]) {
     const response = await guest.goto(path);
     expect(response?.status(), path).toBe(404);
     await expect(guest.getByText("Page not found")).toBeVisible();

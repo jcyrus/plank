@@ -166,6 +166,13 @@ export function authOptions(deps: AuthDeps) {
     },
     ...(deps.google && { socialProviders: { google: { ...deps.google, prompt: "select_account" as const } } }),
     hooks: {
+      after: createAuthMiddleware(async (ctx) => {
+        // Registration and other login methods never qualify as passkey authentication.
+        const session = ctx.context.newSession?.session;
+        if (ctx.path === "/passkey/verify-authentication" && session) {
+          await pool.query("update sessions set passkey_verified = true where id = $1", [session.id]);
+        }
+      }),
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path !== "/email-otp/send-verification-otp") return;
         const { email, type } = (ctx.body ?? {}) as { email?: unknown; type?: unknown };

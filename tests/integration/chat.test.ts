@@ -10,6 +10,7 @@ import {
   countCard,
   loadLimits,
   loadReport,
+  monthlyTotals,
   myAllowance,
   reserveTokens,
   saveLimits,
@@ -664,6 +665,7 @@ describe("the operator's view", () => {
   it("is closed to everyone else, workspace admins included", async () => {
     await run("member", (ctx) => countCard(ctx, "chat", "fake-1"));
     expect(await as("admin", loadReport)).toEqual([]);
+    expect(await as("admin", monthlyTotals)).toEqual({ tokens: 0, requests: 0, cards: 0 });
     expect(await as("admin", loadLimits)).toBeNull();
     await expect(as("admin", (db) => saveLimits(db, { instance: 1000, person: 100, inputPrice: null, outputPrice: null }))).rejects.toMatchObject({ code: "42501" });
     const direct = (statement: string) => run("admin", ({ db }) => db.execute(statement));
@@ -681,6 +683,7 @@ describe("the operator's view", () => {
     await run("member", (ctx) => countCard(ctx, "chat", "fake-1"));
     await as("outsider", (db) => saveLimits(db, { instance: 5000, person: 500, inputPrice: 2.5, outputPrice: null }));
     expect(await as("outsider", loadLimits)).toEqual({ instanceTokens: 5_000_000, personTokens: 500_000, inputPrice: 2.5, outputPrice: null });
+    expect(await as("outsider", monthlyTotals)).toEqual({ tokens: 1100, requests: 0, cards: 1 });
     expect(await as("outsider", loadReport)).toEqual([
       {
         workspaceId: alpha,
