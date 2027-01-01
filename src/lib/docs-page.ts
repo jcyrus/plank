@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { boardRole } from "@/services/access";
 import { findBoard } from "@/services/boards";
+import { loadTable } from "@/services/page-tables";
 import { listPages, loadPage } from "@/services/pages";
 import { loadWorkspace } from "./workspace-page";
 
@@ -22,7 +23,8 @@ export const loadDocs = cache(async (slug: string, key: string) => {
 export const loadDoc = cache(async (slug: string, key: string, id: string) => {
   const page = await loadWorkspace(slug, async (ctx) => {
     const board = await findBoard(ctx, key);
-    return board && loadPage(ctx, board.id, id);
+    const found = board && (await loadPage(ctx, board.id, id));
+    return found && { ...found, table: found.kind === "table" ? await loadTable(ctx, board.id, found.id) : null };
   });
   if (!page) notFound();
   return page;

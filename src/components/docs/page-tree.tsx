@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRightIcon, FileTextIcon, UsersIcon } from "lucide-react";
+import { ChevronRightIcon, FileTextIcon, Table2Icon, UsersIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -21,7 +21,11 @@ interface Props {
 export function PageTree(props: Props) {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const { pages } = props;
-  const children = useMemo(() => Map.groupBy(pages, ({ parentId }) => parentId), [pages]);
+  const children = useMemo(() => {
+    const below = new Map<string | null, PageSummary[]>();
+    for (const page of pages) below.set(page.parentId, [...(below.get(page.parentId) ?? []), page]);
+    return below;
+  }, [pages]);
   if (!pages.length) return null;
   return (
     <nav aria-label="Pages">
@@ -67,7 +71,7 @@ function Level({ parentId, below, closed, onToggle, ...props }: Props & { parent
                 </button>
               ) : (
                 <span aria-hidden className="grid size-6 shrink-0 place-items-center text-muted-foreground/80">
-                  <FileTextIcon className="size-3.5" />
+                  {page.kind === "table" ? <Table2Icon className="size-3.5" /> : <FileTextIcon className="size-3.5" />}
                 </span>
               )}
               <Link

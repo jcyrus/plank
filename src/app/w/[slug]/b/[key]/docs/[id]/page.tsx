@@ -23,6 +23,7 @@ export default async function DocPage({ params, searchParams }: Props) {
       boardId={board.id}
       boardKey={board.key}
       page={page}
+      table={page.table}
       pages={pages}
       canEdit={canEdit}
       isAdmin={isAdmin}

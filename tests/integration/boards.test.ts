@@ -396,7 +396,7 @@ describe("ordering", () => {
   it("sorts by byte, not by language", async () => {
     // 'Zz' < 'a0' by byte; en_US would reverse them.
     const { rows } = await owner.query("select table_name, collation_name from information_schema.columns where column_name = 'position' and table_schema = 'public' order by 1");
-    expect(rows).toEqual(["boards", "columns", "pages", "tasks"].map((table_name) => ({ table_name, collation_name: "C" })));
+    expect(rows).toEqual(["boards", "columns", "page_columns", "page_rows", "pages", "tasks"].map((table_name) => ({ table_name, collation_name: "C" })));
   });
 
   it("places simultaneous moves to the same spot without losing any", async () => {

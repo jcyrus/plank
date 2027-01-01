@@ -3,6 +3,7 @@ export interface PageSummary {
   id: string;
   parentId: string | null;
   title: string;
+  kind: "doc" | "table";
   /** Whether board guests can read it. */
   shared: boolean;
 }

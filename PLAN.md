@@ -1,7 +1,7 @@
 # Plank: implementation plan
 
-**Status:** approved on 2026-12-26. Slices 1 to 5 are done and
-approved; Slice 6 awaits approval. Next is deployment, described in [docs/deploy-vercel.md](docs/deploy-vercel.md).
+**Status:** approved on 2026-12-26. Slices 1 to 7 are done and
+approved; Slice 8 is under way. Next is deployment, described in [docs/deploy-vercel.md](docs/deploy-vercel.md).
 **Date:** 2026-12-26
 
 Plank is a lean, open-source Kanban app that replaces Plane and Jira for agency clients: private
@@ -103,6 +103,7 @@ transaction also requires a live row in `assistant_grants` and the workspace's s
 | 5, global | `ai_settings` |
 | 5, tenant | `ai_usage` |
 | 6, tenant | `pages` |
+| 7, tenant | `page_columns`, `page_rows` |
 
 - `users` has RLS too: `plank_app` sees only the current user and people in the active workspace.
 - `tasks` holds title, Markdown description, column, `position`, priority
@@ -303,7 +304,25 @@ A board has a bar of pages: **Tasks**, at the address it always had, and **Knowl
 - Guests read shared pages only and write nothing, even in SQL as `plank_app`.
 - Loops, a sixth level and a parent on another board are refused.
 
-Next, each after approval: typed tables (Slice 7), then saved chats and a Chat page (Slice 8).
+### Slice 7: typed tables
+
+A page can be a table instead of text. It keeps its place in the tree, its sharing and its archive.
+
+- **Cells are `jsonb`, by column ID.** Saving one writes that key alone, so edits to other cells of the row are kept.
+- **Types are checked in the service.** A column keeps its type, and links open `http`, `https` and `mailto` addresses only.
+- **Policies ask `app.table_pages` once per query.** Asking `app.page_role` for each row took 619 ms for a full table, and
+  this takes 6. Guests follow the same rule as for pages.
+- **Guests see names of people they know on the board.** Anyone else in a person cell is "Someone", without an ID.
+- **Removing a column or choice empties its cells in the same transaction,** and cell edits wait for it.
+- **Limits:** 30 columns, 1,000 rows and 2 MB of cells, since a table is sent whole. The browser sorts and filters, and draws
+  200 rows at a time.
+
+**Tests**
+- Other workspaces, viewers and guests change nothing, even in SQL as `plank_app`, and read only what its page allows.
+- Simultaneous edits to one row all survive. Values of the wrong type are refused.
+- Keyboard use, sorting, filtering and a guest's view work in the browser.
+
+Next, after approval: saved chats and a Chat page (Slice 8).
 
 ## 6. Completion gate for every slice
 

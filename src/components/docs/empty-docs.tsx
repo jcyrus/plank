@@ -22,19 +22,19 @@ export function EmptyDocs({ slug, boardId, boardKey, guest, canEdit }: Props) {
           {guest
             ? "Nothing has been shared with you here yet."
             : canEdit
-              ? "Keep what outlasts a task here: onboarding, specs and reference notes. Pages stay internal until you share them with guests."
+              ? "Keep what outlasts a task here: onboarding, specs, reference notes and small tables. Pages stay internal until you share them with guests."
               : "There are no pages on this board yet."}
         </p>
       </div>
       <ErrorBanner message={error} onDismiss={dismiss} />
       {canEdit && (
         <ul aria-label="Start a page" className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-card">
-          {STARTERS.map(({ name, hint, title, body }) => (
+          {STARTERS.map(({ name, hint, title, body, kind }) => (
             <li key={name}>
               <button
                 type="button"
                 disabled={pending}
-                onClick={() => create({ title, body })}
+                onClick={() => create({ title, body, kind })}
                 className="grid w-full gap-0.5 px-4 py-3 text-left -outline-offset-2 transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
               >
                 <span className="font-medium">{name}</span>

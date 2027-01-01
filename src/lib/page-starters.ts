@@ -1,5 +1,5 @@
 /** What a new knowledgebase page can begin with. */
-export const STARTERS = [
+export const STARTERS: { name: string; hint: string; title: string; body: string; kind?: "table" }[] = [
   {
     name: "Onboarding",
     hint: "What someone new needs to know and do",
@@ -51,4 +51,5 @@ The approach, in enough detail to build it.
 `,
   },
   { name: "Blank page", hint: "Start from nothing", title: "Untitled", body: "" },
-] as const;
+  { name: "Table", hint: "Rows with typed columns, such as contacts or accounts", title: "Untitled table", body: "", kind: "table" },
+];

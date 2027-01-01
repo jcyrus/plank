@@ -1,6 +1,6 @@
 "use client";
 
-import { ArchiveIcon, FilesIcon, PlusIcon } from "lucide-react";
+import { ArchiveIcon, FilesIcon, PlusIcon, Table2Icon } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import { ErrorBanner } from "@/components/board/task-bits";
@@ -40,6 +40,20 @@ export function DocsFrame({ slug, boardId, boardKey, pages, guest, canEdit, chil
           }}
         >
           <PlusIcon /> New page
+        </Button>
+      )}
+      {canEdit && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="-mt-2 justify-start text-muted-foreground"
+          disabled={pending}
+          onClick={() => {
+            setOpen(false);
+            create({ kind: "table" });
+          }}
+        >
+          <Table2Icon /> New table
         </Button>
       )}
       {!guest && (

@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
+import { generateKeyBetween } from "fractional-indexing";
 import { z } from "zod";
-import { pages, users } from "@/lib/db/schema";
+import { pageColumns, pageKind, pages, users } from "@/lib/db/schema";
 import type { WorkspaceContext } from "@/lib/db/tenant";
 import { depthOf, heightOf, MAX_DEPTH, type PageSummary, subtreeOf } from "@/lib/page-tree";
 import { boardRole, effectiveRole } from "./access";
@@ -11,6 +12,8 @@ import { positionFor, takeTurns } from "./ordering";
 /* The knowledgebase: documents that stay on a board. Guests only ever read the ones shared with them. */
 
 const MAX_PAGES = 1000;
+/** Nobody would see it there, yet search would find it. */
+const NO_TEXT = "A table has no text besides its cells.";
 const GONE = "That page no longer exists, or you can no longer open it.";
 
 const title = z.string().trim().min(1, "Enter a title.").max(200, "Use 200 characters or fewer for the title.");
@@ -19,7 +22,7 @@ const body = z
   .max(100_000, "Use 100,000 characters or fewer.")
   .transform((text) => text.replace(/\r\n/g, "\n"));
 
-export const newPageInput = z.object({ boardId: z.uuid(), parentId: z.uuid().nullable(), title, body: body.default("") });
+export const newPageInput = z.object({ boardId: z.uuid(), parentId: z.uuid().nullable(), title, body: body.default(""), kind: z.enum(pageKind.enumValues).optional() });
 export const pageInput = z.object({ pageId: z.uuid() });
 export const renamePageInput = pageInput.extend({ title });
 export const savePageInput = renamePageInput.extend({ body, version: z.int().positive() });
@@ -42,7 +45,7 @@ export interface PageDetail extends PageSummary {
 /** Current pages in order. A page whose parent is not in the list is shown at the top, without saying why. */
 export async function listPages({ db, workspace }: WorkspaceContext, boardId: string): Promise<PageSummary[]> {
   const found = await db
-    .select({ id: pages.id, parentId: pages.parentId, title: pages.title, shared: pages.sharedWithGuests })
+    .select({ id: pages.id, parentId: pages.parentId, title: pages.title, kind: pages.kind, shared: pages.sharedWithGuests })
     .from(pages)
     .where(and(eq(pages.workspaceId, workspace.id), eq(pages.boardId, boardId), isNull(pages.archivedAt)))
     .orderBy(asc(pages.position), asc(pages.id));
@@ -76,6 +79,7 @@ export async function loadPage({ db, workspace, role }: WorkspaceContext, boardI
       id: pages.id,
       parentId: pages.parentId,
       title: pages.title,
+      kind: pages.kind,
       shared: pages.sharedWithGuests,
       body: pages.body,
       version: pages.version,
@@ -106,6 +110,9 @@ async function update(ctx: WorkspaceContext, ids: string[], values: PgUpdateSetS
   if (changed.length !== ids.length) throw new UserError("You can no longer change this page.");
 }
 
+/** Notes who last changed what a page holds. Throws if they no longer may, which undoes the change. */
+export const touchPage = (ctx: WorkspaceContext, pageId: string): Promise<void> => update(ctx, [pageId], { updatedBy: ctx.userId, updatedAt: new Date() });
+
 /** Checks that the person may edit the board's pages, then makes them wait their turn on that board. */
 async function enterBoard(ctx: WorkspaceContext, boardId: string): Promise<void> {
   const role = ctx.role === "guest" ? null : await boardRole(ctx, boardId);
@@ -124,14 +131,14 @@ async function enterPage(ctx: WorkspaceContext, pageId: string) {
   await takeTurns(ctx.db, found.boardId);
   // Read again, as it may have changed while waiting.
   const [page] = await ctx.db
-    .select({ id: pages.id, boardId: pages.boardId, parentId: pages.parentId, version: pages.version, archivedAt: pages.archivedAt })
+    .select({ id: pages.id, boardId: pages.boardId, parentId: pages.parentId, kind: pages.kind, version: pages.version, archivedAt: pages.archivedAt })
     .from(pages)
     .where(thisPage(ctx, pageId));
   if (!page) throw new UserError(GONE);
   return { ...page, role };
 }
 
-async function enterCurrentPage(ctx: WorkspaceContext, pageId: string) {
+export async function enterCurrentPage(ctx: WorkspaceContext, pageId: string) {
   const page = await enterPage(ctx, pageId);
   if (page.archivedAt) throw new UserError("This page is archived. Restore it before changing it.");
   return page;
@@ -161,6 +168,7 @@ function checkParent(all: PageSummary[], parentId: string | null, height: number
 }
 
 export async function createPage(ctx: WorkspaceContext, input: z.output<typeof newPageInput>): Promise<{ id: string }> {
+  if (input.kind === "table" && input.body.trim()) throw new UserError(NO_TEXT);
   await enterBoard(ctx, input.boardId);
   const all = await listPages(ctx, input.boardId);
   if (all.length >= MAX_PAGES) throw new UserError(`A board can hold ${MAX_PAGES.toLocaleString("en-GB")} pages. Archive some first.`);
@@ -175,12 +183,16 @@ export async function createPage(ctx: WorkspaceContext, input: z.output<typeof n
       updatedBy: ctx.userId,
     })
     .returning({ id: pages.id });
+  // A table without a column would have nowhere to type.
+  if (input.kind === "table")
+    await ctx.db.insert(pageColumns).values({ workspaceId: ctx.workspace.id, pageId: created!.id, name: "Name", type: "text", position: generateKeyBetween(null, null) });
   return created!;
 }
 
 /** Saves the text, or returns false if someone else changed it since `version`. */
 export async function savePage(ctx: WorkspaceContext, input: z.output<typeof savePageInput>): Promise<boolean> {
   const page = await enterCurrentPage(ctx, input.pageId);
+  if (page.kind === "table") throw new UserError(NO_TEXT);
   if (page.version !== input.version) return false;
   await update(ctx, [page.id], { title: input.title, body: input.body, version: page.version + 1, updatedBy: ctx.userId, updatedAt: new Date() });
   return true;
@@ -219,7 +231,7 @@ export async function restorePage(ctx: WorkspaceContext, { pageId }: z.output<ty
   const current = await listPages(ctx, page.boardId);
   // Compared in the database, which keeps more digits than a JavaScript date.
   const together = await ctx.db
-    .select({ id: pages.id, parentId: pages.parentId, title: pages.title, shared: pages.sharedWithGuests })
+    .select({ id: pages.id, parentId: pages.parentId, title: pages.title, kind: pages.kind, shared: pages.sharedWithGuests })
     .from(pages)
     .where(
       and(

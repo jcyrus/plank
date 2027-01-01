@@ -45,7 +45,7 @@ Only they can create, reorder, delete or change the visibility of a board.
 | Read tasks, comments, files and knowledgebase pages, save personal filters | ✓ | ✓ | ✓ |
 | Create, edit, move and archive tasks, comment and attach files | ✓ | ✓ | |
 | Rename the board, manage columns and board members | ✓ | | |
-| Write, move, archive and share knowledgebase pages | ✓ | ✓ | |
+| Write, move, archive and share knowledgebase pages and tables | ✓ | ✓ | |
 | Delete tasks and archived pages, moderate comments and files | ✓ | | |
 
 **Workspace** boards inherit workspace roles. **Restricted** boards admit workspace admins and
@@ -84,6 +84,11 @@ Pages are Markdown, nest up to five levels and turn up in search.
 - **Two people editing at once** cannot overwrite each other unnoticed. The second to save sees the other version first.
 - **Archiving** a page takes the pages inside it along. **Archived pages** brings them back. Only board admins can delete
   them for good.
+
+**Tables** hold what fits rows better than text, such as contacts, accounts or an inventory. Each column has a type: text,
+number, date, checkbox, choice, person or link. Cells save one at a time, so two people can fill in the same row. Anyone
+who can read a table can sort and filter it for themselves. A table holds up to 30 columns and 1,000 rows, and search
+finds it by its title only.
 
 Pages cannot hold images or files yet. Outside assistants and the chat cannot read them.
 

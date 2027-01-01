@@ -1,6 +1,6 @@
 "use client";
 
-import { ArchiveIcon, ArrowDownIcon, ArrowUpIcon, EllipsisIcon, FilePlusIcon, FolderInputIcon, PencilIcon, UsersIcon } from "lucide-react";
+import { ArchiveIcon, ArrowDownIcon, ArrowUpIcon, EllipsisIcon, FilePlusIcon, FolderInputIcon, PencilIcon, Table2Icon, UsersIcon } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useId, useMemo, useState } from "react";
 import { archivePageAction, movePageAction, renamePageAction, sharePageAction } from "@/app/w/[slug]/b/[key]/docs/actions";
@@ -61,7 +61,7 @@ export function PageMenu({ slug, boardId, boardKey, page, pages, onAdded, classN
             slug={slug}
             page={page}
             pages={pages}
-            onAdd={() => newPage.create({ parentId: page.id })}
+            onAdd={(kind) => newPage.create({ parentId: page.id, kind })}
             onAsk={(what) => {
               setAsked((count) => count + 1);
               setAsking(what);
@@ -97,7 +97,7 @@ interface ItemsProps {
   slug: string;
   page: PageSummary;
   pages: PageSummary[];
-  onAdd: () => void;
+  onAdd: (kind: PageSummary["kind"]) => void;
   onAsk: (what: Question) => void;
   /** For changes that need no answer first. */
   onRun: (action: () => Promise<ActionState>) => void;
@@ -111,9 +111,14 @@ function Items({ slug, page, pages, onAdd, onAsk, onRun }: ItemsProps) {
   return (
     <>
       {depthOf(pages, pageId) < MAX_DEPTH && (
-        <DropdownMenuItem onClick={() => onAdd()}>
-          <FilePlusIcon /> Add a page inside
-        </DropdownMenuItem>
+        <>
+          <DropdownMenuItem onClick={() => onAdd("doc")}>
+            <FilePlusIcon /> Add a page inside
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => onAdd("table")}>
+            <Table2Icon /> Add a table inside
+          </DropdownMenuItem>
+        </>
       )}
       <DropdownMenuItem onClick={() => onAsk("rename")}>
         <PencilIcon /> Rename

@@ -125,7 +125,7 @@ describe("guests", () => {
     expect(await titles("guest")).toEqual([]);
     await share(child);
     // At the top, with no trace of the page above it.
-    expect(await list("guest")).toEqual([{ id: child, parentId: null, title: "Welcome", shared: true }]);
+    expect(await list("guest")).toEqual([{ id: child, parentId: null, title: "Welcome", kind: "doc", shared: true }]);
     expect(await run("guest", (ctx) => loadPage(ctx, board, child))).toMatchObject({ body: "hello", updatedBy: null, parentId: null });
     expect(await run("member", (ctx) => loadPage(ctx, board, child))).toMatchObject({ parentId: parent });
     expect(await run("guest", (ctx) => loadPage(ctx, board, parent))).toBeNull();

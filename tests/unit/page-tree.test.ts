@@ -3,7 +3,7 @@ import { STARTERS } from "@/lib/page-starters";
 import { depthOf, heightOf, outline, subtreeOf } from "@/lib/page-tree";
 import { survives } from "@/lib/rich-text";
 
-const page = (id: string, parentId: string | null = null) => ({ id, parentId, title: id, shared: false });
+const page = (id: string, parentId: string | null = null) => ({ id, parentId, title: id, kind: "doc" as const, shared: false });
 const pages = [page("a"), page("b", "a"), page("c", "b"), page("d")];
 
 it("measures and walks the tree", () => {

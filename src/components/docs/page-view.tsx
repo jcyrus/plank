@@ -3,7 +3,7 @@
 import { ChevronRightIcon, UsersIcon } from "lucide-react";
 import Link from "next/link";
 import { Fragment, lazy, type ReactNode, Suspense, useActionState, useEffect, useRef, useState } from "react";
-import { deletePageAction, restorePageAction, savePageAction } from "@/app/w/[slug]/b/[key]/docs/actions";
+import { deletePageAction, renamePageAction, restorePageAction, savePageAction } from "@/app/w/[slug]/b/[key]/docs/actions";
 import { type DescriptionHandle, PlainDescription } from "@/components/board/plain-description";
 import {
   AlertDialog,
@@ -23,8 +23,11 @@ import { useIsClient } from "@/hooks/use-is-client";
 import { onLeave } from "@/lib/leave";
 import { dropDraft, keepDraft, type PageDraft, readDraft } from "@/lib/page-draft";
 import type { PageSummary } from "@/lib/page-tree";
+import { cn } from "@/lib/utils";
+import type { TableData } from "@/lib/page-table";
 import type { PageDetail } from "@/services/pages";
 import { PageMenu } from "./page-menu";
+import { TableView } from "./table-view";
 
 const loadEditor = () => import("@/components/board/description-editor");
 /** Plain Markdown, should the rich editor not arrive. */
@@ -36,6 +39,8 @@ interface Props {
   boardId: string;
   boardKey: string;
   page: PageDetail;
+  /** What a table holds, and null for a document. */
+  table: TableData | null;
   pages: PageSummary[];
   canEdit: boolean;
   isAdmin: boolean;
@@ -47,24 +52,29 @@ interface Props {
 /** Starts from the page as it is now. */
 const fresh = ({ title, body, version }: PageDetail): PageDraft => ({ title, body, base: { title, body, version } });
 
-export function PageView({ slug, boardId, boardKey, page, pages, canEdit, isAdmin, startEditing, rendered }: Props) {
+export function PageView({ slug, boardId, boardKey, page, table, pages, canEdit, isAdmin, startEditing, rendered }: Props) {
   const docs = `/w/${slug}/b/${boardKey}/docs`;
-  const [editing, setEditing] = useState<PageDraft | null>(() => (startEditing ? fresh(page) : null));
+  const [editing, setEditing] = useState<PageDraft | null>(() => (startEditing && !table ? fresh(page) : null));
+  /** A table is always open for editing, all but its title. */
+  const [naming, setNaming] = useState(startEditing && table !== null);
   const isClient = useIsClient();
   /** Text left behind by the Back button or a closed editor. */
   const [kept, setKept] = useState<PageDraft | null>();
   if (isClient && kept === undefined) setKept(readDraft(page.id));
   const editButton = useRef<HTMLButtonElement>(null);
-  const wasEditing = useRef(editing !== null);
+  const busy = editing !== null || naming;
+  const wasBusy = useRef(busy);
   useEffect(() => {
-    if (wasEditing.current && !editing) editButton.current?.focus();
-    wasEditing.current = editing !== null;
-  }, [editing]);
+    // Unless they have already moved on, as from a table's title into its cells.
+    if (wasBusy.current && !busy && (document.activeElement ?? document.body) === document.body) editButton.current?.focus();
+    wasBusy.current = busy;
+  }, [busy]);
 
   function stop(): void {
     dropDraft(page.id);
     setKept(null);
     setEditing(null);
+    setNaming(false);
     // So that a reload, or the address sent to someone, does not open the editor.
     window.history.replaceState(null, "", `${docs}/${page.id}`);
   }
@@ -78,7 +88,7 @@ export function PageView({ slug, boardId, boardKey, page, pages, canEdit, isAdmi
   }
 
   return (
-    <article className="grid w-full max-w-3xl gap-4">
+    <article className={cn("grid w-full min-w-0 gap-4", !table && "max-w-3xl")}>
       {above.length > 0 && (
         <nav aria-label="Pages above this one" className="flex flex-wrap items-center gap-1 text-[12.5px] text-muted-foreground">
           {above.map(({ id, title }) => (
@@ -97,18 +107,18 @@ export function PageView({ slug, boardId, boardKey, page, pages, canEdit, isAdmi
         <>
           <header className="grid gap-1.5">
             <div className="flex items-start gap-2">
-              <h1 className="mr-auto min-w-0 text-2xl wrap-anywhere">{page.title}</h1>
-              {canEdit && !page.archived && (
+              {naming ? <TableTitle slug={slug} page={page} isNew={startEditing} onDone={stop} /> : <h1 className="mr-auto min-w-0 text-2xl wrap-anywhere">{page.title}</h1>}
+              {canEdit && !page.archived && !naming && (
                 <>
                   <Button
                     ref={editButton}
                     variant="outline"
                     size="sm"
-                    aria-label="Edit page"
-                    onPointerEnter={() => void loadEditor().catch(() => undefined)}
-                    onClick={() => setEditing(kept ?? fresh(page))}
+                    aria-label={table ? "Rename table" : "Edit page"}
+                    onPointerEnter={() => !table && void loadEditor().catch(() => undefined)}
+                    onClick={() => (table ? setNaming(true) : setEditing(kept ?? fresh(page)))}
                   >
-                    Edit
+                    {table ? "Rename" : "Edit"}
                   </Button>
                   <PageMenu slug={slug} boardId={boardId} boardKey={boardKey} page={page} pages={pages} />
                 </>
@@ -145,7 +155,9 @@ export function PageView({ slug, boardId, boardKey, page, pages, canEdit, isAdmi
               </Button>
             </div>
           )}
-          {page.body.trim() ? (
+          {table ? (
+            <TableView slug={slug} pageId={page.id} title={page.title} table={table} canEdit={canEdit && !page.archived} />
+          ) : page.body.trim() ? (
             <div className="document">{rendered}</div>
           ) : (
             <p className="rounded-xl border border-dashed border-border/90 px-3.5 py-4 text-[13px] text-muted-foreground">This page is empty.</p>
@@ -153,6 +165,45 @@ export function PageView({ slug, boardId, boardKey, page, pages, canEdit, isAdmi
         </>
       )}
     </article>
+  );
+}
+
+/** A table's title as a field. Enter or leaving it saves, and Escape does not. */
+function TableTitle({ slug, page, isNew, onDone }: { slug: string; page: PageDetail; isNew: boolean; onDone: () => void }) {
+  const { mutate, pending, error } = useMutation();
+  const [original] = useState(page.title);
+  const [title, setTitle] = useState(original);
+  function save(): void {
+    if (pending) return;
+    // Compared with what was here at first: someone else may have renamed it since, which should stand.
+    if (!title.trim() || title.trim() === original) return onDone();
+    mutate(() => renamePageAction(slug, { pageId: page.id, title }), { onSuccess: onDone });
+  }
+  return (
+    <div className="grid flex-1 gap-1.5">
+      <Input
+        autoFocus
+        aria-label="Table title"
+        maxLength={200}
+        value={title}
+        readOnly={pending}
+        onFocus={(event) => isNew && event.target.select()}
+        onChange={(event) => setTitle(event.target.value)}
+        onBlur={save}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onDone();
+          else if (event.key === "Enter") save();
+          else return;
+          event.preventDefault();
+        }}
+        className="h-11 max-w-3xl text-lg font-semibold md:text-lg"
+      />
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 

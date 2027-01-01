@@ -20,6 +20,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { Filters } from "../filters";
+import { type CellValue, COLUMN_TYPES, type Option } from "../page-table";
 import { ACCENTS, NOTIFICATION_KINDS, PRIORITIES, WORKSPACE_ROLES } from "../roles";
 
 /*
@@ -930,6 +931,46 @@ export const pages = pgTable(
     check("pages_title_length", sql`char_length(${t.title}) between 1 and 200`),
     check("pages_body_length", sql`char_length(${t.body}) <= 100000`),
     check("pages_version_positive", sql`${t.version} >= 1`),
+  ],
+).enableRLS();
+
+export const pageColumnType = pgEnum("page_column_type", COLUMN_TYPES);
+
+/** The columns of a knowledgebase table. A column keeps its type for good, as its values would not fit another. */
+export const pageColumns = pgTable(
+  "page_columns",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId(),
+    pageId: uuid("page_id").notNull(),
+    name: text("name").notNull(),
+    type: pageColumnType("type").notNull(),
+    /** The choices of a select column. */
+    options: jsonb("options").$type<Option[]>().notNull().default([]),
+    position: orderKey("position").notNull(),
+  },
+  (t) => [
+    foreignKey({ name: "page_columns_page_fk", columns: [t.workspaceId, t.pageId], foreignColumns: [pages.workspaceId, pages.id] }).onDelete("cascade"),
+    index("page_columns_page_idx").on(t.workspaceId, t.pageId, t.position),
+    check("page_columns_name_length", sql`char_length(${t.name}) between 1 and 60`),
+    check("page_columns_options_array", sql`jsonb_typeof(${t.options}) = 'array'`),
+  ],
+).enableRLS();
+
+export const pageRows = pgTable(
+  "page_rows",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: workspaceId(),
+    pageId: uuid("page_id").notNull(),
+    /** Values by column ID. Empty cells are left out. */
+    cells: jsonb("cells").$type<Record<string, CellValue>>().notNull().default({}),
+    position: orderKey("position").notNull(),
+  },
+  (t) => [
+    foreignKey({ name: "page_rows_page_fk", columns: [t.workspaceId, t.pageId], foreignColumns: [pages.workspaceId, pages.id] }).onDelete("cascade"),
+    index("page_rows_page_idx").on(t.workspaceId, t.pageId, t.position),
+    check("page_rows_cells_object", sql`jsonb_typeof(${t.cells}) = 'object'`),
   ],
 ).enableRLS();
 
