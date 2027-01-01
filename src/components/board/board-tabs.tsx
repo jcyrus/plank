@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useWorkspaceSidebar } from "@/components/common/workspace-shell";
+import { cn } from "@/lib/utils";
 
 /** A board's pages: its tasks, its knowledgebase and the chat, where there is one. */
 export function boardPages(base: string, chat: boolean, pathname: string): { href: string; label: string; active: boolean }[] {
@@ -14,11 +16,12 @@ export function boardPages(base: string, chat: boolean, pathname: string): { hre
   ];
 }
 
-/** Goes between a board's pages. The sidebar has the same links where there is room for it. */
+/** Goes between a board's pages, on phones and while the sidebar is hidden. Otherwise the sidebar has the same links. */
 export function BoardTabs({ slug, boardKey, chat }: { slug: string; boardKey: string; chat: boolean }) {
   const pathname = usePathname();
+  const { collapsed } = useWorkspaceSidebar();
   return (
-    <nav aria-label="Board pages" className="flex shrink-0 items-center gap-0.5">
+    <nav aria-label="Board pages" className={cn("flex shrink-0 items-center gap-0.5", !collapsed && "md:hidden")}>
       {boardPages(`/w/${slug}/b/${boardKey}`, chat, pathname).map(({ href, label, active }) => (
         <Link
           key={href}

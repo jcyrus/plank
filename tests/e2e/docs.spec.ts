@@ -12,7 +12,9 @@ let admin: Page;
 let client: Page;
 const open = async (browser: Browser) => (await browser.newContext({ extraHTTPHeaders })).newPage();
 const tree = (page: Page) => page.getByRole("navigation", { name: "Pages", exact: true });
-const tab = (page: Page, name: string) => page.getByRole("navigation", { name: "Board pages" }).getByRole("link", { name });
+/** In the sidebar, or in the bar above the page where there is no sidebar. Only one of them is ever shown. */
+const tab = (page: Page, name: string) =>
+  page.getByRole("list", { name: /^Pages of / }).or(page.getByRole("navigation", { name: "Board pages" })).getByRole("link", { name, exact: true });
 const heading = (page: Page, name: string) => page.getByRole("heading", { name, level: 1 });
 async function option(page: Page, title: string, name: string | RegExp): Promise<void> {
   await tree(page).getByRole("link", { name: title }).hover();

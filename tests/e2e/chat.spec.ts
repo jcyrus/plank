@@ -15,7 +15,9 @@ const panel = (page: Page) => page.getByRole("dialog", { name: "Create with AI" 
 const reply = (page: Page, text: string) => panel(page).locator("[data-message]", { hasText: text });
 const draft = (page: Page, title: string) => panel(page).getByRole("article", { name: `Draft: ${title}` });
 const card = (page: Page, title: string) => page.locator("[data-task]", { hasText: title });
-const tab = (page: Page, name: string) => page.getByRole("navigation", { name: "Board pages" }).getByRole("link", { name });
+/** In the sidebar, or in the bar above the page where there is no sidebar. Only one of them is ever shown. */
+const tab = (page: Page, name: string) =>
+  page.getByRole("list", { name: /^Pages of / }).or(page.getByRole("navigation", { name: "Board pages" })).getByRole("link", { name, exact: true });
 /** The Chat page, and the chats listed beside it. */
 const room = (page: Page) => page.getByRole("region", { name: "Chat" });
 const chats = (page: Page) => page.getByRole("complementary", { name: "Your chats" });
@@ -363,11 +365,18 @@ test("the sidebar lists the pages of the board that is open", async () => {
   await page("Chat").click();
   await expect(page("Chat")).toHaveAttribute("aria-current", "page");
   await expect(page("Tasks")).not.toHaveAttribute("aria-current");
-  // Phones have the bar above the page instead.
+  // The bar above the page takes over while the sidebar is hidden, and on phones.
+  const bar = member.getByRole("navigation", { name: "Board pages" });
+  await expect(bar).toBeHidden();
+  await member.getByRole("button", { name: "Hide sidebar" }).click();
+  await expect(bar.getByRole("link", { name: "Chat" })).toHaveAttribute("aria-current", "page");
+  await shot(member, "sidebar-hidden");
+  await member.getByRole("button", { name: "Show sidebar" }).click();
+  await expect(bar).toBeHidden();
   const size = member.viewportSize()!;
   await member.setViewportSize({ width: 390, height: 844 });
   await expect(pages).toBeHidden();
-  await expect(tab(member, "Knowledgebase")).toBeVisible();
+  await expect(bar.getByRole("link", { name: "Knowledgebase" })).toBeVisible();
   await member.setViewportSize(size);
 });
 
