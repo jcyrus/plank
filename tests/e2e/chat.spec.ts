@@ -168,8 +168,17 @@ test("drafts survive minimising and leaving", async () => {
   await expect(said(member, "Make them urgent")).toBeVisible();
   await expect(room(member).getByRole("link", { name: "Open WEB-2" })).toBeVisible();
   const pricing = room(member).getByRole("article", { name: "Draft: Rewrite all pricing" });
+  // Followed the moment it appears. Nothing is unsaved by then, so nothing asks.
+  await member.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      const link = document.querySelector<HTMLElement>('a[aria-label="Open WEB-3"]');
+      if (!link) return;
+      observer.disconnect();
+      link.click();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
   await pricing.getByRole("button", { name: /^Add/ }).click();
-  await room(member).getByRole("link", { name: "Open WEB-3" }).click();
   await expect(member.getByRole("dialog").getByText("WEB-3").first()).toBeVisible();
   await member.goto(board);
 });

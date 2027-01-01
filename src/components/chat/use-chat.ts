@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { appendBoardMemoryAction } from "@/app/w/[slug]/b/actions";
 import { addDraftAction, keepSuggestionsAction } from "@/app/w/[slug]/chat/actions";
 import type { BoardMemoryData, ChatEvent, ChatInput, Draft, SavedChat, SavedDraft, SavedMessage, SavedSuggestion } from "@/lib/drafts";
@@ -116,8 +116,11 @@ export function useChat(slug: string, board: string, { boardId, saved, onSaved, 
   useEffect(() => () => running.current?.abort(), []);
 
   const working = status !== null || adding || savingMemory || edited.length > 0;
-  const unsaved = working || unconfirmed;
-  useEffect(() => {
+  // Not `working`: that lasts until the page has been refreshed, long after the screen says that a draft was added.
+  const unsaved =
+    status !== null || edited.length > 0 || unconfirmed || drafts.some(({ adding }) => adding) || memorySuggestions.some(({ saving }) => saving);
+  // A layout effect, so that it ends together with what the screen says.
+  useLayoutEffect(() => {
     if (!unsaved) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", warn);
@@ -219,7 +222,6 @@ export function useChat(slug: string, board: string, { boardId, saved, onSaved, 
     setDrafts((current) => current.map((draft) => (draft.id === id ? { ...draft, ...next } : draft)));
   }
   async function addOne(draft: ShownDraft, chat: string): Promise<void> {
-    change(draft.id, { adding: true, error: undefined });
     const { id, ...input } = plain(draft);
     try {
       const { created, error } = await addDraftAction(slug, { ...input, from: { chatId: chat, draftId: id } });
@@ -304,6 +306,8 @@ export function useChat(slug: string, board: string, { boardId, saved, onSaved, 
     },
     add(chosen: ShownDraft[]) {
       if (!chatId) return;
+      // All at once, so that leaving is asked about until the last one is in.
+      for (const { id } of chosen) change(id, { adding: true, error: undefined });
       startAdding(async () => {
         // Bringing earlier drafts back now could add one twice.
         setReplaced([]);
