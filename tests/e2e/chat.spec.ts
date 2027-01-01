@@ -343,6 +343,34 @@ test("saved chats are opened, renamed and deleted", async () => {
   await expect(room(member).getByRole("heading", { name: "Ask about Website" })).toBeVisible();
 });
 
+test("the sidebar lists the pages of the board that is open", async () => {
+  const pages = member.getByRole("list", { name: "Pages of Website" });
+  const page = (name: string) => pages.getByRole("link", { name, exact: true });
+  const boardLink = member.getByRole("navigation", { name: "Boards" }).getByRole("link", { name: "Website" });
+  await member.goto(`/w/${slug}`);
+  await expect(boardLink).toBeVisible();
+  await expect(pages).toHaveCount(0);
+  await boardLink.click();
+  await expect(page("Tasks")).toHaveAttribute("aria-current", "page");
+  await page("Knowledgebase").click();
+  await expect(member).toHaveURL(/\/docs/);
+  await expect(page("Knowledgebase")).toHaveAttribute("aria-current", "page");
+  // Only the current page stands out, once the colours have changed.
+  await expect(page("Tasks")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(boardLink).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(page("Knowledgebase")).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await shot(member, "sidebar-pages");
+  await page("Chat").click();
+  await expect(page("Chat")).toHaveAttribute("aria-current", "page");
+  await expect(page("Tasks")).not.toHaveAttribute("aria-current");
+  // Phones have the bar above the page instead.
+  const size = member.viewportSize()!;
+  await member.setViewportSize({ width: 390, height: 844 });
+  await expect(pages).toBeHidden();
+  await expect(tab(member, "Knowledgebase")).toBeVisible();
+  await member.setViewportSize(size);
+});
+
 test("a viewer asks on a phone in the dark, and gets no drafts", async () => {
   await viewer.setViewportSize({ width: 390, height: 800 });
   await viewer.emulateMedia({ colorScheme: "dark" });

@@ -20,6 +20,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import type { ReactNode } from "react";
+import { boardPages } from "@/components/board/board-tabs";
 import { signOut } from "@/components/common/sign-out-button";
 import { SignalFlag } from "@/components/common/signal-flag";
 import { ThemeToggle } from "@/components/common/theme-toggle";
@@ -55,7 +56,7 @@ interface Props {
   isAdmin: boolean;
   canCreate: boolean;
   user: { name: string; email: string };
-  boards: { canManage: boolean; visibility: string; key: string; name: string }[];
+  boards: { canManage: boolean; hasChats: boolean; visibility: string; key: string; name: string }[];
   unread: number;
   /** The person's AI use this month, where chat is on. */
   allowance: { ready: boolean; percent: number; instanceFull: boolean } | null;
@@ -71,15 +72,26 @@ const starLabel = "Star Plank on GitHub";
 const trigger =
   "flex min-w-0 items-center gap-2 rounded-[9px] px-2 py-1.5 text-left transition-colors duration-150 outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/40 aria-expanded:bg-accent";
 
-function NavLink({ href, active, children }: { href: string; active: boolean; children: ReactNode }) {
+interface NavLinkProps {
+  href: string;
+  active: boolean;
+  /** One of the links below it is the current page, and stands out instead. Those are not shown on phones. */
+  parent?: boolean;
+  className?: string;
+  children: ReactNode;
+}
+
+function NavLink({ href, active, parent = false, className, children }: NavLinkProps) {
   return (
     <Link
       href={href}
-      aria-current={active ? "page" : undefined}
+      aria-current={active ? (parent ? "true" : "page") : undefined}
       className={cn(
         "group/nav flex shrink-0 items-center gap-2 rounded-[9px] px-2 py-1.5 text-[13px] font-medium text-muted-foreground -outline-offset-2 transition-[color,background-color,box-shadow] duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
         active &&
           "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.06),0_0_0_1px_rgba(15,23,42,0.05)] hover:bg-card dark:bg-white/[0.1] dark:shadow-none dark:ring-1 dark:ring-white/[0.08] dark:hover:bg-white/[0.12] [&_svg]:text-primary-text",
+        parent && "md:bg-transparent md:shadow-none md:hover:bg-accent md:dark:bg-transparent md:dark:ring-0 md:dark:hover:bg-accent",
+        className,
       )}
     >
       {children}
@@ -165,9 +177,11 @@ export function Sidebar({ guest, current, workspaces, isAdmin, canCreate, user, 
           Boards
         </p>
         <nav aria-label="Boards" className="flex min-w-0 shrink-0 gap-0.5 md:flex-col">
-          {boards.map(({ key, name, visibility, canManage }) => {
+          {boards.map(({ key, name, visibility, canManage, hasChats }) => {
             const href = `${base}/b/${key}`;
             const settings = `${href}/settings`;
+            const open = pathname === href || pathname.startsWith(`${href}/`);
+            const pages = open ? boardPages(href, hasChats || Boolean(allowance?.ready), pathname) : [];
             const tabLink = (tab: string) => (
               <Link
                 href={`${settings}#${tab}`}
@@ -179,29 +193,43 @@ export function Sidebar({ guest, current, workspaces, isAdmin, canCreate, user, 
               />
             );
             return (
-              <div key={key} className="group/board relative min-w-0 shrink-0">
-                <NavLink href={href} active={pathname === href || pathname.startsWith(`${href}/`)}>
-                  <KanbanIcon className="size-4 shrink-0 text-muted-foreground/85 transition-colors group-hover/nav:text-foreground max-md:hidden" />
-                  {visibility === "restricted" && <LockIcon aria-label="Restricted" className="size-3 shrink-0" />}
-                  <span className={cn("truncate max-md:max-w-24", canManage && "mr-7")}>{name}</span>
-                </NavLink>
-                {canManage && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      aria-label={`Board options for ${name}`}
-                      className="absolute top-1/2 right-0.5 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground outline-none transition-[opacity,background-color,color] hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-expanded:bg-accent aria-expanded:text-foreground md:size-7 md:[@media(hover:hover)]:opacity-0 group-hover/board:opacity-100 group-focus-within/board:opacity-100 aria-expanded:opacity-100"
-                    >
-                      <EllipsisIcon aria-hidden className="size-4" />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start" className="w-48">
-                      <DropdownMenuItem render={tabLink("general")}>
-                        <SettingsIcon /> Board settings
-                      </DropdownMenuItem>
-                      <DropdownMenuItem render={tabLink("access")}>
-                        <UsersIcon /> Manage members
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+              <div key={key} className="min-w-0 shrink-0">
+                <div className="group/board relative min-w-0 shrink-0">
+                  <NavLink href={href} active={open} parent={pages.some(({ active }) => active)}>
+                    <KanbanIcon className="size-4 shrink-0 text-muted-foreground/85 transition-colors group-hover/nav:text-foreground max-md:hidden" />
+                    {visibility === "restricted" && <LockIcon aria-label="Restricted" className="size-3 shrink-0" />}
+                    <span className={cn("truncate max-md:max-w-24", canManage && "mr-7")}>{name}</span>
+                  </NavLink>
+                  {canManage && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        aria-label={`Board options for ${name}`}
+                        className="absolute top-1/2 right-0.5 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground outline-none transition-[opacity,background-color,color] hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-expanded:bg-accent aria-expanded:text-foreground md:size-7 md:[@media(hover:hover)]:opacity-0 group-hover/board:opacity-100 group-focus-within/board:opacity-100 aria-expanded:opacity-100"
+                      >
+                        <EllipsisIcon aria-hidden className="size-4" />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="w-48">
+                        <DropdownMenuItem render={tabLink("general")}>
+                          <SettingsIcon /> Board settings
+                        </DropdownMenuItem>
+                        <DropdownMenuItem render={tabLink("access")}>
+                          <UsersIcon /> Manage members
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                </div>
+                {open && (
+                  <ul aria-label={`Pages of ${name}`} className="mt-0.5 mb-1 grid gap-0.5 max-md:hidden">
+                    {pages.map((page) => (
+                      <li key={page.href} className="grid">
+                        {/* Lines up with the board's name. */}
+                        <NavLink href={page.href} active={page.active} className="pl-8">
+                          {page.label}
+                        </NavLink>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </div>
             );

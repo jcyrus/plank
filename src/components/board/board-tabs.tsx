@@ -3,19 +3,23 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-/** Goes between a board's pages: its tasks, its knowledgebase and the chat, where there is one. */
+/** A board's pages: its tasks, its knowledgebase and the chat, where there is one. */
+export function boardPages(base: string, chat: boolean, pathname: string): { href: string; label: string; active: boolean }[] {
+  return [
+    { href: base, label: "Tasks", active: pathname === base },
+    ...[{ href: `${base}/docs`, label: "Knowledgebase" }, ...(chat ? [{ href: `${base}/chat`, label: "Chat" }] : [])].map((page) => ({
+      ...page,
+      active: pathname === page.href || pathname.startsWith(`${page.href}/`),
+    })),
+  ];
+}
+
+/** Goes between a board's pages. The sidebar has the same links where there is room for it. */
 export function BoardTabs({ slug, boardKey, chat }: { slug: string; boardKey: string; chat: boolean }) {
   const pathname = usePathname();
-  const base = `/w/${slug}/b/${boardKey}`;
-  const isIn = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
-  const others = [
-    { href: `${base}/docs`, label: "Knowledgebase" },
-    ...(chat ? [{ href: `${base}/chat`, label: "Chat" }] : []),
-  ].map((tab) => ({ ...tab, active: isIn(tab.href) }));
-  const tabs = [{ href: base, label: "Tasks", active: !others.some(({ active }) => active) }, ...others];
   return (
     <nav aria-label="Board pages" className="flex shrink-0 items-center gap-0.5">
-      {tabs.map(({ href, label, active }) => (
+      {boardPages(`/w/${slug}/b/${boardKey}`, chat, pathname).map(({ href, label, active }) => (
         <Link
           key={href}
           href={href}

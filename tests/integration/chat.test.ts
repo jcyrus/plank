@@ -16,6 +16,7 @@ import {
   settleTokens,
 } from "@/services/ai-usage";
 import { setBoardMember, setVisibility } from "@/services/access";
+import { listSidebarBoards } from "@/services/boards";
 import { startChat } from "@/services/chat";
 import { createReader, estimate, READ_BUDGET } from "@/services/chat-reading";
 import { addOnce, deleteChat, keepSuggestions, listChats, loadSavedChat, renameChat } from "@/services/chats";
@@ -397,6 +398,13 @@ describe("saved chats", () => {
     expect(JSON.stringify(await open("member", chatId))).not.toContain(three!.id);
     await expect(run("admin", (ctx) => keepSuggestions(ctx, { chatId, drafts: [], memory: [], removed: [] }))).rejects.toThrow("no longer exists");
   });
+});
+
+it("tells the sidebar about someone's own chats only", async () => {
+  await chat("member", fakeModel({ text: "Yes" }));
+  const shown = async (who: "member" | "admin") => (await run(who, listSidebarBoards)).find(({ key }) => key === "WEB")!.hasChats;
+  expect(await shown("member")).toBe(true);
+  expect(await shown("admin")).toBe(false);
 });
 
 describe("a chat in two windows", () => {
