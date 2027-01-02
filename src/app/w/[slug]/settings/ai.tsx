@@ -45,7 +45,7 @@ export function AiSettings({ slug, assistants, writes, chat, chatReads, service 
           name="Allow chat in Plank"
           on={chat}
           send={(on) => allowChatAction(slug, { on })}
-          leaves={`what people type into the chat, the names of the board and its columns, labels and people, and the titles of tasks with the same key words, from any board that person can open. It goes to ${service}, chosen and paid for by whoever runs this Plank. Plank saves chats, each for the person who had it: no one else can read them here, and they can delete them.`}
+          leaves={`the full saved board memory on every turn, drafts submitted for memory improvement, what people type into the chat, the names of the board and its columns, labels and people, and the titles of tasks with the same key words, from any board that person can open. It goes to ${service}, chosen and paid for by whoever runs this Plank. Plank saves chats, each for the person who had it: no one else can read them here, and they can delete them.`}
         >
           People can ask about a board, and those who can edit it can describe work and get draft tasks. Nothing is added until they review it.
         </Choice>

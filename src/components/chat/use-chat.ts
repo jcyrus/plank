@@ -234,11 +234,11 @@ export function useChat(slug: string, board: string, { boardId, saved, onSaved, 
   function changeSuggestion(id: string, next: Partial<ShownMemorySuggestion>): void {
     setMemorySuggestions((current) => current.map((item) => (item.id === id ? { ...item, ...next } : item)));
   }
-  function saveMemory(item: ShownMemorySuggestion): void {
+  function saveMemory(item: ShownMemorySuggestion, destination?: {index:number;version:number}): void {
     changeSuggestion(item.id, { saving: true, error: undefined });
     startSavingMemory(async () => {
       try {
-        const result = await appendBoardMemoryAction(slug, { boardId, entry: item.entry });
+        const result = await appendBoardMemoryAction(slug, { boardId, entry: item.entry, destination });
         if (result.error) return changeSuggestion(item.id, { saving: false, error: result.error });
         changeSuggestion(item.id, { saving: false, saved: true });
         touch(item.id);

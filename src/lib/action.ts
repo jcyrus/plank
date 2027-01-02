@@ -26,6 +26,7 @@ export interface ActionState {
   /** How many tasks the import has added so far. */
   imported?: number;
   /** Latest saved board memory (or the conflicting version). */
+  proposal?: {content:string; warnings:string[]};
   memory?: BoardMemoryData;
 }
 

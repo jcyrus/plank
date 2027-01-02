@@ -864,6 +864,16 @@ describe("board memory", () => {
       version: 2,
     });
 
+    await expect(run("member", ctx => appendBoardMemory(ctx, {
+      boardId: board, entry: "Build first", destination: {index: 0, version: 1},
+    }))).rejects.toThrow("Memory changed");
+    await expect(run("member", ctx => appendBoardMemory(ctx, {
+      boardId: board, entry: "Stack: Next.js",
+    }))).rejects.toThrow("already in memory");
+    await expect(run("member", ctx => appendBoardMemory(ctx, {
+      boardId: board, entry: "Build first", destination: {index: 0, version: 2},
+    }))).resolves.toMatchObject({version: 3, content: appended.content + "\n- Build first"});
+
     // Rejects viewer raw SQL mutations and updated_by spoofing.
     await expect(
       raw("viewer", wsA, (c) =>

@@ -1,3 +1,4 @@
+import { loadChatOffer } from "@/lib/chat-page";
 import { SettingsTabs } from "@/components/common/settings-tabs";
 import { eq, and } from "drizzle-orm";
 import { boardMemberships as grants } from "@/lib/db/schema";
@@ -42,6 +43,7 @@ export default async function BoardSettingsPage({ params }: PageProps<"/w/[slug]
       pending: ctx.role === "admin" ? await listInvitations(ctx, { boardId: board.id }) : [],
       admin: ctx.role === "admin",
       columns: await listColumns(ctx, board.id),
+      offer: await loadChatOffer(ctx),
       boardMemory: await loadBoardMemory(ctx, board.id),
       order: (await listBoards(ctx)).map((b) => b.id),
     };
@@ -94,11 +96,10 @@ export default async function BoardSettingsPage({ params }: PageProps<"/w/[slug]
         { id: "columns", name: "Columns", content: <Columns slug={slug} boardId={board.id} columns={data.columns} /> },
         {
           id: "memory",
-          name: "Board memory",
+          name: "Memory",
           content: (
             <section className="grid gap-4 rounded-2xl border border-border/80 bg-card p-5 shadow-(--card-shadow)">
-              <h2>Board memory</h2>
-              <BoardMemoryEditor slug={slug} boardId={board.id} initial={data.boardMemory} />
+              <BoardMemoryEditor offer={data.offer} slug={slug} boardId={board.id} initial={data.boardMemory} />
             </section>
           ),
         },
