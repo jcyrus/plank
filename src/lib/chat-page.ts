@@ -2,6 +2,7 @@ import "server-only";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import type { WorkspaceContext } from "@/lib/db/tenant";
+import { loadBoardMemory } from "@/services/board-memory";
 import { boardRole } from "@/services/access";
 import { chatAllowed, chatReadsContent, myAllowance, resetText } from "@/services/ai-usage";
 import { findBoard, listColumns, listLabels, listPeople } from "@/services/boards";
@@ -36,6 +37,7 @@ export const loadChatPage = cache(async (slug: string, key: string, chatId: stri
       board,
       offer,
       chats,
+      memory: role !== "viewer" ? await loadBoardMemory(ctx,board.id) : undefined,
       chat: chatId ? await loadSavedChat(ctx, board.id, chatId) : null,
       columns: await listColumns(ctx, board.id),
       labels: await listLabels(ctx),

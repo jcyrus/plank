@@ -17,6 +17,7 @@ const ReplyMarkdown = lazy(() => import("./reply-markdown"));
 export type Start = readonly [name: string, hint: string, text: string];
 
 interface Props {
+  memory?: import("@/lib/drafts").BoardMemoryData;
   chat: Chat;
   /** Null once chat is off, which leaves what was said before. */
   offer: ChatOffer | null;
@@ -33,7 +34,7 @@ interface Props {
 }
 
 /** What was said, the drafts and suggestions that came of it, and the box to write in. */
-export function Conversation({ chat, offer, intro, starts, more, hints, field, column }: Props) {
+export function Conversation({ memory, chat, offer, intro, starts, more, hints, field, column }: Props) {
   const { columns } = useDraftBoard();
   const { text, setText } = chat;
   const scroller = useRef<HTMLDivElement>(null);
@@ -132,7 +133,7 @@ export function Conversation({ chat, offer, intro, starts, more, hints, field, c
             <Message key={message.id} message={message} />,
             index === (lastReply < 0 ? count - 1 : lastReply) && drafts,
           ])}
-          <MemorySuggestionCard
+          <MemorySuggestionCard memory={memory}
             suggestions={chat.memorySuggestions}
             busy={busy}
             onChange={chat.changeMemory}

@@ -1,6 +1,13 @@
 "use client";
 
-import { BookOpenIcon, Maximize2Icon, MessageSquarePlusIcon, Minimize2Icon, MinusIcon, SquareArrowOutUpRightIcon } from "lucide-react";
+import {
+  BookOpenIcon,
+  Maximize2Icon,
+  MessageSquarePlusIcon,
+  Minimize2Icon,
+  MinusIcon,
+  SquareArrowOutUpRightIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useBoard } from "@/components/board/board-context";
@@ -30,7 +37,8 @@ const HINTS = ["Describe the work", "Ask for a change, or describe more tasks"] 
 export function ChatCard({ offer, boardMemory, open, onOpenChange }: Props) {
   const { slug, boardId, boardKey, columns, labels, people, cards, openTask } = useBoard();
   const [savedMemory, setSavedMemory] = useState(boardMemory);
-  const [showMemory, setShowMemory] = useState(false);
+  const [memoryView, setShowMemory] = useState<boolean | null>(null);
+  const showMemory = memoryView === true;
   const memory = boardMemory.version >= savedMemory.version ? boardMemory : savedMemory;
   const chat = useChat(slug, boardKey, { boardId, onMemorySaved: setSavedMemory });
   const [large, setLarge] = useState(false);
@@ -62,25 +70,26 @@ export function ChatCard({ offer, boardMemory, open, onOpenChange }: Props) {
     else button.current?.focus();
   }, [open]);
 
-  if (!open) {
-    return (
-      <Button
-        ref={button}
-        data-chat=""
-        size="lg"
-        title="Create with AI (A)"
-        onClick={() => onOpenChange(true)}
-        className="fixed right-4 bottom-4 z-30 rounded-full px-4 shadow-[0_8px_24px_rgba(15,23,42,0.18)] group-has-data-bulk-bar/board:hidden"
-      >
-        <MessageSquarePlusIcon />
-        {running ? "Drafting" : chat.pending.length ? "Continue drafts" : "Create with AI"}
-      </Button>
-    );
-  }
+  const launcher = !open && (
+    <Button
+      ref={button}
+      data-chat=""
+      size="lg"
+      title="Create with AI (A)"
+      onClick={() => onOpenChange(true)}
+      className="fixed right-4 bottom-4 z-30 rounded-full px-4 shadow-[0_8px_24px_rgba(15,23,42,0.18)] group-has-data-bulk-bar/board:hidden"
+    >
+      <MessageSquarePlusIcon />
+      {running ? "Drafting" : chat.pending.length ? "Continue drafts" : "Create with AI"}
+    </Button>
+  );
 
+  if (!open && memoryView === null) return launcher || null;
   return (
     <DraftBoardContext value={draftBoard}>
+      {launcher}
       <section
+        hidden={!open}
         role="dialog"
         aria-label="Create with AI"
         onKeyDown={(event) => {
@@ -89,8 +98,10 @@ export function ChatCard({ offer, boardMemory, open, onOpenChange }: Props) {
           onOpenChange(false);
         }}
         className={cn(
-          "fixed z-40 flex flex-col overflow-hidden border border-border bg-popover text-[13.5px] text-popover-foreground shadow-[0_24px_60px_rgba(15,23,42,0.2)] max-md:inset-0 md:right-4 md:bottom-4 md:rounded-2xl dark:shadow-[0_24px_64px_rgba(0,0,0,0.6)]",
-          large ? "md:h-[calc(100dvh-2rem)] md:w-[min(44rem,calc(100vw-2rem))]" : "md:h-[min(40rem,calc(100dvh-2rem))] md:w-[25.5rem]",
+          "fixed z-40 [&[hidden]]:hidden flex flex-col overflow-hidden border border-border bg-popover text-[13.5px] text-popover-foreground shadow-[0_24px_60px_rgba(15,23,42,0.2)] max-md:inset-0 md:right-4 md:bottom-4 md:rounded-2xl dark:shadow-[0_24px_64px_rgba(0,0,0,0.6)]",
+          large
+            ? "md:h-[calc(100dvh-2rem)] md:w-[min(44rem,calc(100vw-2rem))]"
+            : "md:h-[min(40rem,calc(100dvh-2rem))] md:w-[25.5rem]",
         )}
       >
         <header className="flex items-center gap-1 border-b border-border/80 py-2.5 pr-2.5 pl-4">
@@ -106,9 +117,7 @@ export function ChatCard({ offer, boardMemory, open, onOpenChange }: Props) {
           >
             <BookOpenIcon className="size-3.5" />
             <span className="max-sm:sr-only">Memory</span>
-            {hasMemory && (
-              <span aria-hidden className="size-1.5 rounded-full bg-primary" />
-            )}
+            {hasMemory && <span aria-hidden className="size-1.5 rounded-full bg-primary" />}
           </Button>
           {!showMemory && chat.messages.length > 0 && (
             <Button
@@ -142,22 +151,34 @@ export function ChatCard({ offer, boardMemory, open, onOpenChange }: Props) {
           >
             {large ? <Minimize2Icon /> : <Maximize2Icon />}
           </Button>
-          <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Minimise" title="Minimise (Esc)" onClick={() => onOpenChange(false)}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground"
+            aria-label="Minimise"
+            title="Minimise (Esc)"
+            onClick={() => onOpenChange(false)}
+          >
             <MinusIcon />
           </Button>
         </header>
 
-        {showMemory ? (
-          <BoardMemoryEditor
-            slug={slug}
-            boardId={boardId}
-            initial={memory}
-            compact
-            onSaved={setSavedMemory}
-            onClose={() => setShowMemory(false)}
-          />
-        ) : (
+        {memoryView !== null && (
+          <div className={showMemory ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+            <BoardMemoryEditor
+              slug={slug}
+              boardId={boardId}
+              offer={offer}
+              initial={memory}
+              compact
+              onSaved={setSavedMemory}
+              onClose={() => setShowMemory(false)}
+            />
+          </div>
+        )}
+        {!showMemory && open && (
           <Conversation
+            memory={memory}
             chat={chat}
             offer={offer}
             field={field}
@@ -166,7 +187,9 @@ export function ChatCard({ offer, boardMemory, open, onOpenChange }: Props) {
             intro={
               <div className="grid gap-1">
                 <p className="font-semibold">What needs doing?</p>
-                <p className="text-muted-foreground">Describe it or paste notes, and AI drafts the tasks. You review each one before it reaches the board.</p>
+                <p className="text-muted-foreground">
+                  Describe it or paste notes, and AI drafts the tasks. You review each one before it reaches the board.
+                </p>
               </div>
             }
             more={

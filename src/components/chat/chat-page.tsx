@@ -32,6 +32,7 @@ import { type DraftBoard, DraftBoardContext } from "./draft-board";
 import { useChat } from "./use-chat";
 
 interface Props {
+  memory?: import("@/lib/drafts").BoardMemoryData;
   slug: string;
   board: BoardSummary;
   offer: ChatOffer | null;
@@ -157,7 +158,7 @@ export function ChatPage(props: Props) {
 
 const HINTS = ["Ask about this board", "Reply"] as const;
 
-function Thread({ slug, board, offer, chat: saved, missing, columns, labels, people, canEdit, isWorkspaceAdmin, onSaved }: Props & { missing: boolean; onSaved: (id: string) => void }) {
+function Thread({ memory, slug, board, offer, chat: saved, missing, columns, labels, people, canEdit, isWorkspaceAdmin, onSaved }: Props & { missing: boolean; onSaved: (id: string) => void }) {
   const chat = useChat(slug, board.key, { boardId: board.id, saved, onSaved });
   const field = useRef<HTMLTextAreaElement>(null);
   const draftBoard = useMemo<DraftBoard>(
@@ -175,7 +176,7 @@ function Thread({ slug, board, offer, chat: saved, missing, columns, labels, peo
         {/* A new chat has its own heading, in sight. */}
         {chat.messages.length > 0 && <h1 className="sr-only">{saved?.title ?? `Chat about ${board.name}`}</h1>}
         {missing && <p className="border-b border-border/80 px-4 py-3 text-muted-foreground">That chat was deleted, or belongs to someone else. You can start a new one here.</p>}
-        <Conversation
+        <Conversation memory={memory}
           chat={chat}
           offer={offer}
           field={field}
@@ -186,7 +187,7 @@ function Thread({ slug, board, offer, chat: saved, missing, columns, labels, peo
             <div className="grid gap-1 md:pt-[8dvh]">
               <h1 className="text-lg">Ask about {board.name}</h1>
               <p className="text-muted-foreground">
-                {offer?.reads ? "AI can read this board's tasks, comments and knowledgebase, and lists what it read." : "AI sees the names and task titles on this board, but not what is written in tasks or the knowledgebase."}
+                {offer?.reads ? "AI sees board memory and can read this board's tasks, comments and knowledgebase, and lists what it read." : "AI sees board memory, the names and task titles on this board, but not what is written in tasks or the knowledgebase."}
                 {canEdit && " It can draft tasks too, which you review first."}
               </p>
             </div>

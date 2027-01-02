@@ -1,4 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
+import { hasNote, insertNote, memorySections } from "@/lib/memory-sections";
 import { z } from "zod";
 import { boardMemories } from "@/lib/db/schema";
 import type { WorkspaceContext } from "@/lib/db/tenant";
@@ -15,6 +16,7 @@ export const saveBoardMemoryInput = z.object({
 
 export const appendBoardMemoryInput = z.object({
   boardId: z.uuid(),
+  destination: z.object({ index: z.int().nonnegative(), version: z.int().nonnegative() }).optional(),
   entry: z
     .string()
     .trim()
@@ -91,7 +93,13 @@ export async function appendBoardMemory(
     .select({ content: boardMemories.content, version: boardMemories.version })
     .from(boardMemories)
     .where(and(eq(boardMemories.workspaceId, ctx.workspace.id), eq(boardMemories.boardId, input.boardId)));
-  const next = appendMemoryEntry(existing?.content ?? "", input.entry);
+  const current = existing?.content ?? "";
+  if (hasNote(current, input.entry)) throw new UserError("That note is already in memory.");
+  const sections = memorySections(current);
+  const dest = input.destination;
+  if (dest && (dest.version !== existing?.version || !sections[dest.index]))
+    throw new UserError("Memory changed. Refresh and choose a section again.");
+  const next = dest ? insertNote(current, input.entry, dest.index) : appendMemoryEntry(current, input.entry);
   if (next.length > MAX_BOARD_MEMORY) {
     throw new UserError("Board memory is full. Edit or shorten it before adding more.");
   }

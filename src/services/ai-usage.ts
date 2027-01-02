@@ -68,7 +68,7 @@ export async function chatAllowed({ db, workspace }: WorkspaceContext): Promise<
 
 export async function allowChat(ctx: WorkspaceContext, { on }: z.infer<typeof allowChatInput>): Promise<void> {
   requireAdmin(ctx);
-  // Turned on again later, it starts out reading names and titles only.
+  // Turned on again later, it starts out reading board memory, names and titles.
   await ctx.db.update(workspaces).set({ chatAllowed: on, ...(!on && { chatReadsContent: false }) }).where(eq(workspaces.id, ctx.workspace.id));
 }
 

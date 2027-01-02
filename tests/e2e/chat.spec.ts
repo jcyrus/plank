@@ -398,6 +398,7 @@ test("board memory can be edited directly and updated from AI suggestions", asyn
   await member.goto(board);
   await shortcut(member, "a", panel(member));
   await panel(member).getByRole("button", { name: "Board memory", exact: true }).click();
+  await panel(member).getByRole("button", {name:"Paste context"}).click();
   await panel(member).getByRole("textbox", { name: "Board memory" }).fill("- Stack: Next.js and PostgreSQL");
   await panel(member).getByRole("button", { name: "Save memory" }).click();
   await expect(panel(member).getByText("Board memory saved.")).toBeVisible();
@@ -405,6 +406,7 @@ test("board memory can be edited directly and updated from AI suggestions", asyn
   await member.reload();
   await shortcut(member, "a", panel(member));
   await panel(member).getByRole("button", { name: "Board memory", exact: true }).click();
+  await panel(member).getByRole("button", {name:"Markdown"}).click();
   await expect(panel(member).getByRole("textbox", { name: "Board memory" })).toHaveValue("- Stack: Next.js and PostgreSQL");
   await panel(member).getByRole("button", { name: "Back to chat" }).click();
 
@@ -420,14 +422,40 @@ test("board memory can be edited directly and updated from AI suggestions", asyn
   await member.reload();
   await shortcut(member, "a", panel(member));
   await panel(member).getByRole("button", { name: "Board memory", exact: true }).click();
+  await panel(member).getByRole("button", {name:"Markdown"}).click();
   await expect(panel(member).getByRole("textbox", { name: "Board memory" })).toHaveValue(
     "- Stack: Next.js and PostgreSQL\n- Deployments happen every Friday at 15:00",
   );
 
   await admin.goto(`/w/${slug}/b/WEB/settings#memory`);
+  await admin.getByRole("button", {name:"Markdown"}).click();
   await expect(admin.getByRole("textbox", { name: "Board memory" })).toHaveValue(
     "- Stack: Next.js and PostgreSQL\n- Deployments happen every Friday at 15:00",
   );
+  const editor=admin.getByRole("textbox",{name:"Board memory"});
+  const brief="- **Project:** A store\n- **Rules:** Never deploy directly.\n"+"More details. ".repeat(600);
+  await editor.fill(brief);
+  await admin.getByRole("button",{name:"Sections",exact:true}).click();
+  await expect(admin.getByRole("button",{name:"Edit Rules"})).toBeVisible();
+  await expect(admin.getByRole("button",{name:"Save memory"})).toBeInViewport();
+  admin.once("dialog",dialog=>dialog.accept());
+  await admin.getByRole("button",{name:"Improve with AI"}).click();
+  await admin.getByRole("button",{name:"Use suggested version"}).click();
+  await admin.getByRole("button",{name:"Undo rewrite"}).click();
+  await admin.getByRole("button",{name:"Markdown"}).click();
+  await expect(editor).toHaveValue(brief);
+  await admin.setViewportSize({width:390,height:844});
+  await admin.getByRole("button",{name:"Sections",exact:true}).click();
+  await expect(admin.getByRole("button",{name:"Save memory"})).toBeInViewport();
+  await admin.getByRole("button",{name:"Add note",exact:true}).click();
+  await admin.getByLabel("Destination",{exact:true}).selectOption("1");
+  await admin.getByRole("textbox",{name:"Memory note"}).fill("Review with QA");
+  await admin.getByRole("button",{name:"Apply to draft"}).click();
+  await admin.getByRole("button",{name:"Markdown"}).click();
+  await expect(editor).toHaveValue(/Review with QA\s*$/);
+  admin.once("dialog",dialog=>dialog.accept());
+  await admin.getByRole("button",{name:"Cancel",exact:true}).click();
+  await admin.setViewportSize({width:1280,height:800});
 });
 
 test("one developer generates a prompt and a viewer can copy it on mobile", async () => {

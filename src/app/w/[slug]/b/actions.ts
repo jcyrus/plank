@@ -216,6 +216,15 @@ export async function setBoardMemberAction(slug: string, input: z.input<typeof a
   return workspaceAction(slug, access.boardMemberInput, input, access.setBoardMember);
 }
 
+import { improveMemory } from "@/services/improve-memory";
+
+export async function improveMemoryAction(slug:string,input:z.input<typeof boardMemory.saveBoardMemoryInput>){
+  const user=await requireUser();
+  return runAction(boardMemory.saveBoardMemoryInput.refine(data=>!!data.content.trim()),input,async ({boardId,content})=>({
+    proposal:await improveMemory(user.id,slug,boardId,content)
+  }));
+}
+
 export async function saveBoardMemoryAction(
   slug: string,
   input: z.input<typeof boardMemory.saveBoardMemoryInput>,

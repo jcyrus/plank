@@ -231,6 +231,19 @@ Plank saves chats so that people can go back to them. Each is shown only to the 
 workspace admins or operators. They can delete it, and it is deleted when they leave the workspace. Chats are in the
 database and its backups, so whoever runs the server could read them there.
 
+### Board memory
+
+Open **Board settings → Memory** as a board admin or **Create with AI → Memory** as an editor.
+Use **Add note** for a single convention, or paste a brief in **Markdown**. Headings and labeled bullets
+such as `- **Region:** Singapore` appear in **Sections**. Check the preview and choose **Save memory** to publish.
+The limit is 10,000 characters. Prefer durable rules and their exceptions. Keep secrets out and use tasks for changing status.
+
+Plank sends the full saved memory to the configured AI provider on every chat turn, even when reading tasks
+and the knowledgebase is off. It also includes memory when generating task prompts. Authorized outside assistants
+can read it. **Improve with AI** sends the current draft, including unsaved edits, and uses your AI allowance.
+Compare the rewrite with the original and check commands, exceptions and conflicting rules. Accepting a suggestion
+only updates the draft. You can undo the rewrite before saving.
+
 ### Shared agent prompts
 
 Open a task and choose **Generate prompt** below the description to create a Markdown brief for a coding agent.
